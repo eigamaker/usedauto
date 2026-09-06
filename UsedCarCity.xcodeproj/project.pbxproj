@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		ACD100000000000000000001 /* StoreDetailSceneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD100000000000000000002 /* StoreDetailSceneView.swift */; };
 		0C54D7A9E882D0BA6C28241F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7E05CB3F0B106E864CD5E80A /* Assets.xcassets */; };
 		0E28654C0A46E76D3A3B40F8 /* GridMapModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74048FF6EAF92884804658F0 /* GridMapModels.swift */; };
 		1AC84B5C81F75768AD6A0717 /* GridCitySceneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F38E41AEC301DF8AE2DB192A /* GridCitySceneView.swift */; };
@@ -49,6 +50,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		ACD100000000000000000002 /* StoreDetailSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreDetailSceneView.swift; sourceTree = "<group>"; };
 		04B96C4CD1B6B808F7892797 /* ManagementViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagementViews.swift; sourceTree = "<group>"; };
 		0A122E667D98EA96E8DD3967 /* PlotDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlotDetailView.swift; sourceTree = "<group>"; };
 		0DDF85F1F83A9866196A31F9 /* SuihamaCityMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuihamaCityMap.swift; sourceTree = "<group>"; };
@@ -136,6 +138,7 @@
 				0A122E667D98EA96E8DD3967 /* PlotDetailView.swift */,
 				9818ABA4195147A46D2CA15C /* RootView.swift */,
 				7096782B05120F5807D91227 /* StoreCommandCenterView.swift */,
+				ACD100000000000000000002 /* StoreDetailSceneView.swift */,
 				0DDF85F1F83A9866196A31F9 /* SuihamaCityMap.swift */,
 				7E1FAE8B5F6C57CDB708261A /* Theme.swift */,
 				50A3F976ABD76CB627DE4EA5 /* TutorialGuide.swift */,
@@ -264,6 +267,7 @@
 				AA385308489176468FE026E8 /* PlotDetailView.swift in Sources */,
 				379C75F3E29895381B88D9E5 /* RootView.swift in Sources */,
 				F9E799A1E5129EEF6F13897A /* StoreCommandCenterView.swift in Sources */,
+				ACD100000000000000000001 /* StoreDetailSceneView.swift in Sources */,
 				2901D7D67C967233486BE7D1 /* SuihamaCityMap.swift in Sources */,
 				C12475F7972B43622615DBCE /* Theme.swift in Sources */,
 				9CF8CC38FC4051EC378C6B24 /* TutorialGuide.swift in Sources */,

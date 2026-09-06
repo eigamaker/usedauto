@@ -5,8 +5,11 @@ struct CityMapView: View {
     @Binding var isExpanded: Bool
     @State private var layer: MapLayer = CommandLine.arguments.contains("-demo-competition") ? .competition : (CommandLine.arguments.contains("-demo-vehicle-demand") ? .vehicleDemand : .normal)
     @State private var demandCategory: VehicleCategory = .kei
+    @State private var inspectedPlot: LandPlot?
     @State private var selectedPlot: LandPlot?
     @State private var selectedFacility: MapFacility?
+    @State private var pendingPlot: LandPlot?
+    @State private var pendingFacility: MapFacility?
     @State private var focusRequest: MapFocusRequest?
     @State private var showSearch = false
     @State private var showNationalMap = false
@@ -22,7 +25,7 @@ struct CityMapView: View {
                     GridCityMapSurface(
                         layer: layer,
                         demandCategory: demandCategory,
-                        selectedPlot: $selectedPlot,
+                        selectedPlot: $inspectedPlot,
                         selectedFacility: $selectedFacility,
                         focusRequest: focusRequest,
                         isExpanded: isExpanded,
@@ -31,18 +34,16 @@ struct CityMapView: View {
                         .frame(width: proxy.size.width, height: proxy.size.height)
                     VStack(spacing: 0) {
                         HStack {
-                            Button { showNationalMap = true } label: {
-                                MapTopControlIcon(title: "全国", icon: "globe.asia.australia.fill")
+                            Menu {
+                                Button { showNationalMap = true } label: { Label("全国へ展開", systemImage: "globe.asia.australia.fill") }
+                                Button { showCompanyDashboard = true } label: { Label("経営本部", systemImage: "chart.bar.xaxis") }
+                                Button { showMarketNewspaper = true } label: { Label("街の新聞", systemImage: "newspaper.fill") }
+                            } label: {
+                                Label("都市メニュー", systemImage: "building.2.fill")
+                                    .font(.caption.bold()).foregroundStyle(.white)
+                                    .padding(.horizontal, 14).frame(height: 44)
+                                    .background(GameTheme.navy.opacity(0.92)).clipShape(Capsule())
                             }
-                            .buttonStyle(.plain)
-                            Button { showCompanyDashboard = true } label: {
-                                MapTopControlIcon(title: "経営", icon: "chart.bar.xaxis")
-                            }
-                            .buttonStyle(.plain)
-                            Button { showMarketNewspaper = true } label: {
-                                MapTopControlIcon(title: "新聞", icon: "newspaper.fill")
-                            }
-                            .buttonStyle(.plain)
                             GuideToggleButton()
                             Spacer()
                             Menu {
@@ -72,6 +73,25 @@ struct CityMapView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.top, 8)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(DistrictKind.allCases) { district in
+                                    Button {
+                                        inspectedPlot = nil
+                                        focusRequest = MapFocusRequest(district: district)
+                                    } label: {
+                                        Label(district.shortName, systemImage: district.symbol)
+                                            .font(.caption.bold()).foregroundStyle(GameTheme.ink)
+                                            .padding(.horizontal, 12).frame(height: 36)
+                                            .background(.regularMaterial).clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("\(district.name)へ移動")
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                        }
+                        .padding(.top, 8)
                         Spacer()
                         MapBottomHUD(layer: layer, demandCategory: demandCategory)
                             .padding(.horizontal, 10)
@@ -80,16 +100,21 @@ struct CityMapView: View {
                     }
                     VStack {
                         Spacer()
-                        MapHomeControls(
-                            openStore: { store in
-                                guard let plot = game.plot(id: store.plotID) else { return }
-                                focusRequest = MapFocusRequest(plotID: plot.id)
-                                selectedPlot = plot
-                            },
-                            openFacility: { selectedFacility = $0 },
-                            showSearch: { showSearch = true }
-                        )
-                        .padding(.horizontal, 14).padding(.bottom, 82)
+                        if let inspectedPlot, let current = game.plot(id: inspectedPlot.id) {
+                            MapParcelPreview(plot: current, open: { selectedPlot = current }, close: { self.inspectedPlot = nil })
+                                .padding(.horizontal, 14).padding(.bottom, 82)
+                        } else {
+                            MapHomeControls(
+                                openStore: { store in
+                                    guard let plot = game.plot(id: store.plotID) else { return }
+                                    focusRequest = MapFocusRequest(plotID: plot.id)
+                                    selectedPlot = plot
+                                },
+                                openFacility: { selectedFacility = $0 },
+                                showSearch: { showSearch = true }
+                            )
+                            .padding(.horizontal, 14).padding(.bottom, 82)
+                        }
                     }
                     GuideFloatingPanel(bounds: proxy.size, perform: handleGuideAction)
                 }
@@ -97,18 +122,23 @@ struct CityMapView: View {
             .background(Color(red: 0.71, green: 0.83, blue: 0.91))
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $selectedPlot) { plot in
-                PlotDetailView(plotID: plot.id).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                PlotDetailView(plotID: plot.id).presentationDetents([.large]).presentationDragIndicator(.visible)
             }
-            .sheet(item: $selectedFacility) { facility in
+            .sheet(item: $selectedFacility, onDismiss: {
+                if let pendingPlot { self.pendingPlot = nil; selectedPlot = pendingPlot }
+            }) { facility in
                 FacilityHubSheet(facility: facility) { plot in
                     focusRequest = MapFocusRequest(plotID: plot.id)
-                    selectedPlot = plot
+                    pendingPlot = plot
+                    selectedFacility = nil
                 }
                 .presentationDetents([.height(270), .large])
                 .presentationDragIndicator(.visible)
             }
-            .sheet(isPresented: $showSearch) {
-                MapSearchView { facility in selectedFacility = facility; showSearch = false } focusDistrict: { kind in
+            .sheet(isPresented: $showSearch, onDismiss: {
+                if let pendingFacility { self.pendingFacility = nil; selectedFacility = pendingFacility }
+            }) {
+                MapSearchView { facility in pendingFacility = facility; showSearch = false } focusDistrict: { kind in
                     focusRequest = MapFocusRequest(district: kind); showSearch = false
                 }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
             }
@@ -160,6 +190,14 @@ struct CityMapView: View {
 
     private func openDemoFacilityIfNeeded() {
         guard !didOpenDemoFacility else { return }
+        let storeArguments = ["-demo-store", "-demo-team", "-demo-finance", "-demo-proposal", "-demo-catalog", "-demo-tutorial-purchase"]
+        if storeArguments.contains(where: CommandLine.arguments.contains),
+           let store = game.stores.first, let plot = game.plot(id: store.plotID) {
+            didOpenDemoFacility = true
+            focusRequest = MapFocusRequest(plotID: plot.id)
+            selectedPlot = plot
+            return
+        }
         let facility: MapFacility? = if CommandLine.arguments.contains("-demo-auction") {
             .auction
         } else if CommandLine.arguments.contains("-demo-workshop") {
@@ -174,6 +212,46 @@ struct CityMapView: View {
 
 }
 
+private struct MapParcelPreview: View {
+    let plot: LandPlot
+    let open: () -> Void
+    let close: () -> Void
+
+    private var status: String {
+        switch plot.occupant {
+        case .player: "自社店舗"
+        case .competitor(let name): name
+        case .available: plot.development == nil ? "取得・建替え可" : "開発中"
+        case .unavailable: "対象外"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("\(plot.district.name) \(plot.localNumber)番", systemImage: plot.district.symbol)
+                    .font(.subheadline.bold())
+                Spacer(minLength: 4)
+                Button(action: close) { Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 44, height: 44) }
+                    .accessibilityLabel("区画の選択を解除")
+            }
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(status).font(.caption.bold()).foregroundStyle(GameTheme.teal)
+                    Text("\(plot.structure.name)・\(plot.area)㎡").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(action: open) {
+                    Label("詳細を開く", systemImage: "arrow.right").font(.subheadline.bold()).padding(.vertical, 5)
+                }
+                .buttonStyle(.borderedProminent).tint(GameTheme.teal)
+            }
+        }
+        .padding(14).background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+    }
+}
+
 private struct MapTopControlIcon: View {
     let title: String
     let icon: String
@@ -182,7 +260,7 @@ private struct MapTopControlIcon: View {
         Image(systemName: icon)
             .font(.subheadline.bold())
             .foregroundStyle(.white)
-            .frame(width: 38, height: 38)
+            .frame(width: 44, height: 44)
             .background(GameTheme.navy.opacity(0.88))
             .clipShape(Circle())
             .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
@@ -207,14 +285,14 @@ private struct MapBottomHUD: View {
                 HStack(spacing: 9) {
                     MapLegendItem(title: "自社中古車店", color: GameTheme.teal)
                     MapLegendItem(title: "競合", color: GameTheme.orange)
-                    MapLegendItem(title: "建物をタップ", color: .gray)
+                    MapLegendItem(title: "タップで区画確認", color: .gray)
                 }
                 .padding(.top, 2)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text("自社 \(game.stores.count)店舗").font(.caption.bold())
-                Text("競合 \(game.competitors.reduce(0) { $0 + $1.plotIDs.count })店舗").font(.caption2).foregroundStyle(.secondary)
+                Text("全\(game.plots.count)区画").font(.caption.bold())
+                Text("6地域・自社\(game.stores.count)店舗").font(.caption2).foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 13).padding(.vertical, 10)

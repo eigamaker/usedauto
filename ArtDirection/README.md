@@ -10,7 +10,8 @@ Blender assets, exported as SceneKit USDZ geometry; no building is a billboard.
 - The orthographic camera is fixed at `45°` azimuth and `35.26439°` elevation.
 - Asset origins are at the footprint centre, on the ground.
 - Plinths match the exact catalog footprint; quarter turns preserve grid placement.
-- Zoom changes camera scale only. Gameplay parcels and saves are unchanged.
+- Zoom changes camera scale only. The neighborhood rebuild has 239 parcels on a 104×86 grid and uses save format v59.
+- The current city layout, navigation and rendering contract is documented in [CITY_MAP_SPEC.md](CITY_MAP_SPEC.md).
 
 ## Architecture
 
@@ -30,7 +31,9 @@ Blender assets, exported as SceneKit USDZ geometry; no building is a billboard.
 - Two 2048-pixel shadow cascades cover the actual camera distance; ambient
   occlusion adds contact at roof courses, window reveals and building bases.
 - Essential windows and architectural silhouettes stay in the main LOD. Fine
-  reflections, lettering, equipment, vehicles and flowers have separate detail layers.
+  facade detail appears at neighborhood zoom; vehicles and other tiny props appear closer.
+- Downtown assets use 76% of their authored vertical scale to keep surrounding streets readable.
+- Static views redraw on content/camera changes; a narrow four-ring tree belt frames the playable city.
 - USDZ scenes are loaded once per asset type and cloned with shared geometry.
 - Street furniture is batched by material, including raised curbs and streetlights.
 - Runtime ground textures use normal alpha compositing and restrained grain so

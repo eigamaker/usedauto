@@ -160,12 +160,11 @@ struct CityAssetLODVisibility: Equatable, Sendable {
 
 enum CityAssetLODPolicy {
     static func visibility(zoomFactor: CGFloat) -> CityAssetLODVisibility {
-        // The new baseline is already as close as the former inspection view,
-        // so its architectural details and props should remain visible.
-        let baseline = GridCameraZoom.baselineFactor
+        // Architectural trim appears at neighborhood zoom; vehicles and tiny
+        // rooftop/landscape props are deferred until street-level inspection.
         return CityAssetLODVisibility(
-            showsNearDetails: zoomFactor <= baseline + 0.02,
-            showsProps: zoomFactor <= baseline + 0.02
+            showsNearDetails: zoomFactor <= 0.30,
+            showsProps: zoomFactor <= 0.16
         )
     }
 }

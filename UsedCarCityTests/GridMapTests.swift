@@ -200,7 +200,7 @@ final class GridMapTests: XCTestCase {
     }
 
     func testParcelsCarryRequiredGameplayFieldsAndRoadAccess() {
-        XCTAssertEqual(map.parcels.count, 179)
+        XCTAssertEqual(map.parcels.count, 239)
         XCTAssertEqual(Set(map.parcels.map(\.district)), Set(DistrictKind.allCases))
         for parcel in map.parcels {
             XCTAssertNotNil(parcel.legacyPlotID)
@@ -231,21 +231,21 @@ final class GridMapTests: XCTestCase {
     }
 
     func testCoastalCityProvidesVariedDistrictsAndEnoughBuildableLand() {
-        XCTAssertEqual(map.size, GridMapSize(columns: 100, rows: 100))
+        XCTAssertEqual(map.size, GridMapSize(columns: 104, rows: 86))
 
-        // Districts intentionally differ in size so the city reads as a
-        // place: dense center, broad residential, compact station quarter.
+        // Every neighborhood occupies a substantial part of the playable city;
+        // parks and merged campuses account for their different parcel counts.
         let expectedParcelCounts: [DistrictKind: Int] = [
-            .downtown: 36, .station: 13, .emerging: 24,
-            .suburb: 38, .industrial: 6, .highway: 62
+            .downtown: 40, .station: 40, .emerging: 43,
+            .suburb: 42, .industrial: 33, .highway: 41
         ]
         let expectedVacantCounts: [DistrictKind: Int] = [
-            .downtown: 3, .station: 1, .emerging: 2,
-            .suburb: 3, .industrial: 1, .highway: 4
+            .downtown: 2, .station: 2, .emerging: 2,
+            .suburb: 2, .industrial: 2, .highway: 2
         ]
         let expectedParkingCounts: [DistrictKind: Int] = [
-            .downtown: 2, .station: 1, .emerging: 1,
-            .suburb: 2, .industrial: 0, .highway: 4
+            .downtown: 1, .station: 1, .emerging: 1,
+            .suburb: 2, .industrial: 0, .highway: 2
         ]
 
         let occupiedParcelIDs = Set(map.objects.map(\.parcelID))
@@ -266,7 +266,7 @@ final class GridMapTests: XCTestCase {
                 district.rawValue
             )
         }
-        XCTAssertEqual(map.objects.count, map.parcels.count - 14)
+        XCTAssertEqual(map.objects.count, map.parcels.count - 12)
 
         // Scenery terrain must be present and can never intrude on parcels.
         XCTAssertFalse(map.terrain.filter { $0.value == .water }.isEmpty)
@@ -340,7 +340,7 @@ final class GridMapTests: XCTestCase {
 
     func testParkingUsesTheSameIntegerGridAsBuildings() {
         let parkingObjects = map.objects.filter { $0.kind == .parking }
-        XCTAssertEqual(parkingObjects.count, 10)
+        XCTAssertEqual(parkingObjects.count, 7)
         for parking in parkingObjects {
             XCTAssertTrue(parking.rect.size.isValid)
             XCTAssertTrue(parking.rect.cells.allSatisfy(map.size.contains))
@@ -589,7 +589,7 @@ final class GridMapTests: XCTestCase {
         XCTAssertEqual(spec.azimuthDegrees, 45, accuracy: 0.001)
         XCTAssertEqual(spec.elevationDegrees, 35.26439, accuracy: 0.001)
         XCTAssertEqual(spec.orthographicScale(baseScale: 2_000, zoomStep: 0), 1_760, accuracy: 0.001)
-        XCTAssertEqual(spec.orthographicScale(baseScale: 2_000, zoomStep: GridCameraZoom.defaultStep), 440, accuracy: 0.001)
+        XCTAssertEqual(spec.orthographicScale(baseScale: 2_000, zoomStep: GridCameraZoom.defaultStep), 880, accuracy: 0.001)
         XCTAssertLessThan(spec.orthographicScale(baseScale: 2_000, zoomStep: 6), 440)
         XCTAssertEqual(spec.cameraOffset(groundDistance: 1_200), offsetBefore)
         XCTAssertEqual(map.metrics.worldBounds(of: parcel.rect, mapSize: map.size).center, positionBefore)
@@ -622,7 +622,7 @@ final class GridMapTests: XCTestCase {
         }
         XCTAssertEqual(GridCameraZoom.demoInitialStep(arguments: ["app", "-demo-map-zoom-step=99"]), 9)
         XCTAssertEqual(GridCameraZoom.demoInitialStep(arguments: ["app"]), GridCameraZoom.defaultStep)
-        XCTAssertEqual((0...9).map(GridCameraZoom.percentage), [25, 50, 75, 100, 200, 300, 400, 500, 600, 700])
+        XCTAssertEqual((0...9).map(GridCameraZoom.percentage), [50, 100, 150, 200, 400, 600, 800, 1000, 1200, 1400])
         XCTAssertEqual(
             GridCameraZoom.demoFocusPlotID(arguments: ["app", "-demo-map-focus-plot=36"]),
             36
@@ -722,14 +722,18 @@ final class GridMapTests: XCTestCase {
         XCTAssertEqual(definition.selectionVolume(facing: .east).footprint, GridSize(width: 3, depth: 2))
     }
 
-    func testAssetLODPolicyShowsInspectionDetailsThroughoutNewZoomRange() {
+    func testAssetLODPolicyDefersSmallPropsUntilInspection() {
         XCTAssertEqual(
             CityAssetLODPolicy.visibility(zoomFactor: GridCameraZoom.scaleFactors[0]),
             CityAssetLODVisibility(showsNearDetails: false, showsProps: false)
         )
         XCTAssertEqual(
             CityAssetLODPolicy.visibility(zoomFactor: GridCameraZoom.scaleFactors[GridCameraZoom.defaultStep]),
-            CityAssetLODVisibility(showsNearDetails: true, showsProps: true)
+            CityAssetLODVisibility(showsNearDetails: false, showsProps: false)
+        )
+        XCTAssertEqual(
+            CityAssetLODPolicy.visibility(zoomFactor: GridCameraZoom.scaleFactors[GridCameraZoom.districtStep]),
+            CityAssetLODVisibility(showsNearDetails: true, showsProps: false)
         )
         XCTAssertEqual(
             CityAssetLODPolicy.visibility(zoomFactor: GridCameraZoom.scaleFactors[9]),
@@ -775,7 +779,7 @@ final class GridMapTests: XCTestCase {
     }
 
     func testIndustrialCampusesSecureTwoOrFourFormerPlotsWithoutInternalRoadCuts() throws {
-        let industrialParcels = map.parcels.filter { $0.district == .industrial }
+        let industrialParcels = map.parcels.filter { $0.district == .industrial && $0.rect.size != .fourByFour }
         XCTAssertEqual(Set(industrialParcels.map(\.rect.size)), [.nineByFour, .nineByNine])
 
         for parcel in industrialParcels {
@@ -796,7 +800,7 @@ final class GridMapTests: XCTestCase {
             .downtownResidentialTower
         ]
         let campuses = map.objects.filter { campusIDs.contains($0.assetID) }
-        XCTAssertEqual(campuses.count, 6)
+        XCTAssertEqual(campuses.count, 4)
         XCTAssertEqual(campuses.filter { $0.assetID == .commercialRegionalMall }.count, 2)
 
         for object in campuses {
@@ -810,15 +814,15 @@ final class GridMapTests: XCTestCase {
     }
 
     func testCityDevelopmentReachesTheCoastAndSouthernMapEdge() {
-        let southernParcels = map.parcels.filter { $0.rect.minRow >= 90 }
-        let coastalParcels = map.parcels.filter { $0.rect.minColumn >= 76 }
+        let southernParcels = map.parcels.filter { $0.rect.minRow >= 76 }
+        let coastalParcels = map.parcels.filter { $0.rect.minColumn >= 94 }
         let buildingCount = map.objects.filter { $0.kind == .building }.count
 
-        XCTAssertEqual(southernParcels.count, 26)
-        XCTAssertEqual(coastalParcels.count, 5)
-        XCTAssertGreaterThanOrEqual(buildingCount, 150)
-        XCTAssertGreaterThanOrEqual(map.parcels.map(\.rect.maxRowExclusive).max() ?? 0, 99)
-        XCTAssertGreaterThanOrEqual(map.parcels.map(\.rect.maxColumnExclusive).max() ?? 0, 81)
+        XCTAssertGreaterThanOrEqual(southernParcels.count, 12)
+        XCTAssertGreaterThanOrEqual(coastalParcels.count, 12)
+        XCTAssertGreaterThanOrEqual(buildingCount, 200)
+        XCTAssertGreaterThanOrEqual(map.parcels.map(\.rect.maxRowExclusive).max() ?? 0, 80)
+        XCTAssertGreaterThanOrEqual(map.parcels.map(\.rect.maxColumnExclusive).max() ?? 0, 98)
     }
 
     func testAmbientBuildingsOccupyTheirWholeParcelInsteadOfLeavingMiniatureLawns() throws {
@@ -1020,33 +1024,30 @@ final class GridMapTests: XCTestCase {
 
     @MainActor
     func testParcelNeighborsAreResolvedOnlyAcrossContinuousRoadBands() throws {
-        // Downtown plot 0 sits at the block's north-west corner.
-        let first = try XCTUnwrap(map.parcel(legacyPlotID: 0))
-        XCTAssertEqual(map.neighboringParcel(of: first, in: .east)?.legacyPlotID, 1)
-        XCTAssertEqual(map.neighboringParcel(of: first, in: .south)?.legacyPlotID, 4)
+        let first = try XCTUnwrap(map.parcel(at: .init(column: 2, row: 2)))
+        XCTAssertEqual(map.neighboringParcel(of: first, in: .east)?.rect.origin, .init(column: 7, row: 2))
+        XCTAssertEqual(map.neighboringParcel(of: first, in: .south)?.rect.origin, .init(column: 2, row: 7))
         XCTAssertNil(map.neighboringParcel(of: first, in: .north))
         XCTAssertNil(map.neighboringParcel(of: first, in: .west))
 
-        // The northern half of the old central-park carve now contains one
-        // continuous two-plot tower campus, reached across its perimeter road.
-        let besidePark = try XCTUnwrap(map.parcel(legacyPlotID: 1))
-        let towerCampus = try XCTUnwrap(map.neighboringParcel(of: besidePark, in: .east))
-        XCTAssertEqual(towerCampus.rect.size, .nineByFour)
-        XCTAssertEqual(towerCampus.district, .downtown)
+        let besideCampus = try XCTUnwrap(map.parcel(at: .init(column: 27, row: 34)))
+        let campus = try XCTUnwrap(map.neighboringParcel(of: besideCampus, in: .east))
+        XCTAssertEqual(campus.rect.size, .nineByFour)
+        XCTAssertEqual(campus.district, .downtown)
 
-        // The former eastern green finger is now an infill block connected
-        // across the original downtown perimeter street.
-        let districtEdge = try XCTUnwrap(map.parcel(legacyPlotID: 3))
-        let easternInfill = try XCTUnwrap(map.neighboringParcel(of: districtEdge, in: .east))
-        XCTAssertEqual(easternInfill.rect.origin, GridCoordinate(column: 38, row: 32))
-        XCTAssertEqual(easternInfill.district, .downtown)
+        // A riverside green belt is not a continuous road band between parcels.
+        let riverEdge = try XCTUnwrap(map.parcel(at: .init(column: 42, row: 2)))
+        XCTAssertNil(map.neighboringParcel(of: riverEdge, in: .east))
     }
 
     func testMultiParcelStoreUsesOneBuildingAndGridContainedParkingLots() throws {
+        let plotIDs = try [2, 7, 12].map { column in
+            try XCTUnwrap(map.parcel(at: .init(column: column, row: 56))?.legacyPlotID)
+        }
         let store = Store(
             name: "QA店",
-            plotID: 108,
-            plotIDs: [108, 109, 110],
+            plotID: plotIDs[0],
+            plotIDs: plotIDs,
             type: .roadside,
             acquisition: .lease,
             marketPolicy: StoreMarketPolicy(priorityCategories: [.minivan, .pickup], targetPurpose: .corporate),

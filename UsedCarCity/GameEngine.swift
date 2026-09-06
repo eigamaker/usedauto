@@ -234,7 +234,7 @@ final class GameEngine: ObservableObject {
         let vehicleIssue: VehicleIssueRecord?
     }
 
-    private static let saveKey = "UsedCarCity.save.v57"
+    private static let saveKey = "UsedCarCity.save.v59"
     private static let gasolineBaseline = 155.0
     private static let gasolineRange = 95.0...240.0
     private static let nikkeiBaseline = 60_000.0

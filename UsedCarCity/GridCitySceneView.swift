@@ -28,6 +28,7 @@ struct GridCityMapSurface: View {
                 selectedPlotID: selectedPlot?.id,
                 focusPlotID: effectiveFocusPlotID,
                 focusRequestID: effectiveFocusRequestID,
+                focusZoomStep: focusZoomStep,
                 zoomStep: zoomStep,
                 cameraCommand: cameraCommand,
                 showsGrid: showsGrid,
@@ -35,7 +36,6 @@ struct GridCityMapSurface: View {
                 onSelectPlot: select,
                 onSelectFacility: { selectedFacility = $0 }
             )
-            .ignoresSafeArea()
 
             VStack {
                 HStack {
@@ -47,15 +47,15 @@ struct GridCityMapSurface: View {
                         GridCameraButton(icon: "minus.magnifyingglass", label: "一段階縮小") {
                             zoomStep = GridCameraZoom.clamped(zoomStep - 1)
                         }
-                        GridCameraButton(icon: "scope", label: "街の中心に戻す") {
-                            zoomStep = GridCameraZoom.defaultStep
+                        GridCameraButton(icon: "map.fill", label: "街全体を表示", caption: "全体") {
+                            zoomStep = GridCameraZoom.overviewStep
                             cameraCommand = .reset()
                         }
-                        GridCameraButton(
-                            icon: showsGrid ? "square.grid.3x3.fill" : "square.grid.3x3",
-                            label: showsGrid ? "グリッドを隠す" : "グリッドを表示"
-                        ) {
-                            showsGrid.toggle()
+                        if CommandLine.arguments.contains("-debug-grid") {
+                            GridCameraButton(
+                                icon: showsGrid ? "square.grid.3x3.fill" : "square.grid.3x3",
+                                label: showsGrid ? "グリッドを隠す" : "グリッドを表示"
+                            ) { showsGrid.toggle() }
                         }
                         GridCameraButton(
                             icon: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -67,7 +67,7 @@ struct GridCityMapSurface: View {
                 }
                 Spacer()
             }
-            .padding(.top, 106)
+            .padding(.top, 120)
             .padding(.horizontal, 10)
         }
         .clipped()
@@ -92,6 +92,11 @@ struct GridCityMapSurface: View {
                 }?
                 .legacyPlotID
         }
+    }
+
+    private var focusZoomStep: Int {
+        if case .district = focusRequest?.target { return GridCameraZoom.districtStep }
+        return GridCameraZoom.plotStep
     }
 
     private var effectiveFocusPlotID: Int? {
@@ -121,16 +126,20 @@ struct GridCityMapSurface: View {
 private struct GridCameraButton: View {
     let icon: String
     let label: String
+    var caption: String? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.subheadline.bold())
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .background(GameTheme.navy.opacity(0.84))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+            VStack(spacing: 2) {
+                Image(systemName: icon)
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.white)
+                if let caption { Text(caption).font(.system(size: 9, weight: .bold)).foregroundStyle(.white) }
+            }
+            .frame(width: 44, height: 44)
+            .background(GameTheme.navy.opacity(0.84))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
         .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
@@ -140,7 +149,10 @@ private struct GridCameraButton: View {
 
 enum GridCameraZoom {
     static let scaleFactors = GridOrthographicCameraSpec.foundation.zoomScaleFactors.map(CGFloat.init)
-    static let defaultStep = 3
+    static let defaultStep = 1
+    static let overviewStep = 0
+    static let districtStep = 3
+    static let plotStep = 4
     static var baselineFactor: CGFloat { scaleFactors[clamped(defaultStep)] }
     static let demoFocusRequestID = UUID()
 
@@ -192,6 +204,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
     let selectedPlotID: Int?
     let focusPlotID: Int?
     let focusRequestID: UUID?
+    let focusZoomStep: Int
     let zoomStep: Int
     let cameraCommand: GridCameraCommand
     let showsGrid: Bool
@@ -208,9 +221,10 @@ private struct GridSceneRepresentable: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> SCNView {
-        let sceneView = SCNView(frame: .zero, options: nil)
+        let sceneView = CitySceneViewport(frame: .zero, options: nil)
         let controller = GridCitySceneController(map: map, sceneView: sceneView)
         context.coordinator.controller = controller
+        sceneView.onLayout = { [weak controller] size in controller?.updateLayout(viewSize: size) }
         context.coordinator.installGestures(on: sceneView)
         controller.updateRuntime(
             game: game,
@@ -246,11 +260,17 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         if context.coordinator.lastFocusRequestID != focusRequestID {
             context.coordinator.lastFocusRequestID = focusRequestID
             if let focusPlotID {
-                let focusedZoomStep = max(zoomStep, GridCameraZoom.defaultStep + 1)
-                controller.focus(onLegacyPlotID: focusPlotID, animated: true)
+                let focusedZoomStep = focusZoomStep
+                controller.focus(onLegacyPlotID: focusPlotID, zoomStep: focusZoomStep, animated: true)
                 if focusedZoomStep != zoomStep { onZoomStepChanged(focusedZoomStep) }
             }
         }
+    }
+
+    static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {
+        view.isPlaying = false
+        view.scene = nil
+        coordinator.controller = nil
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -344,6 +364,15 @@ private struct GridSceneRepresentable: UIViewRepresentable {
 }
 
 @MainActor
+private final class CitySceneViewport: SCNView {
+    var onLayout: ((CGSize) -> Void)?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?(bounds.size)
+        setNeedsDisplay()
+    }
+}
+
 private enum GridSceneSelection {
     case plot(Int)
     case facility(MapFacility)
@@ -366,7 +395,24 @@ private final class GridCitySceneController {
     private var interactionFacilities: [ObjectIdentifier: MapFacility] = [:]
     private var facilityNodes: [MapFacility: SCNNode] = [:]
     private var assetLODNodes: [ObjectIdentifier: (near: SCNNode, props: SCNNode)] = [:]
+    private let semanticLabels = NSHashTable<SCNNode>.weakObjects()
+    private var districtLabels: [SCNNode] = []
+    private lazy var parcelByID = Dictionary(uniqueKeysWithValues: map.parcels.map { ($0.id, $0) })
     private var appliedAssetLODVisibility: CityAssetLODVisibility?
+
+    private struct RuntimeState: Equatable {
+        let plots: [LandPlot]
+        let stores: [Store]
+        let districts: [District]
+        let turn: Int
+        let cash: Int
+        let economy: EconomicState
+        let competitors: [Competitor]
+        let layer: MapLayer
+        let category: VehicleCategory
+        let selection: Int?
+    }
+    private var lastRuntimeState: RuntimeState?
 
     private var focusPoint = SCNVector3Zero
     private var panStartFocus = SCNVector3Zero
@@ -436,20 +482,20 @@ private final class GridCitySceneController {
     func resetCamera(animated: Bool) {
         let cityCenter = map.cameraContentBounds.center
         focusPoint = SCNVector3(cityCenter.x, 0, cityCenter.z)
-        currentZoomStep = GridCameraZoom.defaultStep
-        currentZoomFactor = GridCameraZoom.baselineFactor
+        currentZoomStep = GridCameraZoom.overviewStep
+        currentZoomFactor = GridCameraZoom.scaleFactors[GridCameraZoom.overviewStep]
         updateFacilityVisibility()
         updateAssetLODVisibility()
         updateSemanticMapLabelScale()
         applyCamera(animated: animated)
     }
 
-    func focus(onLegacyPlotID plotID: Int, animated: Bool) {
+    func focus(onLegacyPlotID plotID: Int, zoomStep: Int = GridCameraZoom.plotStep, animated: Bool) {
         guard let parcel = map.parcel(legacyPlotID: plotID) else { return }
         let center = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size).center
         focusPoint = SCNVector3(center.x, 0, center.z)
-        let focusStep = GridCameraZoom.defaultStep + 1
-        if currentZoomStep < focusStep {
+        let focusStep = GridCameraZoom.clamped(zoomStep)
+        if currentZoomStep != focusStep {
             currentZoomStep = focusStep
             currentZoomFactor = GridCameraZoom.scaleFactors[focusStep]
         }
@@ -513,11 +559,18 @@ private final class GridCitySceneController {
         demandCategory: VehicleCategory,
         selectedPlotID: Int?
     ) {
+        let state = RuntimeState(plots: game.plots, stores: game.stores, districts: game.districts,
+                                 turn: game.turn, cash: game.cash, economy: game.economicState,
+                                 competitors: game.competitors, layer: layer, category: demandCategory, selection: selectedPlotID)
+        guard state != lastRuntimeState else { return }
+        lastRuntimeState = state
+        let plotByID = Dictionary(uniqueKeysWithValues: game.plots.map { ($0.id, $0) })
+        let foundingIDs = game.stores.isEmpty ? Set(game.foundingCandidatePlots.map(\.id)) : []
         let maximumPrice = max(1, game.plots.map(\.price).max() ?? 1)
         for parcel in map.parcels {
             guard let node = parcelNodes[parcel.id],
                   let material = node.geometry?.firstMaterial else { continue }
-            let plot = parcel.legacyPlotID.flatMap(game.plot(id:))
+            let plot = parcel.legacyPlotID.flatMap { plotByID[$0] }
             material.diffuse.contents = parcelColor(
                 parcel: parcel,
                 plot: plot,
@@ -527,12 +580,12 @@ private final class GridCitySceneController {
                 maximumPrice: maximumPrice,
                 isSelected: parcel.legacyPlotID == selectedPlotID
             )
-            material.emission.contents = emissionColor(
-                plot: plot,
-                game: game,
-                isSelected: parcel.legacyPlotID == selectedPlotID
-            )
+            material.emission.contents = parcel.legacyPlotID == selectedPlotID
+                ? UIColor(red: 0.20, green: 0.15, blue: 0.02, alpha: 1)
+                : (parcel.legacyPlotID.map { foundingIDs.contains($0) } == true
+                    ? UIColor(red: 0.13, green: 0.17, blue: 0.02, alpha: 1) : UIColor.black)
 
+            if plot?.currentUse.isVacant == true { ensureVacantMarker(for: parcel) }
             if let marker = vacantMarkerNodes[parcel.id] {
                 marker.isHidden = plot?.currentUse.isVacant != true
             }
@@ -540,9 +593,9 @@ private final class GridCitySceneController {
 
         for object in map.objects {
             guard let node = staticObjectNodes[object.id],
-                  let parcel = map.parcel(id: object.parcelID),
+                  let parcel = parcelByID[object.parcelID],
                   let plotID = parcel.legacyPlotID,
-                  let plot = game.plot(id: plotID) else {
+                  let plot = plotByID[plotID] else {
                 staticObjectNodes[object.id]?.isHidden = false
                 continue
             }
@@ -557,9 +610,10 @@ private final class GridCitySceneController {
         }
         updateStoreNodes(
             stores: game.stores,
-            plotByID: Dictionary(uniqueKeysWithValues: game.plots.map { ($0.id, $0) })
+            plotByID: plotByID
         )
         updateCompetitorLabels(game: game)
+        updateFacilityVisibility()
         sceneView?.setNeedsDisplay()
     }
 
@@ -568,10 +622,9 @@ private final class GridCitySceneController {
         view.backgroundColor = UIColor(red: 0.82, green: 0.91, blue: 0.91, alpha: 1)
         view.antialiasingMode = .multisampling4X
         view.preferredFramesPerSecond = 30
-        // SceneKit can drop the first on-demand frame while SwiftUI is still
-        // resolving this view's size. A steady 30 fps also keeps pan and pinch
-        // motion fluid without changing any simulation state.
-        view.rendersContinuously = true
+        // The viewport requests its first frame after layout. A static city
+        // redraws only when content/camera changes, rather than burning 30 fps idle.
+        view.rendersContinuously = false
         view.isJitteringEnabled = false
         view.autoenablesDefaultLighting = false
         view.allowsCameraControl = false
@@ -585,12 +638,13 @@ private final class GridCitySceneController {
         buildStreetscape()
         buildBridgeFurniture()
         buildStaticObjectNodes()
-        buildVacantMarkers()
         buildGreenery()
         buildFacilityMarkers()
         buildGridNode()
         buildLighting()
         buildCamera()
+        buildDistrictLabels()
+        updateFacilityVisibility()
         updateAssetLODVisibility()
     }
 
@@ -630,7 +684,7 @@ private final class GridCitySceneController {
     private func buildTerrainGround() {
         let bounds = map.metrics.worldBounds(of: map.size)
         let cell = map.metrics.cellSize
-        let apron = cell * 44
+        let apron = cell * 6
         var strips: [GroundKind: [(GridWorldPoint, GridLocalSurfaceRect)]] = [:]
 
         func appendStrip(kind: GroundKind, minX: Float, maxX: Float, minZ: Float, maxZ: Float) {
@@ -755,7 +809,7 @@ private final class GridCitySceneController {
                 length: CGFloat(bounds.depth),
                 chamferRadius: 0.5
             )
-            geometry.firstMaterial = material(color: baseDistrictColor(parcel.district))
+            geometry.firstMaterial = material(color: baseDistrictColor(parcel.district)).copy() as? SCNMaterial
             let node = SCNNode(geometry: geometry)
             node.position = SCNVector3(bounds.center.x, 0.20, bounds.center.z)
             node.name = "parcel:\(parcel.id)"
@@ -1167,10 +1221,10 @@ private final class GridCitySceneController {
             }
         }
 
-        // A loose forest ring on the apron frames the city and hides the
-        // hard map boundary. Only land-edge cells grow trees.
+        // A narrow tree belt marks the playable city's edge. Avoid the former
+        // 22 rings of decorative forest dwarfing the neighborhoods.
         let bounds = map.metrics.worldBounds(of: map.size)
-        for ring in 1...22 {
+        for ring in 1...4 {
             let step = ring < 5 ? 2 : (ring < 12 ? 3 : 4)
             for column in Swift.stride(from: -ring, through: map.size.columns - 1 + ring, by: step) {
                 for row in [-ring, map.size.rows - 1 + ring] {
@@ -1358,7 +1412,7 @@ private final class GridCitySceneController {
 
     private func buildStaticObjectNodes() {
         for object in map.objects {
-            guard let parcel = map.parcel(id: object.parcelID) else { continue }
+            guard let parcel = parcelByID[object.parcelID] else { continue }
             let node = makeObjectNode(object, parcel: parcel)
             staticObjectNodes[object.id] = node
             scene.rootNode.addChildNode(node)
@@ -1375,9 +1429,8 @@ private final class GridCitySceneController {
             parcelBounds.center.z
         )
         container.name = "object:\(object.id)"
-        // Selection remains attached to the exact parcel geometry. A sprite is
-        // a rectangular card with transparent pixels, so attaching interaction
-        // metadata to it would make taps outside the lot appear selectable.
+        // A roof tap selects this building, not a parcel hidden behind it.
+        setInteractionMetadata(on: container, parcel: parcel)
 
         let definition = CityAssetCatalog.definition(for: object.assetID)
         if object.kind == .building {
@@ -1415,79 +1468,77 @@ private final class GridCitySceneController {
         return container
     }
 
-    private func buildVacantMarkers() {
-        // Every gameplay parcel receives a hidden reusable marker. Runtime
-        // state decides which marker is visible, so demolishing a building can
-        // reveal true vacant ground without rebuilding the SceneKit scene.
-        for parcel in map.parcels where parcel.legacyPlotID != nil {
-            let bounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
-            let node = SCNNode()
-            node.position = SCNVector3(
-                bounds.center.x,
-                GridSceneElevation.parcelSurface,
-                bounds.center.z
-            )
-            node.name = "vacant:\(parcel.id)"
-            setInteractionMetadata(on: node, parcel: parcel)
+    private func ensureVacantMarker(for parcel: GridParcel) {
+        guard vacantMarkerNodes[parcel.id] == nil else { return }
+        // Allocate only after a lot becomes vacant; occupied parcels don't
+        // carry a second hidden set of fences, signs and construction pads.
+        let bounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
+        let node = SCNNode()
+        node.position = SCNVector3(
+            bounds.center.x,
+            GridSceneElevation.parcelSurface,
+            bounds.center.z
+        )
+        node.name = "vacant:\(parcel.id)"
+        setInteractionMetadata(on: node, parcel: parcel)
 
-            // A prepared construction pad: graded earth, corner posts, a low
-            // rope fence and a for-sale board facing the camera.
-            let padHeight: Float = 0.20
-            let pad = SCNBox(
-                width: CGFloat(bounds.width - 6),
-                height: CGFloat(padHeight),
-                length: CGFloat(bounds.depth - 6),
-                chamferRadius: 0.8
-            )
-            pad.firstMaterial = texturedMaterial(
-                named: "vacant-pad",
-                image: CityGroundArt.gravelTexture(),
-                lighting: .lambert
-            )
-            let padNode = SCNNode(geometry: pad)
-            padNode.position.y = padHeight / 2
-            node.addChildNode(padNode)
+        // A prepared construction pad: graded earth, corner posts, a low
+        // rope fence and a for-sale board facing the camera.
+        let padHeight: Float = 0.20
+        let pad = SCNBox(
+            width: CGFloat(bounds.width - 6),
+            height: CGFloat(padHeight),
+            length: CGFloat(bounds.depth - 6),
+            chamferRadius: 0.8
+        )
+        pad.firstMaterial = texturedMaterial(
+            named: "vacant-pad",
+            image: CityGroundArt.gravelTexture(),
+            lighting: .lambert
+        )
+        let padNode = SCNNode(geometry: pad)
+        padNode.position.y = padHeight / 2
+        node.addChildNode(padNode)
 
-            let postInsetX = bounds.width / 2 - 4.5
-            let postInsetZ = bounds.depth / 2 - 4.5
-            let postMaterial = material(color: UIColor(white: 0.94, alpha: 1))
-            for (x, z) in [(-postInsetX, -postInsetZ), (postInsetX, -postInsetZ),
-                           (-postInsetX, postInsetZ), (postInsetX, postInsetZ)] {
-                let post = SCNBox(width: 0.9, height: 3.0, length: 0.9, chamferRadius: 0.16)
-                post.firstMaterial = postMaterial
-                let postNode = SCNNode(geometry: post)
-                postNode.position = SCNVector3(x, padHeight + 1.5, z)
-                node.addChildNode(postNode)
-            }
-            let ropeMaterial = material(color: UIColor(red: 0.93, green: 0.60, blue: 0.20, alpha: 1))
-            for (width, depth, x, z) in [
-                (postInsetX * 2, Float(0.3), Float(0), -postInsetZ),
-                (postInsetX * 2, 0.3, 0, postInsetZ),
-                (0.3, postInsetZ * 2, -postInsetX, 0),
-                (0.3, postInsetZ * 2, postInsetX, 0)
-            ] {
-                let rope = SCNBox(width: CGFloat(width), height: 0.3, length: CGFloat(depth), chamferRadius: 0.1)
-                rope.firstMaterial = ropeMaterial
-                let ropeNode = SCNNode(geometry: rope)
-                ropeNode.position = SCNVector3(x, padHeight + 2.6, z)
-                node.addChildNode(ropeNode)
-            }
-
-            let sign = SCNBox(width: 8.4, height: 5.2, length: 0.5, chamferRadius: 0.2)
-            let signMaterial = SCNMaterial()
-            signMaterial.diffuse.contents = CityGroundArt.forSaleSignTexture()
-            signMaterial.lightingModel = .lambert
-            let signEdge = material(color: UIColor(white: 0.93, alpha: 1))
-            sign.materials = [signMaterial, signEdge, signMaterial, signEdge, signEdge, signEdge]
-            let signNode = SCNNode(geometry: sign)
-            signNode.position = SCNVector3(0, padHeight + 3.4, bounds.depth / 2 - 7)
-            signNode.eulerAngles.y = -.pi / 4
-            node.addChildNode(signNode)
-
-            vacantMarkerNodes[parcel.id] = node
-            node.isHidden = true
-            scene.rootNode.addChildNode(node)
+        let postInsetX = bounds.width / 2 - 4.5
+        let postInsetZ = bounds.depth / 2 - 4.5
+        let postMaterial = material(color: UIColor(white: 0.94, alpha: 1))
+        for (x, z) in [(-postInsetX, -postInsetZ), (postInsetX, -postInsetZ),
+                       (-postInsetX, postInsetZ), (postInsetX, postInsetZ)] {
+            let post = SCNBox(width: 0.9, height: 3.0, length: 0.9, chamferRadius: 0.16)
+            post.firstMaterial = postMaterial
+            let postNode = SCNNode(geometry: post)
+            postNode.position = SCNVector3(x, padHeight + 1.5, z)
+            node.addChildNode(postNode)
         }
+        let ropeMaterial = material(color: UIColor(red: 0.93, green: 0.60, blue: 0.20, alpha: 1))
+        for (width, depth, x, z) in [
+            (postInsetX * 2, Float(0.3), Float(0), -postInsetZ),
+            (postInsetX * 2, 0.3, 0, postInsetZ),
+            (0.3, postInsetZ * 2, -postInsetX, 0),
+            (0.3, postInsetZ * 2, postInsetX, 0)
+        ] {
+            let rope = SCNBox(width: CGFloat(width), height: 0.3, length: CGFloat(depth), chamferRadius: 0.1)
+            rope.firstMaterial = ropeMaterial
+            let ropeNode = SCNNode(geometry: rope)
+            ropeNode.position = SCNVector3(x, padHeight + 2.6, z)
+            node.addChildNode(ropeNode)
+        }
+
+        let sign = SCNBox(width: 8.4, height: 5.2, length: 0.5, chamferRadius: 0.2)
+        let signMaterial = SCNMaterial()
+        signMaterial.diffuse.contents = CityGroundArt.forSaleSignTexture()
+        signMaterial.lightingModel = .lambert
+        let signEdge = material(color: UIColor(white: 0.93, alpha: 1))
+        sign.materials = [signMaterial, signEdge, signMaterial, signEdge, signEdge, signEdge]
+        let signNode = SCNNode(geometry: sign)
+        signNode.position = SCNVector3(0, padHeight + 3.4, bounds.depth / 2 - 7)
+        signNode.eulerAngles.y = -.pi / 4
+        node.addChildNode(signNode)
+
+        vacantMarkerNodes[parcel.id] = node
+        node.isHidden = true
+        scene.rootNode.addChildNode(node)
     }
 
     private func buildFacilityMarkers() {
@@ -1686,7 +1737,7 @@ private final class GridCitySceneController {
             // so the grid-native building sits on the true parcel center.
             if placement.role == .primaryBuilding,
                plotByID[placement.plotID]?.currentUse.isUnderConstruction == true {
-                node = makeConstructionSiteNode(
+                node = assetFactory.makeConstructionSite(
                     width: parcelBounds.width,
                     depth: parcelBounds.depth
                 )
@@ -1734,6 +1785,7 @@ private final class GridCitySceneController {
         }
         let activePlotIDs = Set(rivals.map { $0.plot.id })
         for plotID in Array(competitorLabelNodes.keys) where !activePlotIDs.contains(plotID) {
+            if let node = competitorLabelNodes[plotID] { unregisterAssetLODNodes(for: node) }
             competitorLabelNodes[plotID]?.removeFromParentNode()
             competitorLabelNodes[plotID] = nil
         }
@@ -1782,75 +1834,27 @@ private final class GridCitySceneController {
         }
     }
 
-    /// A grid-contained construction placeholder. Its foundation and frame
-    /// are sized from the authoritative parcel bounds, so it cannot introduce
-    /// the baked rotation or lot-edge mismatch of the legacy sprite cards.
-    private func makeConstructionSiteNode(width: Float, depth: Float) -> SCNNode {
-        let root = SCNNode()
-        root.name = "construction-site"
-
-        let usableWidth = max(12, width - 14)
-        let usableDepth = max(12, depth - 14)
-        let foundationHeight: Float = 0.7
-        let frameHeight = min(12, max(7, min(usableWidth, usableDepth) * 0.18))
-        let concrete = material(color: UIColor(red: 0.62, green: 0.64, blue: 0.64, alpha: 1))
-        let steel = material(color: UIColor(red: 0.93, green: 0.48, blue: 0.12, alpha: 1))
-        let timber = material(color: UIColor(red: 0.55, green: 0.34, blue: 0.17, alpha: 1))
-
-        let foundation = SCNBox(
-            width: CGFloat(usableWidth),
-            height: CGFloat(foundationHeight),
-            length: CGFloat(usableDepth),
-            chamferRadius: 0.5
-        )
-        foundation.firstMaterial = concrete
-        let foundationNode = SCNNode(geometry: foundation)
-        foundationNode.position.y = foundationHeight / 2
-        root.addChildNode(foundationNode)
-
-        let columnInsetX = max(3, usableWidth / 2 - 3)
-        let columnInsetZ = max(3, usableDepth / 2 - 3)
-        for (x, z) in [
-            (-columnInsetX, -columnInsetZ), (columnInsetX, -columnInsetZ),
-            (-columnInsetX, columnInsetZ), (columnInsetX, columnInsetZ)
-        ] {
-            let column = SCNBox(width: 1.2, height: CGFloat(frameHeight), length: 1.2, chamferRadius: 0.15)
-            column.firstMaterial = steel
-            let columnNode = SCNNode(geometry: column)
-            columnNode.position = SCNVector3(x, foundationHeight + frameHeight / 2, z)
-            root.addChildNode(columnNode)
-        }
-
-        for z in [-columnInsetZ, columnInsetZ] {
-            let beam = SCNBox(width: CGFloat(usableWidth - 4), height: 1.0, length: 1.0, chamferRadius: 0.12)
-            beam.firstMaterial = steel
-            let beamNode = SCNNode(geometry: beam)
-            beamNode.position = SCNVector3(0, foundationHeight + frameHeight, z)
-            root.addChildNode(beamNode)
-        }
-        for x in [-columnInsetX, columnInsetX] {
-            let beam = SCNBox(width: 1.0, height: 1.0, length: CGFloat(usableDepth - 4), chamferRadius: 0.12)
-            beam.firstMaterial = steel
-            let beamNode = SCNNode(geometry: beam)
-            beamNode.position = SCNVector3(x, foundationHeight + frameHeight, 0)
-            root.addChildNode(beamNode)
-        }
-
-        let materials = SCNBox(width: 8, height: 1.8, length: 4, chamferRadius: 0.25)
-        materials.firstMaterial = timber
-        let materialsNode = SCNNode(geometry: materials)
-        materialsNode.position = SCNVector3(0, foundationHeight + 0.9, usableDepth * 0.27)
-        root.addChildNode(materialsNode)
-        return root
-    }
-
     private func updateFacilityVisibility() {
         // In a wide overview, reserve label space for the player's store,
         // competitors and the auction route that drives procurement. Other
         // service locations return at 75% and closer zoom levels.
         let showsSecondaryServices = currentZoomFactor < GridCameraZoom.scaleFactors[2] + 0.001
+        let overview = currentZoomFactor > 0.65
+        for label in districtLabels { label.isHidden = currentZoomFactor < 0.29 }
+        for node in competitorLabelNodes.values { node.isHidden = overview }
         for (facility, node) in facilityNodes {
-            node.isHidden = !facility.isPrimary && !showsSecondaryServices
+            node.isHidden = overview || (!facility.isPrimary && !showsSecondaryServices)
+        }
+    }
+
+    private func buildDistrictLabels() {
+        for district in DistrictKind.allCases {
+            guard let center = map.worldCenter(of: district) else { continue }
+            let label = makeSemanticMapLabel(text: district.name, iconName: district.symbol, color: UIColor(district.color))
+            label.position = SCNVector3(center.x, 90, center.z)
+            label.renderingOrder = 110
+            districtLabels.append(label)
+            scene.rootNode.addChildNode(label)
         }
     }
 
@@ -1896,6 +1900,7 @@ private final class GridCitySceneController {
 
         let node = SCNNode(geometry: plane)
         node.name = "semantic-map-label"
+        semanticLabels.add(node)
         node.renderingOrder = 120
         let billboard = SCNBillboardConstraint()
         billboard.influenceFactor = 1
@@ -1907,10 +1912,7 @@ private final class GridCitySceneController {
 
     private func updateSemanticMapLabelScale() {
         let scale = Float(currentZoomFactor / GridCameraZoom.baselineFactor)
-        scene.rootNode.enumerateChildNodes { node, _ in
-            guard node.name == "semantic-map-label" else { return }
-            node.scale = SCNVector3(scale, scale, scale)
-        }
+        for node in semanticLabels.allObjects { node.scale = SCNVector3(scale, scale, scale) }
     }
 
     private func updateAssetLODVisibility() {
@@ -1943,8 +1945,12 @@ private final class GridCitySceneController {
 
     private func unregisterAssetLODNodes(for root: SCNNode) {
         assetLODNodes[ObjectIdentifier(root)] = nil
+        interactionPlotIDs[ObjectIdentifier(root)] = nil
+        interactionFacilities[ObjectIdentifier(root)] = nil
         root.enumerateChildNodes { node, _ in
             self.assetLODNodes[ObjectIdentifier(node)] = nil
+            self.interactionPlotIDs[ObjectIdentifier(node)] = nil
+            self.interactionFacilities[ObjectIdentifier(node)] = nil
         }
     }
 
@@ -2134,14 +2140,7 @@ private final class GridCitySceneController {
         return UIColor.heatMap(min(1, max(0, value)))
     }
 
-    private func emissionColor(plot: LandPlot?, game: GameEngine, isSelected: Bool) -> UIColor {
-        if isSelected { return UIColor(red: 0.20, green: 0.15, blue: 0.02, alpha: 1) }
-        // 創業前だけ、候補区画をほのかに光らせます。
-        guard let plot,
-              game.stores.isEmpty,
-              game.isFoundingCandidate(plot) else { return .black }
-        return UIColor(red: 0.13, green: 0.17, blue: 0.02, alpha: 1)
-    }
+
 }
 
 private extension UIColor {

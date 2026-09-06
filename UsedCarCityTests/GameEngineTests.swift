@@ -160,7 +160,7 @@ final class GameEngineTests: XCTestCase {
         let game = GameEngine()
         game.resetGame()
         let map = CityMapDefinition.suihama
-        XCTAssertEqual(game.plots.count, 179)
+        XCTAssertEqual(game.plots.count, 239)
         XCTAssertEqual(game.districts.count, 6)
         XCTAssertEqual(game.plots.count, map.parcels.compactMap(\.legacyPlotID).count)
         for district in DistrictKind.allCases {

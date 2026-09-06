@@ -100,6 +100,9 @@ final class CityBuildingFactory {
 
         if let authored = loadAuthoredAsset(id: id) {
             authored.eulerAngles.y = Self.rotation(for: facing, from: definition.frontDirection)
+            // Squat, legible silhouettes for the miniature modern city. Keep
+            // the authored footprint and shared detail/map proportions identical.
+            authored.scale.y = definition.category == .downtown ? 0.76 : 1
             assetTemplates[key] = authored
             return authored.clone()
         }
@@ -185,6 +188,8 @@ final class CityBuildingFactory {
                 node.transform = source.worldTransform
                 geometry.materials.forEach {
                     $0.lightingModel = .physicallyBased
+                    $0.metalness.contents = 0
+                    $0.roughness.contents = 0.88
                     $0.isDoubleSided = false
                 }
                 switch layer {
@@ -309,6 +314,66 @@ final class CityBuildingFactory {
     private struct ShadowPoint: Hashable {
         let x: Int
         let z: Int
+    }
+
+    /// Shared by the map and the store close-up while the building is unfinished.
+    func makeConstructionSite(width: Float, depth: Float) -> SCNNode {
+        let root = SCNNode()
+        root.name = "construction-site"
+
+        let usableWidth = max(12, width - 14)
+        let usableDepth = max(12, depth - 14)
+        let foundationHeight: Float = 0.7
+        let frameHeight = min(12, max(7, min(usableWidth, usableDepth) * 0.18))
+        let concrete = material(.concrete)
+        let steel = material(.brandOrange)
+        let timber = material(.doorWood)
+
+        let foundation = SCNBox(
+            width: CGFloat(usableWidth),
+            height: CGFloat(foundationHeight),
+            length: CGFloat(usableDepth),
+            chamferRadius: 0.5
+        )
+        foundation.firstMaterial = concrete
+        let foundationNode = SCNNode(geometry: foundation)
+        foundationNode.position.y = foundationHeight / 2
+        root.addChildNode(foundationNode)
+
+        let columnInsetX = max(3, usableWidth / 2 - 3)
+        let columnInsetZ = max(3, usableDepth / 2 - 3)
+        for (x, z) in [
+            (-columnInsetX, -columnInsetZ), (columnInsetX, -columnInsetZ),
+            (-columnInsetX, columnInsetZ), (columnInsetX, columnInsetZ)
+        ] {
+            let column = SCNBox(width: 1.2, height: CGFloat(frameHeight), length: 1.2, chamferRadius: 0.15)
+            column.firstMaterial = steel
+            let columnNode = SCNNode(geometry: column)
+            columnNode.position = SCNVector3(x, foundationHeight + frameHeight / 2, z)
+            root.addChildNode(columnNode)
+        }
+
+        for z in [-columnInsetZ, columnInsetZ] {
+            let beam = SCNBox(width: CGFloat(usableWidth - 4), height: 1.0, length: 1.0, chamferRadius: 0.12)
+            beam.firstMaterial = steel
+            let beamNode = SCNNode(geometry: beam)
+            beamNode.position = SCNVector3(0, foundationHeight + frameHeight, z)
+            root.addChildNode(beamNode)
+        }
+        for x in [-columnInsetX, columnInsetX] {
+            let beam = SCNBox(width: 1.0, height: 1.0, length: CGFloat(usableDepth - 4), chamferRadius: 0.12)
+            beam.firstMaterial = steel
+            let beamNode = SCNNode(geometry: beam)
+            beamNode.position = SCNVector3(x, foundationHeight + frameHeight, 0)
+            root.addChildNode(beamNode)
+        }
+
+        let materials = SCNBox(width: 8, height: 1.8, length: 4, chamferRadius: 0.25)
+        materials.firstMaterial = timber
+        let materialsNode = SCNNode(geometry: materials)
+        materialsNode.position = SCNVector3(0, foundationHeight + 0.9, usableDepth * 0.27)
+        root.addChildNode(materialsNode)
+        return root
     }
 
     /// Lightweight decorative traffic, sharing the existing vehicle geometry.

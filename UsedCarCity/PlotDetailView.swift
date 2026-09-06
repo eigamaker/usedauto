@@ -46,7 +46,12 @@ struct PlotDetailView: View {
             .background(GameTheme.cream)
             .navigationTitle("区画詳細")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            .toolbar(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Label("マップへ", systemImage: "chevron.left").labelStyle(.titleAndIcon) }
+                }
+            }
             .sheet(isPresented: $showBuild) {
                 if let plot = game.plot(id: plotID) { BuildStoreView(plot: plot) }
             }
