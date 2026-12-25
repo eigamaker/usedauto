@@ -868,6 +868,60 @@ final class GameEngineTests: XCTestCase {
         XCTAssertFalse(game.cityEvents.isEmpty)
     }
 
+    /// 1週の増減は1万円に満たない。切り捨てていた頃は、上向きの地区でも賃料が毎週下がっていた。
+    func testLandPriceAndRentKeepWeeklyFractionsInBothDirections() {
+        let game = GameEngine(persistenceEnabled: false)
+        startPlayableGame(game, simulationSeed: 1)
+        let rising = Set(game.plots.filter { $0.id.isMultiple(of: 2) }.map(\.id))
+        for index in game.plots.indices {
+            game.plots[index].lastPriceChange = rising.contains(game.plots[index].id) ? 0.009 : -0.009
+        }
+        let before = Dictionary(uniqueKeysWithValues: game.plots.map { ($0.id, $0) })
+
+        for _ in 0..<8 { game.advanceWeek() }
+
+        var rentRises = 0, rentFalls = 0
+        for plot in game.plots {
+            guard let old = before[plot.id] else { continue }
+            XCTAssertLessThanOrEqual(abs(Double(plot.price) - plot.exactPrice), 0.5)
+            XCTAssertLessThanOrEqual(abs(Double(plot.monthlyRent) - plot.exactMonthlyRent), 0.5)
+            if rising.contains(plot.id) {
+                XCTAssertGreaterThan(plot.price, old.price, "区画\(plot.id)")
+                XCTAssertGreaterThanOrEqual(plot.monthlyRent, old.monthlyRent, "区画\(plot.id)")
+            } else {
+                XCTAssertLessThan(plot.price, old.price, "区画\(plot.id)")
+                XCTAssertLessThanOrEqual(plot.monthlyRent, old.monthlyRent, "区画\(plot.id)")
+            }
+            if plot.monthlyRent > old.monthlyRent { rentRises += 1 }
+            if plot.monthlyRent < old.monthlyRent { rentFalls += 1 }
+        }
+        XCTAssertGreaterThan(rentRises, 0, "賃料が上がる条件でも、上がった区画がない")
+        XCTAssertGreaterThan(rentFalls, 0, "賃料が下がる条件でも、下がった区画がない")
+    }
+
+    /// 景気の違う2つの街を1年進めると、のべで上がる区画と下がる区画の両方が出る。
+    func testLandPriceAndRentMoveBothWaysAcrossTheCityOverAYear() {
+        var priceRises = 0, priceFalls = 0, rentRises = 0, rentFalls = 0
+        for seed in [1, 3] {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: seed)
+            game.cash = 100_000
+            let before = Dictionary(uniqueKeysWithValues: game.plots.map { ($0.id, $0) })
+            for _ in 0..<48 { game.advanceWeek() }
+            for plot in game.plots {
+                guard let old = before[plot.id] else { continue }
+                if plot.price > old.price { priceRises += 1 }
+                if plot.price < old.price { priceFalls += 1 }
+                if plot.monthlyRent > old.monthlyRent { rentRises += 1 }
+                if plot.monthlyRent < old.monthlyRent { rentFalls += 1 }
+            }
+        }
+        XCTAssertGreaterThan(priceRises, 0)
+        XCTAssertGreaterThan(priceFalls, 0)
+        XCTAssertGreaterThan(rentRises, 0)
+        XCTAssertGreaterThan(rentFalls, 0)
+    }
+
     func testDevelopmentCompletesAndBoostsDistrict() {
         let game = GameEngine()
         game.resetGame()

@@ -260,7 +260,7 @@ final class GameEngine: ObservableObject {
 
     /// 車検を通さず買い替えると決めた客。同じ週の処理の中で、翌週の来店に変わる。
     private var replacementCustomers: [UUID: [ServiceCustomer]] = [:]
-    private static let saveKey = "UsedCarCity.save.v61"
+    private static let saveKey = "UsedCarCity.save.v62"
     // All instances use the same slot. Serialise writes and deletion. Cancel
     // superseded jobs that have not started. A running job completes first.
     private static let saveQueue = DispatchQueue(label: "UsedCarCity.save", qos: .utility)
@@ -9084,9 +9084,10 @@ final class GameEngine: ObservableObject {
             let rawGrowth = updated[index].lastPriceChange * 0.92 + desiredWeeklyGrowth * 0.08 + noise
             let weeklyGrowth = min(crisisLimit, max(-crisisLimit, rawGrowth))
             updated[index].lastPriceChange = weeklyGrowth
-            updated[index].price = max(1_200, Int(Double(updated[index].price) * (1 + weeklyGrowth)))
+            // 週の増減は1万円に満たないことが多いので、端数を残して積み上げる。
+            updated[index].exactPrice = max(1_200, updated[index].exactPrice * (1 + weeklyGrowth))
             let rentGrowth = weeklyGrowth * 0.35 + (economicState.costPressureIndex - 1) / 52 * 0.12
-            updated[index].monthlyRent = max(8, Int(Double(updated[index].monthlyRent) * (1 + rentGrowth)))
+            updated[index].exactMonthlyRent = max(8, updated[index].exactMonthlyRent * (1 + rentGrowth))
             if abs(weeklyGrowth) > abs(largestChange?.rate ?? 0) { largestChange = (updated[index], weeklyGrowth) }
         }
         plots = updated
@@ -14302,8 +14303,8 @@ final class GameEngine: ObservableObject {
                 visibility: 0.78 + Double((id * 11) % 35) / 100,
                 access: 0.80 + Double((id * 7) % 31) / 100,
                 traffic: 0.82 + Double((id * 13) % 38) / 100,
-                price: price,
-                monthlyRent: max(18, price / 210),
+                exactPrice: Double(price),
+                exactMonthlyRent: Double(max(18, price / 210)),
                 growth: 0.98 + Double((id * 5) % 11) / 100,
                 occupant: .available,
                 isForLease: parcel.isPurchasable,
