@@ -67,7 +67,7 @@ private struct InventoryRow: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            Image(systemName: batch.category.icon).foregroundStyle(GameTheme.teal).frame(width: 36, height: 36).background(GameTheme.teal.opacity(0.1)).clipShape(Circle())
+            CarIllustration(modelID: batch.modelID, category: batch.category, vehicleID: batch.id, finish: VehicleFinish(batch)).frame(width: 76, height: 55)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(batch.vehicleName).font(.subheadline.bold())
@@ -122,27 +122,20 @@ private struct InventoryRow: View {
         .padding(.vertical, 3)
         .sheet(isPresented: $showCustomization) {
             InventoryCustomizationSheet(storeID: store.id, inventoryID: batch.id)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
     }
 
     private var hasCustomizationOption: Bool {
         guard !batch.isInWorkshop, !batch.isReserved else { return false }
-        return customizationKinds.contains {
+        return WorkshopProjectKind.allCases.contains {
             game.workshopProjectPreview(
                 storeID: store.id,
                 inventoryID: batch.id,
-                kind: $0
+                kind: $0, grade: .high
             ) != nil
         }
-    }
-
-    private var customizationKinds: [WorkshopProjectKind] {
-        [.streetTuning, .driftTuning, .circuitTuning,
-         .liftSeatConversion, .wheelchairConversion,
-         .mobileSalesConversion, .kitchenCarConversion,
-         .camperConversion, .refurbishment, .outdoorConversion, .workConversion]
     }
 
     private var ageTint: Color {
@@ -151,170 +144,206 @@ private struct InventoryRow: View {
     }
 }
 
+/// A single quote supplies the drawing, price and the work order. Toggling
+/// the artwork never starts work or changes the underlying vehicle.
 struct InventoryCustomizationSheet: View {
     @EnvironmentObject private var game: GameEngine
     @Environment(\.dismiss) private var dismiss
     let storeID: UUID
     let inventoryID: UUID
-    @State private var resultMessage: String?
-
-    private let kinds: [WorkshopProjectKind] = [
-        .streetTuning,
-        .driftTuning,
-        .circuitTuning,
-        .liftSeatConversion,
-        .wheelchairConversion,
-        .mobileSalesConversion,
-        .kitchenCarConversion,
-        .camperConversion,
-        .refurbishment,
-        .outdoorConversion,
-        .workConversion
-    ]
+    var initialKind: WorkshopProjectKind? = nil
+    @State private var selected: WorkshopProjectKind?
+    @State private var grade: SpecialtyProductGrade?
+    @State private var finished = true
+    @State private var message: String?
 
     private var batch: InventoryBatch? {
-        game.stores.first(where: { $0.id == storeID })?
-            .inventory.first(where: { $0.id == inventoryID })
+        game.stores.first(where: { $0.id == storeID })?.inventory.first(where: { $0.id == inventoryID })
+    }
+
+    private func quote(_ kind: WorkshopProjectKind, _ grade: SpecialtyProductGrade?) -> WorkshopProjectPreview? {
+        game.workshopProjectPreview(storeID: storeID, inventoryID: inventoryID, kind: kind, grade: grade)
+    }
+
+    private func plans(_ batch: InventoryBatch) -> [WorkshopProjectPreview] {
+        WorkshopProjectKind.allCases.flatMap { kind -> [WorkshopProjectPreview] in
+            let product = MarketProductKind.resolve(productState: kind.productState ?? batch.productState,
+                                                    isRareClassic: batch.isRareClassic)
+            if product.supportsGrades && kind != .basicService && kind != .repair {
+                return SpecialtyProductGrade.allCases.compactMap { quote(kind, $0) }
+            }
+            return [quote(kind, nil)].compactMap { $0 }
+        }
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    if let batch {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Image(systemName: batch.category.icon)
-                                    .font(.title2)
-                                    .foregroundStyle(.white)
-                                    .frame(width: 48, height: 48)
-                                    .background(Color.purple)
-                                    .clipShape(RoundedRectangle(cornerRadius: 13))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(batch.vehicleName).font(.headline)
-                                    Text("\(batch.category.name)・\(batch.condition.displayText)・現在 \(batch.productState.name)")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                            }
-                            Text("内製には整備担当と対応設備の空きベイが必要です。条件を満たさない場合は外注になります。")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        .gameCard()
-
-                        ForEach(kinds) { kind in
-                            let productKind = MarketProductKind.resolve(
-                                productState: kind.productState ?? batch.productState,
-                                isRareClassic: batch.isRareClassic
-                            )
-                            let isGradeProject = productKind.supportsGrades
-                                && ![WorkshopProjectKind.basicService, .repair].contains(kind)
-                                && (kind != .refurbishment || batch.isRareClassic)
-                            let gradeOptions: [SpecialtyProductGrade?] = isGradeProject
-                                ? SpecialtyProductGrade.allCases.map(Optional.some)
-                                : [nil]
-                            let previews = gradeOptions.compactMap { grade in
-                                game.workshopProjectPreview(
-                                    storeID: storeID,
-                                    inventoryID: inventoryID,
-                                    kind: kind,
-                                    grade: grade,
-                                    fulfillment: .automatic
-                                )
-                                }
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Label(kind.name, systemImage: kind.icon)
-                                        .font(.subheadline.bold())
-                                        .foregroundStyle(.purple)
-                                    Spacer()
-                                    if kind == .camperConversion && batch.category == .minivan {
-                                        CapsuleLabel(text: "ミニバン適合", color: GameTheme.teal, icon: "checkmark.circle.fill")
-                                    } else if kind == .refurbishment && batch.isRareClassic {
-                                        CapsuleLabel(text: "旧車向け", color: GameTheme.orange, icon: "clock.arrow.circlepath")
-                                    }
-                                }
-                                if previews.isEmpty {
-                                    Text(unavailableReason(kind: kind, batch: batch))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                } else {
-                                    ForEach(Array(previews.enumerated()), id: \.offset) { _, preview in
-                                        VStack(alignment: .leading, spacing: 7) {
-                                            HStack {
-                                                Text(
-                                                    preview.grade.map { "\($0.name(for: productKind))・\(preview.fulfillmentMode.name)" }
-                                                        ?? preview.fulfillmentMode.name
-                                                ).font(.caption.bold())
-                                            }
-                                            HStack {
-                                                MetricView(title: "必要コスト", value: preview.cost.currency)
-                                                MetricView(title: "納期", value: "\(preview.estimatedWeeks)週")
-                                                MetricView(title: "想定販売価格", value: preview.projectedSalePrice.currency, tint: GameTheme.teal)
-                                            }
-                                            Button {
-                                                let started = game.startWorkshopProject(
-                                                    storeID: storeID,
-                                                    inventoryID: inventoryID,
-                                                    kind: kind,
-                                                    grade: preview.grade,
-                                                    fulfillment: preview.fulfillmentMode
-                                                )
-                                                resultMessage = started
-                                                    ? "\(kind.name) \(preview.grade?.name(for: productKind) ?? "")を\(preview.fulfillmentMode.name)で開始しました。"
-                                                    : "現金、設備、担当者、または車両状態を確認してください。"
-                                            } label: {
-                                                Label("\(preview.fulfillmentMode.name)で開始", systemImage: "hammer.fill")
-                                                    .frame(maxWidth: .infinity)
-                                            }
-                                            .buttonStyle(.gamePrimary)
-                                            .tint(.purple)
-                                            .disabled(game.cash < preview.cost)
-                                        }
-                                        .padding(10)
-                                        .background(Color.purple.opacity(0.055))
-                                        .clipShape(RoundedRectangle(cornerRadius: 11))
-                                    }
-                                }
-                            }
-                            .gameCard()
-                        }
-                    } else {
-                        ContentUnavailableView("在庫が見つかりません", systemImage: "car.circle")
-                    }
+            if let batch {
+                let options = plans(batch)
+                let kinds = WorkshopProjectKind.allCases.filter { kind in options.contains { $0.kind == kind } }
+                let kind = selected ?? initialKind ?? kinds.first
+                let matches = options.filter { $0.kind == kind }
+                if let preview = matches.first(where: { $0.grade == grade }) ?? matches.first ?? options.first {
+                    workshop(batch, preview, kinds, options)
+                } else {
+                    ContentUnavailableView("現在は施工できません", systemImage: "wrench.and.screwdriver")
+                        .toolbar { closeButton }
                 }
-                .padding(14)
-            }
-            .background(GameTheme.cream)
-            .navigationTitle("在庫をカスタマイズ")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
-            }
-            .alert("カスタマイズ", isPresented: Binding(
-                get: { resultMessage != nil },
-                set: { if !$0 { resultMessage = nil } }
-            )) {
-                Button("OK") {
-                    resultMessage = nil
-                    if batch?.isInWorkshop == true { dismiss() }
-                }
-            } message: {
-                Text(resultMessage ?? "")
+            } else {
+                ContentUnavailableView("在庫が見つかりません", systemImage: "car")
+                    .toolbar { closeButton }
             }
         }
+        .alert("施工の受付", isPresented: Binding(
+            get: { message != nil }, set: { if !$0 { message = nil } }
+        )) {
+            Button("OK") {
+                if batch?.isInWorkshop == true { dismiss() }
+            }
+        } message: { Text(message ?? "") }
     }
 
-    private func unavailableReason(kind: WorkshopProjectKind, batch: InventoryBatch) -> String {
-        if kind == .camperConversion && batch.category != .minivan {
-            return "キャンピングカー化はミニバンが対象です。"
+    private var closeButton: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+    }
+
+    private func choose(_ kind: WorkshopProjectKind) {
+        selected = kind
+        grade = nil
+        finished = true
+    }
+
+    private func projectPicker(_ kinds: [WorkshopProjectKind], selection: WorkshopProjectKind) -> some View {
+        let index = kinds.firstIndex(of: selection) ?? 0
+        return HStack(spacing: 8) {
+            if kinds.count > 1 {
+                Button { choose(kinds[(index + kinds.count - 1) % kinds.count]) } label: {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                }.accessibilityLabel("前の施工プラン")
+            }
+            Menu {
+                ForEach(kinds) { kind in
+                    Button { choose(kind) } label: {
+                        Label(kind.name, systemImage: selection == kind ? "checkmark" : kind.icon)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: selection.icon)
+                    Text(selection.name).lineLimit(1).minimumScaleFactor(0.7)
+                    if kinds.count > 1 { Image(systemName: "chevron.down").font(.caption.bold()) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .foregroundStyle(.white)
+                .background(GameTheme.navy, in: RoundedRectangle(cornerRadius: 12))
+            }.disabled(kinds.count == 1)
+            if kinds.count > 1 {
+                Button { choose(kinds[(index + 1) % kinds.count]) } label: {
+                    Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                }.accessibilityLabel("次の施工プラン")
+            }
         }
-        if kind == .outdoorConversion && ![VehicleCategory.suv, .pickup, .minivan].contains(batch.category) {
-            return "アウトドア仕様はSUV・ピックアップ・ミニバンが対象です。"
+        .font(.subheadline.bold()).foregroundStyle(GameTheme.navy)
+        .background(GameTheme.panel, in: RoundedRectangle(cornerRadius: 12))
+        .buttonStyle(.gamePress)
+    }
+
+    private func workshop(_ car: InventoryBatch, _ preview: WorkshopProjectPreview,
+                          _ kinds: [WorkshopProjectKind], _ options: [WorkshopProjectPreview]) -> some View {
+        let kind = preview.kind
+        let product = MarketProductKind.resolve(productState: kind.productState ?? car.productState, isRareClassic: car.isRareClassic)
+        let grades = options.filter { $0.kind == kind }.compactMap(\.grade)
+        let after = VehicleFinish(kind: kind, grade: preview.grade, condition: preview.resultingCondition)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(spacing: 0) {
+                    LotScene(modelID: car.modelID, category: car.category, vehicleID: car.id,
+                             finish: finished ? after : VehicleFinish(car), comparing: after.state)
+                        .frame(height: 230)
+                        .overlay(alignment: .topLeading) {
+                            Text(finished ? "完成予想" : car.productState.name)
+                                .font(.caption.bold()).foregroundStyle(.white)
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .background(GameTheme.navy, in: Capsule()).padding(10)
+                        }
+                    Picker("外観を比較", selection: $finished) {
+                        Text("現在").tag(false)
+                        Text("仕上がり").tag(true)
+                    }
+                    .pickerStyle(.segmented).padding(10)
+                }
+                .background(GameTheme.panel)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+
+                projectPicker(kinds, selection: kind)
+
+                VStack(alignment: .leading, spacing: 14) {
+                    if let current = preview.grade {
+                        HStack(spacing: 3) {
+                            ForEach(grades) { option in
+                                Button {
+                                    grade = option
+                                    finished = true
+                                } label: {
+                                    Text(option.name(for: product))
+                                        .font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.78)
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                        .foregroundStyle(current == option ? Color.white : GameTheme.navy)
+                                        .background(current == option ? GameTheme.navy : GameTheme.cream,
+                                                    in: RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.gamePress)
+                                .accessibilityAddTraits(current == option ? .isSelected : [])
+                            }
+                        }.accessibilityLabel("仕上げ")
+                    }
+                    HStack {
+                        MetricView(title: "施工費", value: preview.cost.currency)
+                        MetricView(title: "納期", value: "\(preview.estimatedWeeks)週")
+                        MetricView(title: "販売目安", value: preview.projectedSalePrice.currency, tint: GameTheme.teal)
+                    }
+                    HStack {
+                        Text("外装")
+                        Text("\(car.condition.exterior) → \(preview.resultingCondition.exterior)")
+                        Spacer()
+                        Label(preview.fulfillmentMode.name, systemImage: "wrench.and.screwdriver")
+                    }
+                    .font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
+                    DisclosureGroup("車両状態と施工方法") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("現在　\(car.condition.displayText)")
+                            Text("完了時　\(preview.resultingCondition.displayText)")
+                            Text("整備担当と設備が空いていれば内製し、それ以外は外注します。")
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 5)
+                    }
+                    .font(.caption).tint(GameTheme.navy)
+                }.gameCard()
+            }
+            .padding(14)
         }
-        if kind == .workConversion && ![VehicleCategory.minivan, .pickup].contains(batch.category) {
-            return "職人・配送仕様はミニバン・ピックアップが対象です。"
+        .background(GameTheme.cream)
+        .navigationTitle(car.vehicleName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(GameTheme.hudBottom, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar { closeButton }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 6) {
+                if game.cash < preview.cost {
+                    Text("資金が\((preview.cost - game.cash).currency)不足しています").font(.caption.bold()).foregroundStyle(GameTheme.danger)
+                }
+                Button {
+                    let started = game.startWorkshopProject(storeID: storeID, inventoryID: inventoryID,
+                                                            kind: kind, grade: preview.grade, fulfillment: preview.fulfillmentMode)
+                    message = started ? "\(kind.name)を\(preview.fulfillmentMode.name)で開始しました。" : "現金、設備、担当者、車両状態をご確認ください。"
+                } label: {
+                    Text("\(preview.cost.currency)で\(kind.name)を開始").font(.headline).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.gamePrimary).tint(GameTheme.teal).disabled(game.cash < preview.cost)
+            }
+            .padding(12).background(GameTheme.panel)
         }
-        return "車両の現在状態または施工条件を確認してください。"
     }
 }
 
@@ -551,7 +580,7 @@ struct StoreSettingsView: View {
                                     title: "担当枠",
                                     value: "軽10〜20／他5〜10件"
                                 )
-                                MetricView(title: "固定客", value: "\(store.wrappedValue.loyalCustomers)組")
+                                MetricView(title: "固定客", value: "\(store.wrappedValue.customers.count)組")
                             }
                             Text("採用・担当配置・4能力研修・自動化設定は店舗画面の「店員」で行います。販売・店舗買取・AA入札は軽／コンパクト1工数、その他2工数です。仕入担当は店舗買取と2種類のAAで工数を共有します。")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -564,11 +593,21 @@ struct StoreSettingsView: View {
                             VStack(alignment: .leading, spacing: 11) {
                                 SectionTitle(title: "店舗改装", subtitle: "営業を続けながら設備と展示能力を拡張")
                                 ForEach(upgrades) { type in
-                                    let cost = max(600, (type.buildCost - store.wrappedValue.type.buildCost) * 65 / 100)
+                                    let quote = game.renovationQuote(for: storeID, to: type)
                                     HStack {
+                                        Image(decorative: type.storefront).resizable().scaledToFill()
+                                            .frame(width: 79, height: 68).clipped()
+                                            .clipShape(RoundedRectangle(cornerRadius: 9))
                                         VStack(alignment: .leading) {
                                             Text(type.name).font(.subheadline.bold())
-                                            Text("展示\(type.capacity)台・工期\(type.renovationMonths(from: store.wrappedValue.type))週間・改装費\(cost.currency)").font(.caption).foregroundStyle(.secondary)
+                                            if let obstacle = quote?.obstacle {
+                                                Text("展示\(type.capacity)台・\(obstacle.message)").font(.caption).foregroundStyle(.secondary)
+                                            } else if let quote {
+                                                Text("展示\(type.capacity)台・工期\(quote.weeks)週間・改装費\(quote.cost.currency)").font(.caption).foregroundStyle(.secondary)
+                                                if !quote.addedPlots.isEmpty {
+                                                    Text("隣の\(quote.addedPlots.count)区画の取得と解体を含みます").font(.caption2).foregroundStyle(.secondary)
+                                                }
+                                            }
                                         }
                                         Spacer()
                                         Button("改装") {
@@ -576,9 +615,13 @@ struct StoreSettingsView: View {
                                                 draft = game.stores.first(where: { $0.id == storeID })
                                                 renovationMessage = "\(type.name)への改装を開始しました。マップ上で工事の進行を確認できます"
                                             } else {
-                                                renovationMessage = "資金または展示枠の条件を満たしていません"
+                                                let shortfall = (quote?.cost ?? 0) - game.cash
+                                                renovationMessage = shortfall > 0
+                                                    ? "資金が\(shortfall.currency)足りません"
+                                                    : "この店舗は改装できません"
                                             }
                                         }.buttonStyle(.gameSecondary).tint(GameTheme.teal)
+                                            .disabled(quote == nil || quote?.obstacle != nil)
                                     }
                                 }
                             }.gameCard()
@@ -602,7 +645,7 @@ struct StoreSettingsView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("所有地は時価、設備は簿価の30%、在庫は原価の80%で売却します。店舗と設備は撤去され、使用していた区画は更地になります。この操作は取り消せません。")
+                Text("所有地は時価、設備は簿価の30%、在庫は原価の80%で売却します。この店の固定客は離れます。店舗と設備は撤去され、使用していた区画は更地になります。この操作は取り消せません。")
             }
             .alert("店舗改装", isPresented: Binding(get: { renovationMessage != nil }, set: { if !$0 { renovationMessage = nil } })) {
                 Button("OK") { renovationMessage = nil }

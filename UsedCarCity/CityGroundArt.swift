@@ -9,57 +9,65 @@ enum CityGroundArt {
 
     // MARK: - Public surfaces
 
-    /// Two-tone mown lawn. The texture spans 2 x 2 grid cells, so the subtle
-    /// checker reads as the build grid of a city-building game.
-    static func grassTexture() -> UIImage {
-        cached("grass", size: CGSize(width: 256, height: 256)) { size in
-            let context = UIGraphicsGetCurrentContext()
-            let light = UIColor(red: 0.50, green: 0.74, blue: 0.30, alpha: 1)
-            let dark = UIColor(red: 0.45, green: 0.69, blue: 0.27, alpha: 1)
-            let half = size.width / 2
-            for row in 0..<2 {
-                for column in 0..<2 {
-                    ((row + column).isMultiple(of: 2) ? light : dark).setFill()
-                    context?.fill(CGRect(x: CGFloat(column) * half, y: CGFloat(row) * half, width: half, height: half))
+    static func grassTexture() -> UIImage { meadow(park: false) }
+    static func parkTexture() -> UIImage { meadow(park: true) }
+
+    /// Overlapping washes span many lots. Repeat each wash that crosses a
+    /// texture edge so neighbouring strips join without a grid line.
+    private static func meadow(park: Bool) -> UIImage {
+        cached(park ? "park" : "grass", size: CGSize(width: 1024, height: 1024)) { size in
+            guard let context = UIGraphicsGetCurrentContext() else { return }
+            var generator = SeededGenerator(seed: park ? 81 : 5)
+            let base = park
+                ? UIColor(red: 0.53, green: 0.74, blue: 0.36, alpha: 1)
+                : UIColor(red: 0.46, green: 0.69, blue: 0.32, alpha: 1)
+            context.setFillColor(base.cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
+            let light = UIColor(red: 0.76, green: 0.87, blue: 0.38, alpha: 1)
+            let dark = UIColor(red: 0.21, green: 0.52, blue: 0.30, alpha: 1)
+            washes(in: context, size: size, colors: [light, dark], generator: &generator)
+            context.setLineCap(.round)
+            for i in 0..<9600 {
+                let x = generator.unit() * size.width, y = generator.unit() * size.height
+                let h = 0.7 + generator.unit() * 1.9
+                context.setLineWidth(0.55 + generator.unit() * 0.6)
+                context.setStrokeColor((i.isMultiple(of: 2) ? dark : light).withAlphaComponent(0.27).cgColor)
+                context.move(to: CGPoint(x: x, y: y))
+                context.addLine(to: CGPoint(x: x + h * 0.55, y: y - h))
+                if i.isMultiple(of: 4) {
+                    context.move(to: CGPoint(x: x, y: y))
+                    context.addLine(to: CGPoint(x: x - h * 0.45, y: y - h * 0.65))
                 }
-            }
-            var generator = SeededGenerator(seed: 5)
-            // Short grass tufts and a few clover flowers.
-            for index in 0..<220 {
-                let x = generator.unit() * size.width
-                let y = generator.unit() * size.height
-                let bright = index % 3 != 0
-                (bright
-                    ? UIColor(red: 0.66, green: 0.84, blue: 0.36, alpha: 0.42)
-                    : UIColor(red: 0.30, green: 0.55, blue: 0.20, alpha: 0.34)).setFill()
-                let width = 1.6 + generator.unit() * 1.4
-                let height = 3.0 + generator.unit() * 3.6
-                UIBezierPath(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: width / 2).fill()
-            }
-            for index in 0..<14 {
-                (index.isMultiple(of: 2)
-                    ? UIColor(red: 1.0, green: 0.97, blue: 0.80, alpha: 0.85)
-                    : UIColor(red: 1.0, green: 0.86, blue: 0.30, alpha: 0.85)).setFill()
-                let side = 2.2 + generator.unit() * 1.2
-                UIBezierPath(ovalIn: CGRect(
-                    x: generator.unit() * size.width, y: generator.unit() * size.height, width: side, height: side
-                )).fill()
+                context.strokePath()
+                if i.isMultiple(of: 53) {
+                    context.setFillColor(UIColor(red: 1, green: 0.92, blue: 0.61, alpha: 0.64).cgColor)
+                    context.fillEllipse(in: CGRect(x: x, y: y - h, width: 2.3, height: 2.3))
+                }
             }
         }
     }
 
-    static func parkTexture() -> UIImage {
-        speckled(
-            key: "park",
-            base: UIColor(red: 0.54, green: 0.72, blue: 0.33, alpha: 1),
-            speckles: [
-                (UIColor(red: 0.69, green: 0.80, blue: 0.34, alpha: 0.26), 62, 1.4...3.0),
-                (UIColor(red: 0.43, green: 0.61, blue: 0.18, alpha: 0.22), 54, 1.4...3.2),
-                (UIColor(red: 0.93, green: 0.74, blue: 0.25, alpha: 0.15), 16, 1.0...2.2)
-            ],
-            patches: 7,
-            patchColor: UIColor(red: 0.62, green: 0.76, blue: 0.30, alpha: 0.28)
-        )
+    private static func washes(
+        in context: CGContext, size: CGSize, colors: [UIColor], generator: inout SeededGenerator
+    ) {
+        let gradients = colors.compactMap { color in
+            CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [
+                color.withAlphaComponent(0.078).cgColor, color.withAlphaComponent(0).cgColor
+            ] as CFArray, locations: [0, 1])
+        }
+        for i in 0..<260 {
+            let x = generator.unit() * size.width, y = generator.unit() * size.height
+            let radius = size.width * (i < 40 ? 0.12 : 0.018) * (1 + generator.unit())
+            for dx in [-size.width, 0, size.width] where x + dx > -radius && x + dx < size.width + radius {
+                for dy in [-size.height, 0, size.height] where y + dy > -radius && y + dy < size.height + radius {
+                    let center = CGPoint(x: x + dx, y: y + dy)
+                    context.drawRadialGradient(
+                        gradients[i % gradients.count], startCenter: center, startRadius: 0,
+                        endCenter: center, endRadius: radius, options: []
+                    )
+                }
+            }
+        }
     }
 
     static func sandTexture() -> UIImage {
@@ -76,21 +84,15 @@ enum CityGroundArt {
     }
 
     static func waterTexture() -> UIImage {
-        cached("water", size: CGSize(width: 256, height: 256)) { size in
-            UIColor(red: 0.16, green: 0.62, blue: 0.84, alpha: 1).setFill()
-            UIGraphicsGetCurrentContext()?.fill(CGRect(origin: .zero, size: size))
+        cached("water", size: CGSize(width: 512, height: 512)) { size in
+            guard let context = UIGraphicsGetCurrentContext() else { return }
+            context.setFillColor(UIColor(red: 0.16, green: 0.63, blue: 0.82, alpha: 1).cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
             var generator = SeededGenerator(seed: 11)
-            // Broad deeper swells under the wave crests.
-            for _ in 0..<14 {
-                UIColor(red: 0.08, green: 0.50, blue: 0.76, alpha: 0.20).setFill()
-                let width = 60 + generator.unit() * 90
-                let height = 16 + generator.unit() * 22
-                UIBezierPath(ovalIn: CGRect(
-                    x: generator.unit() * size.width - width / 2,
-                    y: generator.unit() * size.height - height / 2,
-                    width: width, height: height
-                )).fill()
-            }
+            washes(in: context, size: size, colors: [
+                UIColor(red: 0.24, green: 0.80, blue: 0.83, alpha: 1),
+                UIColor(red: 0.07, green: 0.43, blue: 0.73, alpha: 1)
+            ], generator: &generator)
         }
     }
 
@@ -202,8 +204,8 @@ enum CityGroundArt {
                 ))
             }
             UIColor(red: 0.64, green: 0.62, blue: 0.56, alpha: 0.4).setFill()
-            let step = size.width / 2
-            for index in 0...2 {
+            let step = size.width / 5
+            for index in 0...5 {
                 UIGraphicsGetCurrentContext()?.fill(CGRect(x: CGFloat(index) * step - 0.5, y: 0, width: 1, height: size.height))
                 UIGraphicsGetCurrentContext()?.fill(CGRect(x: 0, y: CGFloat(index) * step - 0.5, width: size.width, height: 1))
             }
@@ -214,16 +216,16 @@ enum CityGroundArt {
         cached(String(format: "asphalt-%.2f", brightness)) { size in
             UIColor(
                 red: brightness,
-                green: brightness + 0.015,
-                blue: brightness + 0.03,
+                green: brightness + 0.04,
+                blue: brightness + 0.078,
                 alpha: 1
             ).setFill()
             UIGraphicsGetCurrentContext()?.fill(CGRect(origin: .zero, size: size))
             var generator = SeededGenerator(seed: UInt64(brightness * 991) + 7)
-            for _ in 0..<90 {
-                let alpha = 0.035 + generator.unit() * 0.065
+            for _ in 0..<1150 {
+                let alpha = 0.12 + generator.unit() * 0.18
                 let tone = brightness + (generator.unit() - 0.45) * 0.16
-                UIColor(red: tone, green: tone + 0.01, blue: tone + 0.02, alpha: alpha).setFill()
+                UIColor(red: tone, green: tone + 0.04, blue: tone + 0.078, alpha: alpha).setFill()
                 UIGraphicsGetCurrentContext()?.fill(CGRect(
                     x: generator.unit() * size.width,
                     y: generator.unit() * size.height,

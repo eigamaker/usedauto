@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 
 struct ManagementView: View {
     @EnvironmentObject private var game: GameEngine
@@ -123,7 +122,7 @@ private struct TutorialProgressCard: View {
     }
 }
 
-private struct CompetitorsCard: View {
+struct CompetitorsCard: View {
     @EnvironmentObject private var game: GameEngine
     @State private var selectedOffer: CompetitorAcquisitionOffer?
     @State private var resultMessage: String?
@@ -245,7 +244,7 @@ private struct CompetitorsCard: View {
     }
 }
 
-private struct CompetitiveBattleCard: View {
+struct CompetitiveBattleCard: View {
     @EnvironmentObject private var game: GameEngine
     @State private var destinationStoreID: UUID?
     @State private var message: String?
@@ -258,7 +257,7 @@ private struct CompetitiveBattleCard: View {
                     .font(.subheadline).foregroundStyle(GameTheme.teal)
             } else {
                 ForEach(game.activePriceWars) { challenge in
-                    priceWarRow(challenge)
+                    PriceWarOptions(challenge: challenge, message: $message)
                     if challenge.id != game.activePriceWars.last?.id { Divider() }
                 }
             }
@@ -307,14 +306,22 @@ private struct CompetitiveBattleCard: View {
         }
     }
 
-    private func priceWarRow(_ challenge: PriceWarChallenge) -> some View {
+}
+
+struct PriceWarOptions: View {
+    @EnvironmentObject private var game: GameEngine
+    let challenge: PriceWarChallenge
+    @Binding var message: String?
+    @State private var choice: PriceWarResponse?
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: "tag.fill").foregroundStyle(GameTheme.orange)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(challenge.district.shortName)地区の価格戦争").font(.subheadline.bold())
                     Text("\(game.competitorName(for: challenge.competitorID))・残り\(challenge.remainingWeeks(at: game.turn))週間")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(GameTheme.panelEdge)
                 }
                 Spacer()
                 Text(challenge.response?.name ?? "未対応")
@@ -323,7 +330,7 @@ private struct CompetitiveBattleCard: View {
             }
             if let response = challenge.response {
                 Label(response.detail, systemImage: response.icon)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(GameTheme.panelEdge)
             } else {
                 Label("未対応では成約率と地域シェアが低下します", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(GameTheme.orange)
@@ -331,9 +338,7 @@ private struct CompetitiveBattleCard: View {
                     ForEach(PriceWarResponse.allCases) { response in
                         let cost = game.priceWarResponseCost(response, challengeID: challenge.id)
                         Button {
-                            message = game.respondToPriceWar(challenge.id, with: response)
-                                ? "\(response.name)を開始しました"
-                                : "資金または対応期限を確認してください"
+                            choice = response
                         } label: {
                             VStack(spacing: 2) {
                                 Label(response.name, systemImage: response.icon)
@@ -347,6 +352,17 @@ private struct CompetitiveBattleCard: View {
                     }
                 }
             }
+        }
+        .alert("価格競争への対応", isPresented: Binding(get: { choice != nil }, set: { if !$0 { choice = nil } }), presenting: choice) { response in
+            Button("キャンセル", role: .cancel) {}
+            Button("\(response.name)を開始") {
+                message = game.respondToPriceWar(challenge.id, with: response)
+                    ? "\(response.name)を開始しました"
+                    : "資金または対応期限を確認してください"
+            }
+        } message: { response in
+            let cost = game.priceWarResponseCost(response, challengeID: challenge.id)
+            Text("\(response.detail)。費用は\(cost.currency)です。")
         }
     }
 }
@@ -368,12 +384,12 @@ struct CompetitionDemoView: View {
     }
 }
 
-private struct RecentReportsCard: View {
+struct RecentReportsCard: View {
     @EnvironmentObject private var game: GameEngine
     @State private var selectedReport: MonthlyReport?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "週間履歴", subtitle: "前週からの変化をタップして確認")
+            SectionTitle(title: "週間レポート", subtitle: "週を選んで、お店の様子を振り返る")
             if game.reports.isEmpty {
                 Text("1週間進めるとレポートが記録されます").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 20)
             } else {
@@ -381,20 +397,8 @@ private struct RecentReportsCard: View {
                     Button {
                         selectedReport = report
                     } label: {
-                        HStack {
-                            Text("\(report.month)月\(report.week)週").font(.caption.bold().monospacedDigit()).frame(width: 64, alignment: .leading)
-                            Text("\(report.sales)台").font(.subheadline.monospacedDigit())
-                            if let change = game.weeklyComparison(for: report) {
-                                Text(change.sales == 0 ? "±0" : String(format: "%+d", change.sales))
-                                    .font(.caption2.bold().monospacedDigit())
-                                    .foregroundStyle(change.sales >= 0 ? GameTheme.teal : GameTheme.orange)
-                            }
-                            Spacer()
-                            Text(String(format: "在庫 %.1f週", report.averageInventoryWeeks))
-                                .font(.caption2.bold().monospacedDigit()).foregroundStyle(.secondary)
-                            Text(report.operatingProfit.currency).font(.subheadline.bold().monospacedDigit()).foregroundStyle(report.operatingProfit >= 0 ? GameTheme.teal : GameTheme.danger)
-                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                        }
+                        ResultArchiveRow(scene: report.scene, date: "\(String(report.year))年\(report.month)月 第\(report.week)週",
+                                         sales: report.sales, profit: report.operatingProfit)
                     }
                     .buttonStyle(.plain)
                 }
@@ -404,720 +408,6 @@ private struct RecentReportsCard: View {
         .sheet(item: $selectedReport) { report in
             MonthlyReportView(report: report)
         }
-    }
-}
-
-struct MonthlyReportView: View {
-    @EnvironmentObject private var game: GameEngine
-    @Environment(\.dismiss) private var dismiss
-    let report: MonthlyReport
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    GuideInlineCard(showing: [.readWeeklyReport])
-                    VStack(spacing: 7) {
-                        Image(systemName: report.operatingProfit >= 0 ? "chart.line.uptrend.xyaxis.circle.fill" : "exclamationmark.circle.fill")
-                            .font(.system(size: 48)).foregroundStyle(report.operatingProfit >= 0 ? GameTheme.teal : GameTheme.orange)
-                        Text(report.headline).font(.title3.bold()).multilineTextAlignment(.center)
-                        Text("\(report.year)年\(report.month)月 第\(report.week)週 週間レポート").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity).gameCard()
-                    VStack(alignment: .leading, spacing: 10) {
-                        SectionTitle(title: "1週間のまとめ", subtitle: "経営判断に必要な出来事を短く整理")
-                        Text(report.headline).font(.headline)
-                        ForEach(Array(report.notes.prefix(4)), id: \.self) { note in
-                            Label(note, systemImage: "circle.fill")
-                                .font(.subheadline)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .gameCard()
-                    VStack(alignment: .leading, spacing: 11) {
-                        SectionTitle(title: "車の売買によるお金の動き", subtitle: "売上と仕入れを、実際の現金移動まで分けて表示")
-                        HStack {
-                            MetricView(title: "販売総額", value: report.vehicleCashSummary.salesRevenue.currency)
-                            MetricView(title: "実入金", value: report.vehicleCashSummary.salesCashReceived.currency)
-                            MetricView(title: "仕入支払", value: report.vehicleCashSummary.acquisitionCashPaid.currency)
-                        }
-                        HStack {
-                            MetricView(title: "仕入価額", value: report.vehicleCashSummary.acquisitionValue.currency)
-                            MetricView(title: "下取り充当", value: report.vehicleCashSummary.tradeInAllowance.currency)
-                            MetricView(title: "車両純現金", value: report.vehicleCashSummary.netVehicleCash.currency, tint: report.vehicleCashSummary.netVehicleCash >= 0 ? GameTheme.teal : GameTheme.danger)
-                        }
-                    }
-                    .gameCard()
-                    let saleTransactions = report.vehicleTransactions.filter {
-                        if case .sale = $0 { return true }
-                        return false
-                    }
-                    if !saleTransactions.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            SectionTitle(title: "販売した車", subtitle: "販売価格・仕入原価・粗利の詳細")
-                            ForEach(saleTransactions) { transaction in
-                                WeeklyVehicleTransactionRow(transaction: transaction, reportTurn: report.week)
-                                if transaction.id != saleTransactions.last?.id { Divider() }
-                            }
-                        }
-                        .gameCard()
-                    }
-                    let acquisitionTransactions = report.vehicleTransactions.filter {
-                        if case .acquisition = $0 { return true }
-                        return false
-                    }
-                    if !acquisitionTransactions.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            SectionTitle(title: "仕入れた車", subtitle: "仕入価格・販売想定・納入予定の詳細")
-                            ForEach(acquisitionTransactions) { transaction in
-                                WeeklyVehicleTransactionRow(transaction: transaction, reportTurn: report.week)
-                                if transaction.id != acquisitionTransactions.last?.id { Divider() }
-                            }
-                        }
-                        .gameCard()
-                    }
-                    HStack {
-                        MetricView(title: "販売台数", value: "\(report.sales)台")
-                        MetricView(title: "売上高", value: report.revenue.currency)
-                        MetricView(title: "営業利益", value: report.operatingProfit.currency, tint: report.operatingProfit >= 0 ? GameTheme.teal : GameTheme.danger)
-                    }
-                    .gameCard()
-                    HStack {
-                        MetricView(title: "平均在庫週数", value: String(format: "%.1f週", report.averageInventoryWeeks), detail: "12週超は滞留在庫")
-                        MetricView(title: "売上総利益", value: report.grossProfit.currency)
-                        MetricView(title: "現金増減", value: report.cashChange.currency, tint: report.cashChange >= 0 ? GameTheme.teal : GameTheme.danger)
-                    }
-                    .gameCard()
-                    VStack(alignment: .leading, spacing: 11) {
-                        SectionTitle(
-                            title: "販売ダッシュボード",
-                            subtitle: "商談から成約、見送り、販売後対応まで"
-                        )
-                        HStack {
-                            MetricView(title: "商談", value: "\(report.salesSummary.negotiations)件")
-                            MetricView(title: "成約", value: "\(report.salesSummary.sales)台")
-                            MetricView(
-                                title: "見送り客",
-                                value: "\(report.salesSummary.missedBuyers)人",
-                                tint: report.salesSummary.missedBuyers == 0 ? GameTheme.teal : GameTheme.orange
-                            )
-                        }
-                        HStack {
-                            MetricView(title: "下取り", value: "\(report.salesSummary.tradeIns)台")
-                            MetricView(
-                                title: "クレーム",
-                                value: "\(report.salesSummary.claimCount)件",
-                                tint: report.salesSummary.claimCount == 0 ? GameTheme.teal : GameTheme.danger
-                            )
-                            MetricView(title: "補償費", value: report.salesSummary.claimCost.currency)
-                        }
-                    }
-                    .gameCard()
-                    if let comparison = game.weeklyComparison(for: report) {
-                        VStack(alignment: .leading, spacing: 11) {
-                            SectionTitle(title: "前週からの変化", subtitle: "同じ指標を並べ、良化・悪化をすばやく確認")
-                            HStack {
-                                WeeklyDeltaMetric(title: "販売", value: "\(signed(comparison.sales))台", favorable: comparison.sales >= 0)
-                                WeeklyDeltaMetric(title: "売上", value: signedCurrency(comparison.revenue), favorable: comparison.revenue >= 0)
-                                WeeklyDeltaMetric(title: "営業利益", value: signedCurrency(comparison.operatingProfit), favorable: comparison.operatingProfit >= 0)
-                            }
-                            HStack {
-                                WeeklyDeltaMetric(title: "粗利", value: signedCurrency(comparison.grossProfit), favorable: comparison.grossProfit >= 0)
-                                WeeklyDeltaMetric(title: "現金増減", value: signedCurrency(comparison.cashChange), favorable: comparison.cashChange >= 0)
-                                WeeklyDeltaMetric(
-                                    title: "平均在庫",
-                                    value: String(format: "%+.1f週", comparison.averageInventoryWeeks),
-                                    favorable: comparison.averageInventoryWeeks <= 0
-                                )
-                            }
-                        }
-                        .gameCard()
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle(title: "店舗別の結果", subtitle: "数字が動いた理由")
-                        ForEach(report.storeResults) { store in
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text(store.storeName).font(.subheadline.bold())
-                                    Spacer()
-                                    Text("\(store.sales)台 / \(store.operatingProfit.currency)").font(.caption.bold())
-                                }
-                                ForEach(Array(store.causes.prefix(2))) { cause in
-                                    HStack { Text(cause.effect >= 0 ? "+" : "−").foregroundStyle(cause.effect >= 0 ? GameTheme.teal : GameTheme.orange); Text(cause.title); Spacer(); Text(String(format: "%+.1f台", cause.effect)).monospacedDigit() }.font(.caption)
-                                }
-                                if store.causes.count > 2 {
-                                    Text("ほか\(store.causes.count - 2)要因")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .padding(.vertical, 5)
-                        }
-                    }
-                    .gameCard()
-                    if !report.procurement.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            SectionTitle(
-                                title: "仕入れ指示の実績",
-                                subtitle: "指示別・仕入れ先別の取得、支出、入札実績"
-                            )
-                            ForEach(report.procurement) { line in
-                                VStack(alignment: .leading, spacing: 7) {
-                                    HStack {
-                                        Text(line.instructionName).font(.subheadline.bold())
-                                        Spacer()
-                                        Text(line.source?.name ?? "全経路")
-                                            .font(.caption.bold())
-                                            .foregroundStyle(GameTheme.teal)
-                                    }
-                                    HStack {
-                                        MetricView(title: "取得", value: "\(line.acquiredCount)台")
-                                        MetricView(title: "支出", value: line.spent.currency)
-                                        MetricView(title: "入札額", value: line.reserved.currency)
-                                    }
-                                    Text(line.result)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(.vertical, 4)
-                            }
-                        }
-                        .gameCard()
-                    }
-                    let compactEventCategories = WeeklyReportCategory.allCases.filter {
-                        $0 != .market && $0 != .sales
-                    }
-                    if compactEventCategories.contains(where: { !report.notes(in: $0).isEmpty }) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            SectionTitle(
-                                title: "今週の主な出来事",
-                                subtitle: "市場情報は週明けの新聞に統合しました"
-                            )
-                            ForEach(compactEventCategories) { category in
-                                let categoryNotes = report.notes(in: category)
-                                if !categoryNotes.isEmpty {
-                                    VStack(alignment: .leading, spacing: 7) {
-                                        Label(category.title, systemImage: category.icon)
-                                            .font(.subheadline.bold())
-                                            .foregroundStyle(GameTheme.teal)
-                                        ForEach(Array(categoryNotes.prefix(3)), id: \.self) { note in
-                                            Label(note, systemImage: "circle.fill")
-                                                .font(.caption)
-                                                .foregroundStyle(GameTheme.ink)
-                                                .lineLimit(2)
-                                        }
-                                        if categoryNotes.count > 3 {
-                                            Text("ほか\(categoryNotes.count - 3)件")
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    .padding(.vertical, 3)
-                                }
-                            }
-                        }
-                        .gameCard()
-                    }
-                }
-                .padding(15)
-            }
-            .background(GameTheme.cream)
-            .navigationTitle("週間レポート")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("閉じる") { dismiss() }
-                        .bold()
-                }
-            }
-        }
-    }
-
-    private func signed(_ value: Int) -> String {
-        value == 0 ? "±0" : String(format: "%+d", value)
-    }
-
-    private func signedCurrency(_ value: Int) -> String {
-        if value == 0 { return "±0" }
-        return "\(value > 0 ? "+" : "−")\(abs(value).currency)"
-    }
-}
-
-private struct WeeklyVehicleTransactionRow: View {
-    let transaction: VehicleTransactionRecord
-    let reportTurn: Int
-
-    var body: some View {
-        switch transaction {
-        case .sale(_, _, _, let storeName, _, _, let powertrain, let productState, let count, let detail):
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(transaction.vehicleName).font(.subheadline.bold())
-                        Text("\(storeName)・\(powertrain.name)・\(productState.name)・\(detail.channel)")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text("\(count)台").font(.caption.bold())
-                }
-                HStack {
-                    MetricView(title: "販売価格", value: detail.salePrice.currency)
-                    MetricView(title: "原価", value: detail.bookCost.currency)
-                    MetricView(title: "粗利", value: detail.grossProfit.currency, tint: detail.grossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
-                }
-            }
-            .padding(.vertical, 3)
-        case .acquisition(_, _, _, let storeName, _, _, let powertrain, let count, let detail):
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(transaction.vehicleName).font(.subheadline.bold())
-                        Text("\(storeName)・\(powertrain.name)・\(detail.source.name)・\(detail.dispositionPlan.name)")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text("\(count)台").font(.caption.bold())
-                }
-                HStack {
-                    MetricView(title: "仕入価格", value: detail.paidAmount.currency)
-                    MetricView(title: "想定売価", value: detail.expectedSalePrice.currency)
-                    MetricView(title: "想定粗利", value: detail.expectedGrossProfit.currency, tint: detail.expectedGrossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
-                }
-                if let arrivalTurn = detail.arrivalTurn {
-                    Text("納入予定：第\(arrivalTurn)週処理後")
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 3)
-        }
-    }
-}
-
-private struct WeeklyDeltaMetric: View {
-    let title: String
-    let value: String
-    let favorable: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-            HStack(spacing: 4) {
-                Image(systemName: favorable ? "arrow.up.right" : "arrow.down.right")
-                Text(value).monospacedDigit()
-            }
-            .font(.caption.bold())
-            .foregroundStyle(favorable ? GameTheme.teal : GameTheme.orange)
-            .lineLimit(1)
-            .minimumScaleFactor(0.68)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct MonthlyPLDashboardView: View {
-    @EnvironmentObject private var game: GameEngine
-    @Environment(\.dismiss) private var dismiss
-    let report: MonthlyPLReport
-    @State private var showGuideLesson = false
-
-    private var previousReport: MonthlyPLReport? {
-        guard let index = game.monthlyReports.firstIndex(where: { $0.id == report.id }),
-              game.monthlyReports.indices.contains(index + 1) else { return nil }
-        return game.monthlyReports[index + 1]
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 15) {
-                    VStack(spacing: 7) {
-                        Image(systemName: report.operatingProfit >= 0 ? "chart.xyaxis.line" : "exclamationmark.triangle.fill")
-                            .font(.system(size: 43, weight: .bold))
-                            .foregroundStyle(report.operatingProfit >= 0 ? GameTheme.teal : GameTheme.orange)
-                        Text("\(report.year)年\(report.month)月 月次PL")
-                            .font(.title2.bold())
-                        Text(report.operatingProfit >= 0 ? "月間黒字を確保しました" : "月間赤字です。費用構造と在庫回転を確認してください")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .gameCard()
-
-                    Button { showGuideLesson = true } label: {
-                        HStack(spacing: 11) {
-                            GuideAvatarView(expression: .think, size: 38)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("PLの読み方を教わる").font(.subheadline.bold()).foregroundStyle(GameTheme.ink)
-                                Text("売上高から営業利益までを、いまの数字で解説します")
-                                    .font(.caption2).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-                        }
-                        .gameCard(padding: 12)
-                    }
-                    .buttonStyle(.plain)
-
-                    HStack {
-                        MetricView(title: "販売台数", value: "\(report.sales)台")
-                        MetricView(title: "売上高", value: report.revenue.currency)
-                        MetricView(
-                            title: "営業利益",
-                            value: report.operatingProfit.currency,
-                            detail: "利益率 \(percent(report.operatingMargin))",
-                            tint: report.operatingProfit >= 0 ? GameTheme.teal : GameTheme.danger
-                        )
-                    }
-                    .gameCard()
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle(title: "週ごとの営業利益", subtitle: "月内の変化と振れ幅")
-                        Chart(report.weeklyReports) { week in
-                            BarMark(
-                                x: .value("週", "第\(week.week)週"),
-                                y: .value("営業利益", week.operatingProfit)
-                            )
-                            .foregroundStyle(week.operatingProfit >= 0 ? GameTheme.teal : GameTheme.orange)
-                            .annotation(position: week.operatingProfit >= 0 ? .top : .bottom) {
-                                Text(week.operatingProfit.currency)
-                                    .font(.system(size: 8, weight: .bold))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(height: 180)
-                        .chartYAxis {
-                            AxisMarks(position: .leading)
-                        }
-                    }
-                    .gameCard()
-
-                    VStack(alignment: .leading, spacing: 7) {
-                        SectionTitle(title: "損益計算書", subtitle: "4週間を合算した月次実績")
-                        MonthlyPLRow(title: "売上高", value: report.revenue)
-                        MonthlyPLRow(title: "売上原価", value: -report.costOfSales, isExpense: true)
-                        MonthlyPLRow(title: "売上総利益", value: report.grossProfit, isTotal: true)
-                        MonthlyPLRow(title: "人件費", value: -report.personnel, isExpense: true)
-                        MonthlyPLRow(title: "賃料", value: -report.rent, isExpense: true)
-                        MonthlyPLRow(title: "広告費", value: -report.advertising, isExpense: true)
-                        MonthlyPLRow(title: "店舗・設備固定費", value: -report.fixedCosts, isExpense: true)
-                        MonthlyPLRow(title: "減価償却", value: -report.depreciation, isExpense: true)
-                        MonthlyPLRow(title: "支払利息", value: -report.interest, isExpense: true)
-                        if report.customerClaims > 0 {
-                            MonthlyPLRow(title: "販売後補償・クレーム", value: -report.customerClaims, isExpense: true)
-                        }
-                        MonthlyPLRow(
-                            title: "営業利益",
-                            value: report.operatingProfit,
-                            isTotal: true,
-                            isExpense: report.operatingProfit < 0
-                        )
-                    }
-                    .gameCard()
-
-                    VStack(alignment: .leading, spacing: 11) {
-                        SectionTitle(title: "経営状態", subtitle: "資金・在庫・収益性を月末時点で確認")
-                        HStack {
-                            MetricView(title: "月末現金", value: report.endingCash.currency, tint: report.endingCash >= 0 ? GameTheme.teal : GameTheme.danger)
-                            MetricView(title: "現金増減", value: report.cashChange.currency, tint: report.cashChange >= 0 ? GameTheme.teal : GameTheme.orange)
-                            MetricView(title: "借入金", value: report.debt.currency)
-                        }
-                        HStack {
-                            MetricView(title: "在庫資産", value: report.inventoryAssets.currency)
-                            MetricView(title: "平均在庫", value: String(format: "%.1f週", report.averageInventoryWeeks), tint: report.averageInventoryWeeks <= 12 ? GameTheme.teal : GameTheme.orange)
-                            MetricView(title: "企業価値", value: report.companyValue.currency)
-                        }
-                        if let previousReport {
-                            Divider()
-                            HStack {
-                                Text("前月比").font(.caption.bold()).foregroundStyle(.secondary)
-                                Spacer()
-                                Text("売上 \(deltaCurrency(report.revenue - previousReport.revenue))")
-                                Text("営業利益 \(deltaCurrency(report.operatingProfit - previousReport.operatingProfit))")
-                            }
-                            .font(.caption.bold().monospacedDigit())
-                        }
-                    }
-                    .gameCard()
-
-                    VStack(alignment: .leading, spacing: 9) {
-                        SectionTitle(title: "経営チェック", subtitle: "来月の意思決定に使う要点")
-                        ForEach(managementComments, id: \.self) { comment in
-                            Label(comment, systemImage: comment.contains("良好") ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(comment.contains("良好") ? GameTheme.teal : GameTheme.ink)
-                        }
-                    }
-                    .gameCard()
-                }
-                .padding(15)
-            }
-            .background(GameTheme.cream)
-            .navigationTitle("月次経営レポート")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("閉じる") { dismiss() }.bold()
-                }
-            }
-            .sheet(isPresented: $showGuideLesson) {
-                GuideProfitLossLessonView()
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
-        }
-    }
-
-    private var managementComments: [String] {
-        var comments: [String] = []
-        if report.operatingProfit < 0 {
-            comments.append("営業赤字です。店舗別利益と固定費を確認してください")
-        } else if report.operatingMargin < 0.08 {
-            comments.append("黒字ですが営業利益率は8%未満です。粗利と値引きを見直しましょう")
-        } else {
-            comments.append("収益性は良好です。成長投資後の現金余力を確認しましょう")
-        }
-        if report.grossMargin < 0.18 {
-            comments.append("粗利率が18%未満です。仕入原価・商品化原価・販売価格を再点検してください")
-        }
-        if report.averageInventoryWeeks > 12 {
-            comments.append("平均在庫が12週を超えています。滞留車の値下げ・移動・AA出品を検討してください")
-        }
-        if report.cashChange < 0 {
-            comments.append("月間で現金が減少しました。利益とキャッシュの差を仕入・投資から確認してください")
-        }
-        return comments
-    }
-
-    private func percent(_ value: Double) -> String {
-        String(format: "%.1f%%", value * 100)
-    }
-
-    private func deltaCurrency(_ value: Int) -> String {
-        if value == 0 { return "±0" }
-        return "\(value > 0 ? "+" : "−")\(abs(value).currency)"
-    }
-}
-
-private struct MonthlyPLRow: View {
-    let title: String
-    let value: Int
-    var isTotal = false
-    var isExpense = false
-
-    var body: some View {
-        HStack {
-            Text(title).font(isTotal ? .headline : .subheadline)
-            Spacer()
-            Text(value.currency)
-                .font((isTotal ? Font.headline : Font.subheadline).monospacedDigit())
-                .foregroundStyle(isExpense ? GameTheme.danger : GameTheme.ink)
-        }
-        .padding(.vertical, isTotal ? 7 : 3)
-        .overlay(alignment: .top) {
-            if isTotal { Divider() }
-        }
-    }
-}
-
-struct MarketNewspaperView: View {
-    @EnvironmentObject private var game: GameEngine
-    @Environment(\.dismiss) private var dismiss
-    @State private var selectedIssueID: UUID?
-
-    private var issue: MarketNewspaperIssue? {
-        if let selectedIssueID,
-           let selected = game.newspaperIssues.first(where: { $0.id == selectedIssueID }) {
-            return selected
-        }
-        return game.newspaperIssues.first
-    }
-
-    private let sectionOrder = ["景気・燃料", "専門市場", "競合レポート", "街の動き"]
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    if let issue {
-                        VStack(spacing: 8) {
-                            HStack {
-                                Image(systemName: "newspaper.fill").font(.system(size: 36))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(issue.isBreaking ? "号外・翠浜モビリティ経済新聞" : "翠浜モビリティ経済新聞")
-                                        .font(.title2.weight(.black))
-                                        .foregroundStyle(issue.isBreaking ? GameTheme.danger : GameTheme.ink)
-                                    Text("\(issue.year)年\(issue.month)月 第\(issue.week)週号")
-                                        .font(.caption.bold().monospacedDigit())
-                                }
-                                Spacer()
-                            }
-                            Divider().overlay(GameTheme.ink)
-                            Text(issue.leadHeadline)
-                                .font(.title3.weight(.black))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .gameCard()
-
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
-                            ForEach(issue.facts) { fact in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(fact.label).font(.caption).foregroundStyle(.secondary)
-                                    Text(fact.value).font(.headline.monospacedDigit())
-                                    Text("\(fact.direction)・\(severityLabel(fact.severity))")
-                                        .font(.caption2.bold())
-                                        .foregroundStyle(severityColor(fact.severity))
-                                    if fact.history.count >= 2 {
-                                        Chart(fact.history) { point in
-                                            LineMark(
-                                                x: .value("週", point.turn),
-                                                y: .value("値", point.value)
-                                            )
-                                            .interpolationMethod(.catmullRom)
-                                            .foregroundStyle(severityColor(fact.severity))
-                                        }
-                                        .chartXAxis(.hidden)
-                                        .chartYAxis(.hidden)
-                                        .frame(height: 34)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(11)
-                                .background(Color.white.opacity(0.72))
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                            }
-                        }
-
-                        ForEach(sectionOrder, id: \.self) { section in
-                            let articles = issue.articles.filter { $0.section == section }
-                            if !articles.isEmpty {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    NewspaperSectionHeader(kicker: section, title: sectionTitle(section))
-                                    ForEach(articles) { article in
-                                        HStack(alignment: .top, spacing: 11) {
-                                            Image(systemName: article.systemImage)
-                                                .foregroundStyle(article.isPositive ? GameTheme.teal : GameTheme.orange)
-                                                .frame(width: 24)
-                                            VStack(alignment: .leading, spacing: 5) {
-                                                Text(article.headline).font(.headline)
-                                                Text(article.body)
-                                                    .font(.subheadline)
-                                                    .foregroundStyle(GameTheme.ink.opacity(0.78))
-                                                    .fixedSize(horizontal: false, vertical: true)
-                                                if let kind = article.researchKind {
-                                                    if let report = game.companyResearchReport(kind: kind, targetName: article.headline) {
-                                                        VStack(alignment: .leading, spacing: 3) {
-                                                            Text("社内調査・精度\(report.accuracyPercent)%")
-                                                                .font(.caption.bold())
-                                                                .foregroundStyle(GameTheme.teal)
-                                                            ForEach(report.payload.detailLines, id: \.self) { line in
-                                                                Text(line)
-                                                                    .font(.caption)
-                                                                    .foregroundStyle(GameTheme.ink.opacity(0.72))
-                                                            }
-                                                        }
-                                                        .padding(.top, 3)
-                                                    } else if !game.researchCapableStores().isEmpty {
-                                                        Menu("この記事を調査") {
-                                                            ForEach(game.researchCapableStores()) { store in
-                                                                Button("\(store.name)で調査") {
-                                                                    _ = game.enqueueResearchWork(
-                                                                        storeID: store.id,
-                                                                        kind: kind,
-                                                                        targetName: article.headline
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                        .font(.caption.bold())
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if article.id != articles.last?.id { Divider() }
-                                    }
-                                }
-                                .gameCard()
-                            }
-                        }
-                    } else {
-                        ContentUnavailableView("最初の週を進めると発行されます", systemImage: "newspaper")
-                    }
-                }
-                .padding(15)
-            }
-            .background(GameTheme.cream)
-            .navigationTitle("市場新聞")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if game.newspaperIssues.count > 1 {
-                        Menu("過去号") {
-                            ForEach(game.newspaperIssues) { issue in
-                                Button("\(issue.year)年\(issue.month)月 第\(issue.week)週号") {
-                                    selectedIssueID = issue.id
-                                }
-                            }
-                        }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("閉じる") { dismiss() }
-                }
-            }
-        }
-    }
-
-    private func sectionTitle(_ section: String) -> String {
-        switch section {
-        case "景気・燃料": "景気とクルマ選び"
-        case "専門市場": "いま注目されている市場"
-        case "競合レポート": "競合各社の現在地"
-        case "街の動き": "地域で起きていること"
-        default: section
-        }
-    }
-
-    private func severityLabel(_ severity: EconomicSeverity) -> String {
-        switch severity {
-        case .normal: "平常"
-        case .notable: "注目"
-        case .major: "重大"
-        case .emergency: "緊急"
-        }
-    }
-
-    private func severityColor(_ severity: EconomicSeverity) -> Color {
-        switch severity {
-        case .normal: GameTheme.teal
-        case .notable: GameTheme.orange
-        case .major, .emergency: GameTheme.danger
-        }
-    }
-}
-
-private struct NewspaperSectionHeader: View {
-    let kicker: String
-    let title: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(kicker).font(.caption2.weight(.black)).tracking(1.2).foregroundStyle(GameTheme.orange)
-            Text(title).font(.title3.weight(.black))
-        }
-    }
-}
-
-private struct NewspaperMarketMetric: View {
-    let title: String
-    let value: String
-    let forecast: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-            Text(value).font(.caption.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.68)
-            Text("予測 \(forecast)").font(.system(size: 8, weight: .medium)).foregroundStyle(GameTheme.teal).lineLimit(1).minimumScaleFactor(0.68)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

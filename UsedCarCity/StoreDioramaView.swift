@@ -61,6 +61,16 @@ private struct StoreDioramaBuilder {
     private var lotDepth: Float { Float(footprint.depth) * 20 }
     /// 敷地の道路側の端（+z が正面）。
     private var frontEdge: Float { lotDepth / 2 }
+    // Blender の forecourt で空けた左端の車路と、中央の来客用通路。
+    private var drivewayX: Float { -lotWidth / 2 + 5 }
+    private var entranceZ: Float {
+        switch store.type {
+        case .small: 6.5
+        case .standard, .premium: 7.5
+        case .roadside: 6.5
+        case .service: 9
+        }
+    }
     private var roadCenter: Float { frontEdge + sidewalkWidth + roadWidth / 2 }
     private var span: Float { max(lotWidth, 60) * 3.2 }
 
@@ -109,7 +119,7 @@ private struct StoreDioramaBuilder {
     }
 
     private func buildGround() {
-        scene.rootNode.addChildNode(plane(width: span * 2, depth: span * 2, y: 0, image: CityGroundArt.grassTexture(), tile: 40))
+        scene.rootNode.addChildNode(plane(width: span * 2, depth: span * 2, y: 0, image: CityGroundArt.grassTexture(), tile: 260))
     }
 
     private func buildStreet() {
@@ -137,9 +147,8 @@ private struct StoreDioramaBuilder {
             x += 10
         }
         // 車両入口：歩道を切り下げ、敷地へ続くスロープを舗装します。
-        let drivewayX = lotWidth * 0.30
         scene.rootNode.addChildNode(slab(
-            11, 0.06, sidewalkWidth + 0.8,
+            8, 0.06, sidewalkWidth + 0.8,
             color: UIColor(red: 0.42, green: 0.44, blue: 0.48, alpha: 1),
             at: SCNVector3(drivewayX, 0.47, frontEdge + sidewalkWidth / 2)
         ))
@@ -177,10 +186,21 @@ private struct StoreDioramaBuilder {
         }
         scene.rootNode.addChildNode(asset)
         // 敷地を囲む生垣（正面は開けておきます）。
-        let hedge = UIColor(red: 0.22, green: 0.50, blue: 0.20, alpha: 1)
-        scene.rootNode.addChildNode(slab(lotWidth + 4, 3.2, 2.4, color: hedge, at: SCNVector3(0, 1.6, -lotDepth / 2 - 1.6)))
-        for dx: Float in [-1, 1] {
-            scene.rootNode.addChildNode(slab(2.4, 3.2, lotDepth, color: hedge, at: SCNVector3(dx * (lotWidth / 2 + 1.6), 1.6, 0)))
+        let hedge = SCNBox(width: 8.8, height: 3.4, length: 3.2, chamferRadius: 1.3)
+        hedge.chamferSegmentCount = 3
+        hedge.firstMaterial = flat(UIColor(red: 0.36, green: 0.59, blue: 0.18, alpha: 1))
+        for side: Float in [-1, 1] {
+            for offset in stride(from: 5 as Float, to: lotDepth - 5, by: 10) {
+                let shrub = SCNNode(geometry: hedge)
+                shrub.eulerAngles.y = .pi / 2
+                shrub.position = SCNVector3(side * (lotWidth / 2 + 2), 1.7, offset - lotDepth / 2)
+                scene.rootNode.addChildNode(shrub)
+            }
+        }
+        for offset in stride(from: 5 as Float, to: lotWidth, by: 10) {
+            let shrub = SCNNode(geometry: hedge)
+            shrub.position = SCNVector3(offset - lotWidth / 2, 1.7, -lotDepth / 2 - 2)
+            scene.rootNode.addChildNode(shrub)
         }
     }
 
@@ -213,36 +233,15 @@ private struct StoreDioramaBuilder {
     }
 
     private func addTree(at position: SCNVector3, scale: Float) {
-        let tree = SCNNode()
-        let trunk = SCNCylinder(radius: CGFloat(0.5 * scale), height: CGFloat(4 * scale))
-        trunk.radialSegmentCount = 8
-        trunk.firstMaterial = flat(UIColor(red: 0.42, green: 0.27, blue: 0.15, alpha: 1))
-        let trunkNode = SCNNode(geometry: trunk)
-        trunkNode.position.y = 2 * scale
-        tree.addChildNode(trunkNode)
-        for (radius, y, color) in [
-            (Float(3.4), Float(5.6), UIColor(red: 0.20, green: 0.50, blue: 0.20, alpha: 1)),
-            (2.6, 8.2, UIColor(red: 0.34, green: 0.64, blue: 0.24, alpha: 1))
-        ] {
-            let crown = SCNSphere(radius: CGFloat(radius * scale))
-            crown.segmentCount = 10
-            crown.firstMaterial = flat(color)
-            let node = SCNNode(geometry: crown)
-            node.position = SCNVector3(radius == 2.6 ? 0.8 * scale : 0, y * scale, 0)
-            tree.addChildNode(node)
-        }
-        tree.position = position
-        scene.rootNode.addChildNode(tree)
+        let art = CityLandscape()
+        art.tree(SIMD3(position.x, position.y, position.z), scale: scale, seed: abs(Int(position.x * 107 + position.z)))
+        art.attach(to: scene.rootNode, name: "dealer-tree")
     }
 
     private func addLamp(at position: SCNVector3) {
-        let lamp = SCNNode()
-        let iron = UIColor(red: 0.19, green: 0.28, blue: 0.31, alpha: 1)
-        lamp.addChildNode(slab(0.5, 13, 0.5, color: iron, at: SCNVector3(0, 6.5, 0)))
-        lamp.addChildNode(slab(0.6, 0.5, 3.4, color: iron, at: SCNVector3(0, 12.8, 1.5)))
-        lamp.addChildNode(slab(1.2, 0.3, 1.6, color: UIColor(red: 1, green: 0.90, blue: 0.58, alpha: 1), at: SCNVector3(0, 12.45, 2.6)))
-        lamp.position = position
-        scene.rootNode.addChildNode(lamp)
+        let art = CityLandscape()
+        art.lamp(SIMD3(position.x, position.y, position.z), inward: SIMD3(0,0,1))
+        art.attach(to: scene.rootNode, name: "dealer-lamp")
     }
 
     private func flat(_ color: UIColor) -> SCNMaterial {
@@ -255,42 +254,9 @@ private struct StoreDioramaBuilder {
     // MARK: - Light and camera
 
     private func buildLighting() {
-        let ambient = SCNLight()
-        ambient.type = .ambient
-        ambient.intensity = 420
-        ambient.color = UIColor(red: 0.76, green: 0.85, blue: 0.95, alpha: 1)
-        let ambientNode = SCNNode()
-        ambientNode.light = ambient
-        scene.rootNode.addChildNode(ambientNode)
-
-        let sun = SCNLight()
-        sun.type = .directional
-        sun.intensity = 1_050
-        sun.color = UIColor(red: 1, green: 0.94, blue: 0.82, alpha: 1)
-        sun.castsShadow = true
-        sun.shadowMode = .forward
-        sun.shadowMapSize = CGSize(width: 2048, height: 2048)
-        sun.maximumShadowDistance = 1_200
-        sun.shadowSampleCount = 8
-        sun.shadowRadius = 3
-        sun.shadowBias = 2
-        sun.forcesBackFaceCasters = true
-        sun.shadowColor = UIColor(red: 0.10, green: 0.16, blue: 0.30, alpha: 0.42)
-        let sunNode = SCNNode()
-        sunNode.light = sun
-        sunNode.position = SCNVector3(-260, 330, 210)
-        sunNode.look(at: SCNVector3Zero)
-        scene.rootNode.addChildNode(sunNode)
-
-        let fill = SCNLight()
-        fill.type = .directional
-        fill.intensity = 170
-        fill.color = UIColor(red: 0.54, green: 0.73, blue: 1, alpha: 1)
-        let fillNode = SCNNode()
-        fillNode.light = fill
-        fillNode.position = SCNVector3(240, 180, -260)
-        fillNode.look(at: SCNVector3Zero)
-        scene.rootNode.addChildNode(fillNode)
+        let sun = SCNNode()
+        CityDaylight.install(in: scene, sun: sun)
+        CityDaylight.focus(sun, at: SCNVector3Zero, scale: CGFloat(lotWidth))
     }
 
     private func buildCamera() {
@@ -299,8 +265,7 @@ private struct StoreDioramaBuilder {
         camera.orthographicScale = Double(max(lotWidth, lotDepth) * 0.50 + 19)
         camera.zNear = 1
         camera.zFar = 2_000
-        camera.screenSpaceAmbientOcclusionIntensity = 0.6
-        camera.screenSpaceAmbientOcclusionRadius = 4
+        CityDaylight.configure(camera)
         let node = SCNNode()
         node.camera = camera
         let azimuth: Float = 0.52
@@ -381,13 +346,12 @@ private struct StoreDioramaBuilder {
         let count = min(5, store.buyerArrivalsThisWeek)
         guard count > 0 else { return }
         let walkwayZ = frontEdge + sidewalkWidth / 2
-        let entranceX = -lotWidth * 0.12
         for index in 0..<count {
             let person = makePerson(index)
             let fromRight = index.isMultiple(of: 2)
             let start = SCNVector3((fromRight ? 1 : -1) * (lotWidth * 0.9 + 20), 0.45, walkwayZ + (fromRight ? 1.2 : -1.2))
-            let corner = SCNVector3(entranceX + Float(index % 3) * 2.4, 0.45, start.z)
-            let door = SCNVector3(corner.x, 0.9, frontEdge - 9)
+            let corner = SCNVector3(fromRight ? 1.1 : -1.1, 0.45, start.z)
+            let door = SCNVector3(corner.x, 1.06, entranceZ)
             person.position = start
             scene.rootNode.addChildNode(person)
             guard animated else {
@@ -402,7 +366,7 @@ private struct StoreDioramaBuilder {
                     .move(to: start, duration: 0),
                     .fadeIn(duration: 0.3),
                     .move(to: corner, duration: walk),
-                    .move(to: door, duration: 1.6),
+                    .move(to: door, duration: TimeInterval((corner.z - door.z) / 7)),
                     .fadeOut(duration: 0.4),
                     .wait(duration: 2.5 + Double(5 - count))
                 ]))
@@ -415,13 +379,12 @@ private struct StoreDioramaBuilder {
         guard animated, store.openingMonthsRemaining == nil else { return }
         let count = min(3, store.sellerArrivalsThisWeek)
         guard count > 0 else { return }
-        let drivewayX = lotWidth * 0.30
         let laneZ = roadCenter - roadWidth * 0.24
         for index in 0..<count {
             let car = factory.makeStreetVehicle(variant: index * 2)
             let start = SCNVector3(-span, 0.25, laneZ)
             let turn = SCNVector3(drivewayX - 6, 0.25, laneZ)
-            let inside = SCNVector3(drivewayX, 0.5, frontEdge - 4)
+            let inside = SCNVector3(drivewayX, 0.9, frontEdge - 6)
             car.position = start
             car.opacity = 0
             scene.rootNode.addChildNode(car)

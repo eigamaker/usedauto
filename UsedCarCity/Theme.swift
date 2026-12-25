@@ -402,3 +402,40 @@ struct SectionTitle: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// Show the live value while dragging. Only commit the final value to the game.
+struct PolicySlider<Label: View>: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let tint: Color
+    let commit: (Double) -> Void
+    @ViewBuilder let label: (Double) -> Label
+    @State private var draft: Double?
+    @State private var editing = false
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        label(draft ?? value)
+        Slider(value: Binding(get: { draft ?? value }, set: { draft = $0 }),
+               in: range, step: step, onEditingChanged: { active in
+            editing = active
+            if !active { finish() }
+        })
+        .tint(tint)
+        .onChange(of: draft) { _, _ in
+            // Accessibility adjustments can arrive without a drag.
+            if !editing { finish() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { finish() }
+        }
+        .onDisappear { finish() }
+    }
+
+    private func finish() {
+        guard let draft else { return }
+        self.draft = nil
+        if draft != value { commit(draft) }
+    }
+}

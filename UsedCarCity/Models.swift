@@ -345,8 +345,21 @@ enum VehicleCatalog {
 
     static let all: [VehicleCatalogEntry] = coreModels + makeAnnualModels()
 
-    static func entry(id: String) -> VehicleCatalogEntry? {
-        return all.first(where: { $0.id == id })
+    private static let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    private static let byCategory = Dictionary(grouping: all, by: \.category)
+    private static let launchesByCategory = byCategory.mapValues { entries in
+        Dictionary(grouping: entries, by: \.maker).mapValues { $0.map(\.launchTurn).sorted() }
+    }
+
+    static func entry(id: String) -> VehicleCatalogEntry? { byID[id] }
+
+    static func laterLaunches(for model: VehicleCatalogEntry) -> ArraySlice<Int> {
+        let launches = launchesByCategory[model.category]?[model.maker] ?? []
+        return launches.drop(while: { $0 <= model.launchTurn })
+    }
+
+    static func newerGenerationCount(for model: VehicleCatalogEntry, through turn: Int) -> Int {
+        laterLaunches(for: model).prefix(while: { $0 <= turn }).count
     }
 
     static func releasedNewCars(through turn: Int) -> [VehicleCatalogEntry] {
@@ -362,8 +375,8 @@ enum VehicleCatalog {
         origin: VehicleOrigin? = nil,
         through turn: Int
     ) -> [VehicleCatalogEntry] {
-        available(through: turn).filter {
-            $0.category == category
+        (byCategory[category] ?? []).filter {
+            $0.usedMarketTurn <= turn
                 && !$0.isRareClassic
                 && (origin == nil || $0.origin == origin)
         }
@@ -376,7 +389,7 @@ enum VehicleCatalog {
         Set(available(category: category, through: turn).map(\.origin))
     }
 
-    static var rareClassics: [VehicleCatalogEntry] { all.filter(\.isRareClassic) }
+    static let rareClassics = all.filter(\.isRareClassic)
 
     private struct AnnualLine {
         let makerID: String
@@ -476,9 +489,9 @@ enum SaleNegotiationStrategy: String, CaseIterable, Identifiable {
     }
     var baseCloseChance: Double {
         switch self {
-        case .holdPrice: 0.32
-        case .smallDiscount: 0.56
-        case .closeDeal: 0.76
+        case .holdPrice: 0.30
+        case .smallDiscount: 0.43
+        case .closeDeal: 0.55
         }
     }
 }
@@ -642,11 +655,13 @@ struct BuyerLead: Identifiable, Codable, Hashable {
     let maximumMileage: Int
     let priceSensitivity: Double
     let generatedTurn: Int
-    let tradeInVehicle: TradeInVehicle?
+    var tradeInVehicle: TradeInVehicle?
     let purpose: CustomerPurpose
     let desiredProductKind: MarketProductKind
     let desiredGrade: SpecialtyProductGrade?
-    let competitorOffer: CompetitorOfferBenchmark?
+    var competitorOffer: CompetitorOfferBenchmark?
+    /// この店で買った車から乗り換える固定客。
+    var isReturning = false
 
     init(id: UUID, storeID: UUID, preference: BuyerVehiclePreference, budget: Int, minimumQuality: Double, minimumModelYear: Int = 0, maximumMileage: Int = .max, priceSensitivity: Double, generatedTurn: Int, tradeInVehicle: TradeInVehicle? = nil, purpose: CustomerPurpose = .general, desiredProductKind: MarketProductKind = .standard, desiredGrade: SpecialtyProductGrade? = nil, competitorOffer: CompetitorOfferBenchmark? = nil) {
         self.id = id
@@ -823,7 +838,7 @@ enum StoreFacility: String, Codable, CaseIterable, Identifiable, Hashable {
         case .kidsSpace: "ファミリー客 +18%／成約率 +8pt"
         case .corporateDesk: "法人・仕事客 +22%／成約率 +7pt／対象の売却客 +42%"
         case .importLounge: "輸入車の売買客 +18%／成約率 +7pt"
-        case .serviceWorkshop: "整備ベイ +2／買取・下取り客 +24%／機関・故障判定を支援／週の買取受付 +2"
+        case .serviceWorkshop: "整備ベイ +2／固定客の車検・点検・修理を自社で受ける／買取・下取り客 +24%／機関・故障判定を支援／週の買取受付 +2"
         case .customWorkshop: "カスタムベイ +2。キャンパー・仕事・アウトドア架装の設備費を圧縮"
         }
     }
@@ -2342,7 +2357,15 @@ enum InventoryDispositionPlan: Codable, Hashable {
 }
 
 struct InventoryBatch: Identifiable, Codable, Hashable {
-    let id: UUID
+    private(set) var id: UUID
+
+    // 複数台の一部を別管理するときだけ、新しい車両IDを振る。
+    func singleUnit() -> InventoryBatch {
+        var unit = self
+        if count > 1 { unit.id = UUID() }
+        unit.count = 1
+        return unit
+    }
     var modelID: String
     var category: VehicleCategory
     var count: Int
@@ -2567,7 +2590,7 @@ enum ProcurementSource: String, Codable, Hashable, CaseIterable, Identifiable {
     }
     var baselineGrossMarginLabel: String {
         switch self {
-        case .storePurchase: "12〜28%"
+        case .storePurchase: "8〜24%中心"
         case .tradeIn: "8〜20%"
         case .auction: "-5〜25%"
         case .corporateLot: "5〜10%"
@@ -3038,18 +3061,9 @@ struct AuctionConsignment: Identifiable, Codable, Hashable {
     let id: UUID
     let storeID: UUID
     let lane: AuctionLane
-    let modelID: String?
-    let category: VehicleCategory
-    let count: Int
-    let unitBookCost: Int
-    let productState: VehicleProductState
-    let expectedUnitPrice: Int
-    var monthsRemaining: Int
-
-    var vehicleName: String {
-        guard let modelID else { return category.name }
-        return VehicleCatalog.entry(id: modelID)?.fullName ?? modelID
-    }
+    let vehicle: InventoryBatch
+    let expectedProceeds: Int
+    var vehicleName: String { vehicle.vehicleName }
 }
 
 enum EmployeeTrainingFocus: String, Codable, CaseIterable, Identifiable {
@@ -3057,6 +3071,7 @@ enum EmployeeTrainingFocus: String, Codable, CaseIterable, Identifiable {
     case procurement
     case research
     case service
+    case management
 
     static var appraisal: Self { .service }
     static var marketing: Self { .research }
@@ -3069,23 +3084,28 @@ enum EmployeeTrainingFocus: String, Codable, CaseIterable, Identifiable {
         case .procurement: "仕入"
         case .research: "調査"
         case .service: "査定・整備"
+        case .management: "統率"
         }
     }
 }
 
 enum EmployeeAssignment: String, Codable, CaseIterable, Identifiable {
     case unassigned
+    case manager
     case sales
     case procurement
     case research
     case service
 
     static var marketingResearch: Self { .research }
+    /// 人数を決めて配置する担当。店長は1店に1人なので含めない。
+    static let staffedRoles: [Self] = [.sales, .procurement, .service, .research]
 
     var id: String { rawValue }
     var name: String {
         switch self {
         case .unassigned: "未配置"
+        case .manager: "店長"
         case .sales: "販売"
         case .procurement: "仕入"
         case .research: "調査"
@@ -3095,6 +3115,7 @@ enum EmployeeAssignment: String, Codable, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .unassigned: "person.crop.circle.badge.questionmark"
+        case .manager: "person.badge.key.fill"
         case .sales: "person.line.dotted.person.fill"
         case .procurement: "car.badge.gearshape"
         case .research: "chart.line.uptrend.xyaxis"
@@ -3140,8 +3161,13 @@ struct EmployeeWeeklyPerformance: Codable, Hashable {
     var issuesFound = 0
     var servicesCompleted = 0
     var workEffortUsed = 0
+    var dutiesCompleted = 0
 
     var summary: String {
+        if dutiesCompleted > 0 {
+            let served = handled > 0 ? "・接客\(handled)件・成功\(successes)件" : ""
+            return "店長の仕事\(dutiesCompleted)件\(served)・工数\(workEffortUsed)"
+        }
         if servicesCompleted > 0 { return "整備\(servicesCompleted)台・工数\(workEffortUsed)" }
         if handled > 0 { return "対応\(handled)件・成功\(successes)件・工数\(workEffortUsed)・粗利\(grossProfit.currency)" }
         return "実績なし"
@@ -3305,6 +3331,60 @@ enum OperationControlMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// 店長が自分の判断で進める仕事。工数の範囲で、上から順に片づける。
+enum ManagerDuty: String, Codable, Hashable {
+    case hire, shareStock, clearStock
+
+    /// 朝礼や売上の確認など、毎週必ず使う工数。
+    static let routineEffort = 4
+
+    var effort: Int {
+        switch self {
+        case .hire: 4
+        case .shareStock: 2
+        case .clearStock: 3
+        }
+    }
+    var icon: String {
+        switch self {
+        case .hire: "person.badge.plus"
+        case .shareStock: "arrow.left.arrow.right"
+        case .clearStock: "hammer.fill"
+        }
+    }
+}
+
+/// 店長に任せる仕事の範囲。
+struct ManagerMandate: Codable, Hashable {
+    static let agedStockWeeksRange = 8...24
+    static let clearanceLimitRange = 1...5
+    /// 展示がこの台数以下の店からは、ほかの店へ車を回さない。
+    static let minimumSharedStock = 5
+
+    var fillsVacancies = true
+    var sharesStock = true
+    var clearsAgedStock = true
+    /// この週数を過ぎても売れない車を、業者オークションへ出す。
+    var agedStockWeeks = 12
+    var monthlyClearanceLimit = 2
+}
+
+/// ほかの店へ移したほうが売れやすい在庫。保存データには含めない。
+struct StockTransferIdea: Identifiable {
+    let unit: InventoryBatch
+    let sourceID: UUID
+    let destinationID: UUID
+    /// 今の店を1としたときの、移動先での売れやすさ。
+    let lift: Double
+    var id: UUID { unit.id }
+}
+
+struct ManagerActivity: Codable, Hashable {
+    let turn: Int
+    let duty: ManagerDuty
+    let detail: String
+}
+
 struct StoreEmployee: Identifiable, Codable, Hashable {
     let id: UUID
     let name: String
@@ -3312,10 +3392,13 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
     var procurementSkill: Int
     var researchSkill: Int
     var serviceSkill: Int
+    /// 店をまとめる力。店長の工数と、店員の定着を左右する。
+    var managementSkill: Int
     var salesExperience: Int
     var procurementExperience: Int
     var researchExperience: Int
     var serviceExperience: Int
+    var managementExperience: Int
     var monthlySalary: Int
     var commissionRate: Int
     var assignment: EmployeeAssignment
@@ -3331,6 +3414,7 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         case .procurement: procurementSkill
         case .research: researchSkill
         case .service: serviceSkill
+        case .manager: managementSkill
         case .unassigned: overallSkill
         }
     }
@@ -3356,6 +3440,7 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         procurementSkill: Int,
         researchSkill: Int,
         serviceSkill: Int,
+        managementSkill: Int = 40,
         monthlySalary: Int,
         commissionRate: Int = 2,
         assignment: EmployeeAssignment = .unassigned,
@@ -3363,6 +3448,7 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         procurementExperience: Int = 0,
         researchExperience: Int = 0,
         serviceExperience: Int = 0,
+        managementExperience: Int = 0,
         recentCommissions: [Int] = [],
         currentWeekPerformance: EmployeeWeeklyPerformance = EmployeeWeeklyPerformance(),
         lastWeekPerformance: EmployeeWeeklyPerformance = EmployeeWeeklyPerformance(),
@@ -3375,10 +3461,12 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         self.procurementSkill = procurementSkill
         self.researchSkill = researchSkill
         self.serviceSkill = serviceSkill
+        self.managementSkill = managementSkill
         self.salesExperience = salesExperience
         self.procurementExperience = procurementExperience
         self.researchExperience = researchExperience
         self.serviceExperience = serviceExperience
+        self.managementExperience = managementExperience
         self.monthlySalary = monthlySalary
         self.commissionRate = min(8, max(2, commissionRate))
         self.assignment = assignment
@@ -3427,6 +3515,7 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         marketingSkill: Int,
         serviceSkill: Int,
         marketResearchSkill: Int,
+        managementSkill: Int = 40,
         compensation: EmployeeCompensationType,
         assignment: EmployeeAssignment = .unassigned,
         recentCommissions: [Int] = []
@@ -3446,6 +3535,7 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
             procurementSkill: procurementSkill,
             researchSkill: resolvedResearch,
             serviceSkill: resolvedService,
+            managementSkill: managementSkill,
             monthlySalary: Int((Double(marketSalary) * compensation.salaryFactor).rounded()),
             commissionRate: compensation.commissionRate,
             assignment: assignment,
@@ -3474,7 +3564,10 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
     var compensationType: EmployeeCompensationType {
         commissionRate >= 8 ? .performance : commissionRate >= 4 ? .balanced : .fixed
     }
-    var recentTotalCompensation: Int { monthlySalary + recentCommissions.reduce(0, +) }
+    /// 店長を任せている間だけ、月給に上乗せする手当。
+    var managerAllowance: Int { 5 + max(0, managementSkill - 40) / 4 }
+    var monthlyPay: Int { monthlySalary + (assignment == .manager ? managerAllowance : 0) }
+    var recentTotalCompensation: Int { monthlyPay + recentCommissions.reduce(0, +) }
     var salesComposite: Double { Double(salesSkill) * 0.8 + Double(researchSkill) * 0.2 }
     var procurementComposite: Double { Double(procurementSkill) * 0.8 + Double(salesSkill) * 0.2 }
     var appraisalComposite: Double { Double(serviceSkill) }
@@ -3664,6 +3757,10 @@ struct Store: Identifiable, Codable, Hashable {
     var facilities: Set<StoreFacility>
     var inventory: [InventoryBatch]
     var employees: [StoreEmployee]
+    /// 担当ごとに置くと決めた人数。退職で下回った分が欠員になる。
+    var staffingPlan: [EmployeeAssignment: Int] = [:]
+    var managerMandate = ManagerMandate()
+    var managerActivities: [ManagerActivity] = []
     var advertising: Int
     var priceIndex: Double
     var reputation: Double
@@ -3691,7 +3788,11 @@ struct Store: Identifiable, Codable, Hashable {
     var pendingPurchaseNegotiations: Int
     var weeklyBuyerArrivals: Int
     var weeklySellerArrivals: Int
-    var loyalCustomers: Int
+    /// この店で車を買い、車検や買い替えで戻ってくるお客さん。
+    var customers: [ServiceCustomer] = []
+    var carePlan = CustomerCarePlan.none
+    /// 直近12週に受けた車検と点検。新しい週が先頭。
+    var afterServiceWeeks: [AfterServiceWeek] = []
     var customerReviews: [CustomerReview]
     var segmentRecords: [MarketSegmentKey: [SegmentWeekRecord]] = [:]
     var certifiedSpecialties: Set<MarketProductKind> = []
@@ -3745,7 +3846,6 @@ struct Store: Identifiable, Codable, Hashable {
         pendingPurchaseNegotiations = 0
         weeklyBuyerArrivals = 0
         weeklySellerArrivals = 0
-        loyalCustomers = 0
         customerReviews = []
         certifiedSpecialties = []
         completedProjects = [:]
@@ -3759,8 +3859,16 @@ struct Store: Identifiable, Codable, Hashable {
 
     var inventoryCount: Int { inventory.reduce(0) { $0 + $1.count } }
     var staff: Int { employees.count }
-    var employeeMonthlyPayroll: Int { employees.reduce(0) { $0 + $1.monthlySalary } }
+    var employeeMonthlyPayroll: Int { employees.reduce(0) { $0 + $1.monthlyPay } }
+    var manager: StoreEmployee? { employees.first { $0.assignment == .manager } }
+    func headcount(_ role: EmployeeAssignment) -> Int { employees.filter { $0.assignment == role }.count }
+    func openings(_ role: EmployeeAssignment) -> Int { max(0, staffingPlan[role, default: 0] - headcount(role)) }
+    var vacancies: [EmployeeAssignment] {
+        EmployeeAssignment.staffedRoles.flatMap { Array(repeating: $0, count: openings($0)) }
+    }
     var facilityMonthlyCost: Int { facilities.reduce(0) { $0 + $1.monthlyCost } }
+    /// 店舗・設備と、固定客への案内にかかる月の固定費。
+    var overheadMonthlyCost: Int { type.monthlyFixedCost + facilityMonthlyCost + carePlan.monthlyCost }
     var facilityInvestment: Int { facilities.reduce(0) { $0 + $1.installationCost } }
     var serviceBays: Int { type.baseServiceBays + facilities.reduce(0) { $0 + $1.serviceBays } }
     var customizationBays: Int { facilities.reduce(0) { $0 + $1.customizationBays } }
@@ -3859,6 +3967,157 @@ struct Store: Identifiable, Codable, Hashable {
         let profitTier = lastProfit >= 500 ? 2 : lastProfit >= 120 ? 1 : 0
         let reputationTier = reputation >= 0.95 ? 1 : 0
         return min(4, max(1, 1 + profitTier + reputationTier))
+    }
+}
+
+// MARK: - 固定客
+
+/// 車を買ってくれたお客さん。車検の時期が来るたびに、店へ戻るか、買い替えるか、よその店へ移るかを決める。
+struct ServiceCustomer: Codable, Hashable {
+    /// 車検は2年ごと。
+    static let inspectionInterval = 96
+    /// 車検の合間は、半年ごとに点検や修理で来店する。
+    static let checkupLeads = [72, 48, 24]
+    /// 売った車に残っている車検の週数。
+    static let remainingInspection = 24..<96
+    /// 点検を受けた客が、次の車検で戻る割合の上乗せ。
+    static let checkupReturnBonus = 0.08
+    /// 車検で戻った客が、車検を通さずに買い替える割合。この店で車検を重ねるほど増える。
+    static let replacementRates = [0.10, 0.30, 0.45]
+
+    let modelID: String
+    let category: VehicleCategory
+    let modelYear: Int
+    /// 販売したときの走行距離と状態。
+    let mileage: Int
+    let quality: Double
+    let soldTurn: Int
+    var inspectionTurn: Int
+    var inspections = 0
+    /// 前の車検より後に、この店で点検や修理を受けた。
+    var hadCheckup = false
+
+    var replacementRate: Double {
+        Self.replacementRates[min(inspections, Self.replacementRates.count - 1)]
+    }
+    func isCheckupDue(at turn: Int) -> Bool { Self.checkupLeads.contains(inspectionTurn - turn) }
+}
+
+/// 固定客の整備1件の代金と費用。車検は税金・保険・交換部品を含む総額、点検はオイルやタイヤの交換と修理をならした額。
+struct ServiceTicket: Hashable {
+    /// 提携工場へ回した車検で店に残る紹介料。
+    static let referralFee = 2
+
+    let price: Int
+    let cost: Int
+    /// 整備担当が使う工数。
+    let work: Int
+
+    var gross: Int { price - cost }
+    var outsourced: ServiceTicket { ServiceTicket(price: price, cost: price - Self.referralFee, work: 0) }
+
+    static func inspection(_ category: VehicleCategory, isPremium: Bool) -> ServiceTicket {
+        let amounts: (price: Int, cost: Int) = switch category {
+        case .kei: (13, 6)
+        case .compact: (15, 7)
+        case .sedan: (18, 8)
+        case .minivan: (20, 9)
+        case .suv, .pickup: (21, 9)
+        case .sports: (26, 11)
+        }
+        return ticket(amounts, isPremium: isPremium, work: 2)
+    }
+
+    static func checkup(_ category: VehicleCategory, isPremium: Bool) -> ServiceTicket {
+        let amounts: (price: Int, cost: Int) = switch category {
+        case .kei: (9, 4)
+        case .compact, .sedan: (10, 4)
+        case .minivan, .suv, .pickup: (12, 5)
+        case .sports: (16, 6)
+        }
+        return ticket(amounts, isPremium: isPremium, work: 1)
+    }
+
+    /// 輸入車と旧車は、部品も工賃も4割高い。
+    private static func ticket(_ amounts: (price: Int, cost: Int), isPremium: Bool, work: Int) -> ServiceTicket {
+        let rate = isPremium ? 1.4 : 1
+        return ServiceTicket(
+            price: Int((Double(amounts.price) * rate).rounded()),
+            cost: Int((Double(amounts.cost) * rate).rounded()),
+            work: work
+        )
+    }
+}
+
+/// 固定客に車検や点検の時期を知らせる方法。
+enum CustomerCarePlan: String, Codable, CaseIterable, Identifiable {
+    case none, mail, call
+
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .none: "案内しない"
+        case .mail: "はがき"
+        case .call: "電話"
+        }
+    }
+    var monthlyCost: Int {
+        switch self {
+        case .none: 0
+        case .mail: 4
+        case .call: 12
+        }
+    }
+    /// 車検で戻ってくる割合の上乗せ。
+    var returnBonus: Double {
+        switch self {
+        case .none: 0
+        case .mail: 0.10
+        case .call: 0.18
+        }
+    }
+    /// 半年ごとの点検や修理に来る割合。
+    var checkupRate: Double {
+        switch self {
+        case .none: 0.25
+        case .mail: 0.45
+        case .call: 0.60
+        }
+    }
+}
+
+/// 1店舗が1週間に迎えた固定客の記録。
+struct AfterServiceWeek: Codable, Hashable {
+    let turn: Int
+    var inspections = 0
+    /// 自社で受けられず、提携工場へ回した車検。
+    var outsourcedInspections = 0
+    var checkups = 0
+    /// 買い替えの商談に進んだ客と、よその店へ移った客。
+    var replacements = 0
+    var departures = 0
+    var revenue = 0
+    var cost = 0
+
+    var grossProfit: Int { revenue - cost }
+    var returned: Int { inspections + outsourcedInspections + replacements }
+    var isEmpty: Bool { returned + checkups + departures == 0 }
+}
+
+extension Store {
+    /// 整備ベイと整備担当がそろい、車検と点検を自社で受けられる店。
+    var handlesInspections: Bool { serviceBays > 0 && headcount(.service) > 0 }
+
+    /// 車検の時期を迎えた客が店へ戻る割合。
+    func inspectionReturnRate(hadCheckup: Bool) -> Double {
+        let service = Double((reviewScore(for: .service) ?? 70) - 70) * 0.004
+        let rate = 0.50 + (handlesInspections ? 0.12 : 0) + carePlan.returnBonus
+            + (hadCheckup ? ServiceCustomer.checkupReturnBonus : 0) + min(0.10, max(-0.10, service))
+        return min(0.92, rate)
+    }
+
+    func inspectionsDue(within weeks: Int, from turn: Int) -> Int {
+        customers.reduce(0) { $0 + ($1.inspectionTurn - turn <= weeks ? 1 : 0) }
     }
 }
 
@@ -4189,7 +4448,7 @@ enum WeeklyReportCategory: String, CaseIterable, Identifiable {
     }
 
     static func category(for note: String) -> WeeklyReportCategory {
-        let procurementTerms = ["仕入", "入庫", "落札", "入札", "業者間", "AA", "ネット市場", "下取り車"]
+        let procurementTerms = ["仕入", "店舗買取", "入庫", "落札", "入札", "業者間", "AA", "ネット市場", "下取り車"]
         if procurementTerms.contains(where: note.contains) { return .procurement }
 
         let salesTerms = ["販売", "商談", "成約", "出品車", "受注", "クレーム", "販売客"]
@@ -4223,6 +4482,8 @@ struct MonthlyReport: Identifiable, Codable, Hashable {
     let customerClaims: Int
     let operatingProfit: Int
     let cashChange: Int
+    /// 売上総利益のうち、固定客の車検・点検・修理で得た分。
+    let serviceGrossProfit: Int
     let averageInventoryWeeks: Double
     let headline: String
     let notes: [String]
@@ -4270,6 +4531,8 @@ struct MonthlyPLReport: Identifiable, Codable, Hashable {
     let inventoryAssets: Int
     let companyValue: Int
 
+    var serviceGrossProfit: Int { weeklyReports.reduce(0) { $0 + $1.serviceGrossProfit } }
+
     var grossMargin: Double {
         guard revenue > 0 else { return 0 }
         return Double(grossProfit) / Double(revenue)
@@ -4299,6 +4562,138 @@ struct SpecialtyBrandProfile: Identifiable, Hashable {
         default: "ブランド育成中"
         }
     }
+}
+
+/// 認定を受けられる専門店。狙う客・改装の種類・扱う商品をひとまとめにする。
+enum SpecialtyShop: String, CaseIterable, Identifiable, Hashable {
+    case outdoor, work, welfare, mobileBusiness, camper, sports, classic
+
+    /// 認定に必要な知名度。60と80で認定Lv.が上がる。
+    static let requiredRecognition = 40
+    /// クラシックの持ち込み依頼が届き始める、リストアの技術。
+    static let classicOrderExpertise = 15
+
+    init?(productKind: MarketProductKind) {
+        guard let shop = Self.allCases.first(where: { $0.productKinds.contains(productKind) }) else { return nil }
+        self = shop
+    }
+
+    /// 店の方針に合う専門店。用途を問わないクラシックは対象外。
+    init?(purpose: CustomerPurpose) {
+        guard let shop = Self.allCases.first(where: { $0.purposes.contains(purpose) }) else { return nil }
+        self = shop
+    }
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .outdoor: "アウトドア専門店"
+        case .work: "商用車専門店"
+        case .welfare: "福祉車両専門店"
+        case .mobileBusiness: "移動販売車専門店"
+        case .camper: "キャンピングカー専門店"
+        case .sports: "スポーツ専門店"
+        case .classic: "クラシック専門店"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .outdoor: "mountain.2.fill"
+        case .work: "shippingbox.fill"
+        case .welfare: "figure.roll"
+        case .mobileBusiness: "truck.box.fill"
+        case .camper: "tent.fill"
+        case .sports: "flag.checkered"
+        case .classic: "clock.arrow.circlepath"
+        }
+    }
+
+    var productKinds: [MarketProductKind] {
+        switch self {
+        case .outdoor: [.outdoor]
+        case .work: [.workCargo]
+        case .welfare: [.welfare]
+        case .mobileBusiness: [.mobileSales, .kitchenCar]
+        case .camper: [.camper]
+        case .sports: [.sportTuned]
+        case .classic: [.collector]
+        }
+    }
+
+    /// 店が狙う用途。先頭が標準。空なら用途は問わず、重点車種だけを見る。
+    var purposes: [CustomerPurpose] {
+        switch self {
+        case .outdoor: [.outdoor]
+        case .work: [.work, .corporate]
+        case .welfare: [.welfare]
+        case .mobileBusiness: [.mobileBusiness]
+        case .camper: [.camper]
+        case .sports: [.performance]
+        case .classic: []
+        }
+    }
+
+    /// 持ち込み改造の依頼が届く用途。クラシックの認定は用途を問わないが、依頼は一般と家族の店に届く。
+    var orderPurposes: [CustomerPurpose] { self == .classic ? [.general, .family] : purposes }
+
+    /// 認定の実績と技術に数える仕事。
+    var projects: [WorkshopProjectKind] {
+        switch self {
+        case .outdoor: [.outdoorConversion]
+        case .work: [.workConversion]
+        case .welfare: [.liftSeatConversion, .wheelchairConversion]
+        case .mobileBusiness: [.mobileSalesConversion, .kitchenCarConversion]
+        case .camper: [.camperConversion]
+        case .sports: [.streetTuning, .driftTuning, .circuitTuning]
+        case .classic: [.refurbishment]
+        }
+    }
+
+    var facility: StoreFacility { self == .classic ? .serviceWorkshop : .customWorkshop }
+    var requiredProjects: Int { self == .classic ? 1 : 3 }
+    var requiredSales: Int { self == .classic ? 0 : 2 }
+    var requiredExpertise: Int { self == .classic ? 25 : 20 }
+    var requiredClassicStock: Int { self == .classic ? 2 : 0 }
+
+    /// 認定Lv.1〜3で、専門の車の成約率に加わる分。
+    func closeBonus(tier: Int) -> Double {
+        let bonuses: [Double] = switch self {
+        case .classic: [0, 0.07, 0.11, 0.15]
+        case .sports: [0, 0.05, 0.08, 0.12]
+        default: [0, 0.04, 0.07, 0.10]
+        }
+        return bonuses[min(3, max(0, tier))]
+    }
+}
+
+/// 認定に必要な条件ひとつ分の進み具合。
+struct SpecialtyRequirement: Identifiable, Hashable {
+    enum Kind: Hashable {
+        case policy, projects, sales, technician, facility, expertise, classicStock, recognition
+    }
+
+    let kind: Kind
+    let current: Int
+    let target: Int
+
+    var id: Kind { kind }
+    var isMet: Bool { current >= target }
+}
+
+struct SpecialtyProgress: Hashable {
+    let shop: SpecialtyShop
+    let isCertified: Bool
+    /// 効果が出ている認定Lv.。認定済みでも方針・設備・担当者を欠くと0になる。
+    let tier: Int
+    let recognition: Int
+    /// 取り組む順に並んだ認定の条件。
+    let requirements: [SpecialtyRequirement]
+
+    var isPaused: Bool { isCertified && tier == 0 }
+    var metCount: Int { requirements.filter(\.isMet).count }
+    var next: SpecialtyRequirement? { requirements.first { !$0.isMet } }
 }
 
 enum BusinessMilestoneID: String, Codable, CaseIterable, Identifiable, Hashable {
@@ -4461,12 +4856,14 @@ struct PurchaseCase: Identifiable, Codable, Hashable {
     }
 
     var revealedIssue: VehicleIssueKind? { issueRevealed ? hiddenIssue : nil }
-    var expectedSaleAfterAppraisal: Int {
-        guard let revealedIssue else { return expectedSalePrice }
-        return Int(Double(expectedSalePrice) * revealedIssue.disclosedValueFactor)
+    var expectedSaleAfterAppraisal: Int { afterAppraisal(expectedSalePrice) }
+    /// 査定で判明した欠点の分だけ値を下げる。
+    private func afterAppraisal(_ price: Int) -> Int {
+        guard let revealedIssue else { return price }
+        return Int(Double(price) * revealedIssue.disclosedValueFactor)
     }
     var expectedGrossProfit: Int { (expectedSaleAfterAppraisal - askingPrice - repairCost) * lotCount }
-    var asIsExpectedGrossProfit: Int { (asIsExpectedSalePrice - askingPrice - asIsRepairCost) * lotCount }
+    var asIsExpectedGrossProfit: Int { (afterAppraisal(asIsExpectedSalePrice) - askingPrice - asIsRepairCost) * lotCount }
     var conditionScore: Int { condition.score }
     var negotiations: Int { negotiationAttempts }
     var vehicleName: String {
@@ -4511,6 +4908,8 @@ struct FourWeekForecast: Hashable {
     let salesHigh: Int
     let grossProfitLow: Int
     let grossProfitHigh: Int
+    /// 固定客の車検と点検で見込める粗利。車の販売粗利には含めない。
+    let serviceGrossProfit: Int
     let operatingProfitLow: Int
     let operatingProfitHigh: Int
     let endingCashLow: Int
@@ -4518,6 +4917,139 @@ struct FourWeekForecast: Hashable {
     let inventoryCapital: Int
     let estimatedInventoryMarketValue: Int
     let bottleneck: String
+}
+
+/// 改装できない理由。資金の不足は見積もり額と現金を比べて判断する。
+enum RenovationObstacle: Hashable {
+    case notOpen, underConstruction, sameType
+    case tooManyVehicles(limit: Int)
+    case district(DistrictKind)
+    case noAdjacentLand(cells: Int)
+
+    var message: String {
+        switch self {
+        case .notOpen: "開店すると改装できます"
+        case .underConstruction: "改装工事が終わるまでお待ちください"
+        case .sameType: "現在の店舗です"
+        case .tooManyVehicles(let limit): "在庫を\(limit)台以下に減らすと改装できます"
+        case .district(let kind): "\(kind.name)には建てられません"
+        case .noAdjacentLand(let cells): "隣に続く空き区画が\(cells)つ必要です"
+        }
+    }
+}
+
+struct RenovationQuote: Hashable {
+    let type: StoreType
+    let footprint: [LandPlot]
+    let addedPlots: [LandPlot]
+    let landCost: Int
+    let constructionCost: Int
+    /// 店舗の固定費と、増える区画の賃料。
+    let monthlyCostIncrease: Int
+    let weeks: Int
+    let obstacle: RenovationObstacle?
+
+    var cost: Int { landCost + constructionCost }
+}
+
+/// 出店と大型化を同じ物差しで比べるための試算。保存データには含めない。
+struct GrowthForecast: Hashable {
+    struct Scenario: Hashable {
+        let addedSales: Double
+        /// 月の現金収支の変化。減価償却と在庫の仕入れは含めない。
+        let monthlyGain: Int
+        /// 初期投資を取り戻すまでの月数。収支が増えなければnil。
+        let paybackMonths: Int?
+    }
+
+    let investment: Int
+    let weeks: Int
+    let addedStock: Int
+    let addedStockCost: Int
+    let premisesCost: Int
+    /// 新しく雇う販売担当と店長の月額。
+    let payroll: Int
+    let grossPerCar: Int
+    let usesRecordedGross: Bool
+    let weeklyVisitorsBefore: Double
+    let weeklyVisitorsAfter: Double
+    let addedMonthlySales: Double
+    /// 投資をせず、今の展示枠を在庫で埋めるだけで増える月の販売台数。
+    let stockOnlySales: Double
+    let errorRate: Double
+    let lacksSalesCapacity: Bool
+    /// 効果が少しずつ増える計画の、月ごとの粗利の増え方。空なら最初の月から出そろう。
+    var grossByMonth: [Double] = []
+
+    var monthlyCostIncrease: Int { premisesCost + payroll }
+    var requiredSales: Int? {
+        grossPerCar > 0 ? Int((Double(monthlyCostIncrease) / Double(grossPerCar)).rounded(.up)) : nil
+    }
+    var pessimistic: Scenario { scenario(sales: addedMonthlySales * (1 - errorRate)) }
+    var expected: Scenario { scenario(sales: addedMonthlySales) }
+    var optimistic: Scenario { scenario(sales: addedMonthlySales * (1 + errorRate)) }
+
+    private func scenario(sales: Double) -> Scenario {
+        let gain = Int((sales * Double(grossPerCar)).rounded()) - monthlyCostIncrease
+        return Scenario(
+            addedSales: sales,
+            monthlyGain: gain,
+            paybackMonths: gain > 0 ? paybackMonths(gain: gain, rate: sales / addedMonthlySales) : nil
+        )
+    }
+
+    private func paybackMonths(gain: Int, rate: Double) -> Int? {
+        guard !grossByMonth.isEmpty else { return (investment + gain - 1) / gain }
+        var balance = -Double(investment)
+        for (month, gross) in grossByMonth.enumerated() {
+            balance += gross * rate - Double(monthlyCostIncrease)
+            if balance >= 0 { return investment == 0 && month == 0 ? 0 : month + 1 }
+        }
+        return nil
+    }
+}
+
+/// 専門店に育てたときの試算。販売台数には持ち込み改造の件数を含める。
+struct SpecialtyForecast: Hashable {
+    let growth: GrowthForecast
+    let monthlyOrders: Double
+    let orderGross: Int
+    let monthlySales: Double
+    let saleGross: Int
+    /// 認定を受ける前、設備と人だけをそろえた時点での月の収支。
+    let gainBeforeCertification: Int
+    /// 認定までの目安。2年以内に届かない見込みならnil。
+    let weeksToCertification: Int?
+}
+
+/// 固定客を育てたときの試算。販売台数には、車検・点検と買い替えの件数を含める。
+struct AfterServiceForecast: Hashable {
+    struct Year: Hashable, Identifiable {
+        let year: Int
+        /// 年末の固定客。
+        let customers: Int
+        /// 固定客から入る月の粗利と、今の体制を続けた場合との差。
+        let gross: Int
+        let addedGross: Int
+        var id: Int { year }
+    }
+
+    let growth: GrowthForecast
+    let years: [Year]
+    let monthlyInspections: Double
+    let monthlyCheckups: Double
+    let monthlyReplacements: Double
+    let inspectionGross: Int
+    let checkupGross: Int
+    let returnRate: Double
+    let handlesInspections: Bool
+    /// 増える固定費を、増える粗利でまかなえる固定客の数。
+    let breakEvenCustomers: Int?
+
+    /// 計画どおりの体制がもう整っていて、比べる差がない。
+    var isInPlace: Bool {
+        growth.investment == 0 && growth.monthlyCostIncrease == 0 && abs(growth.addedMonthlySales) < 0.01
+    }
 }
 
 /// A store-specific view of the market. This is derived from the live market

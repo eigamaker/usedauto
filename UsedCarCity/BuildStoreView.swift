@@ -2,26 +2,61 @@ import SwiftUI
 
 struct BuildStoreView: View {
     @EnvironmentObject private var game: GameEngine
+    let plot: LandPlot
+    var type: StoreType = .small
+    var mode: AcquisitionMode = .lease
+
+    var body: some View {
+        StorePlanEditor(plot: plot, plans: StorePlans(anchor: plot, plots: game.plots), type: type, mode: mode)
+    }
+}
+
+// Local loan, facility and type changes only invalidate the editor. A new
+// game snapshot rebuilds the plans, and buildStore revalidates on purchase.
+struct StorePlans {
+    static let types: [StoreType] = [.small, .standard]
+    private var footprints: [AcquisitionMode: [StoreType: [LandPlot]]] = [:]
+
+    init(anchor: LandPlot, plots: [LandPlot]) {
+        let byID = Dictionary(uniqueKeysWithValues: plots.map { ($0.id, $0) })
+        for mode in AcquisitionMode.allCases {
+            for type in Self.types {
+                footprints[mode, default: [:]][type] = GridStorePlacementAdapter.footprintPlots(
+                    startingAt: anchor, type: type, plotByID: byID,
+                    map: CityMapDefinition.suihama, acquisitionMode: mode
+                )
+            }
+        }
+    }
+
+    subscript(mode: AcquisitionMode, type: StoreType) -> [LandPlot] {
+        footprints[mode]?[type] ?? []
+    }
+}
+
+private struct StorePlanEditor: View {
+    @EnvironmentObject private var game: GameEngine
     @Environment(\.dismiss) private var dismiss
     let plot: LandPlot
-    @State private var mode: AcquisitionMode = .lease
-    @State private var type: StoreType = .small
+    let plans: StorePlans
+    @State var type: StoreType
+    @State var mode: AcquisitionMode
     @State private var facilities: Set<StoreFacility> = []
     @State private var loan = 0
     @State private var completed = false
     @State private var foundingBuildCompleted = false
 
-    private var footprint: [LandPlot] { game.footprintPlots(startingAt: plot, type: type, mode: mode) }
+    private var footprint: [LandPlot] { plans[mode, type] }
     private var availableTypes: [StoreType] {
-        [.small, .standard].filter {
-            game.footprintPlots(startingAt: plot, type: $0, mode: mode).count == $0.requiredGridCells
+        StorePlans.types.filter {
+            plans[mode, $0].count == $0.requiredGridCells
         }
     }
     private var landCost: Int { landCost(for: mode) }
     /// 選択中かどうかに関わらず、その取得方法を選んだ場合の土地費用。
     private func landCost(for mode: AcquisitionMode) -> Int {
         game.landAcquisitionCost(
-            for: game.footprintPlots(startingAt: plot, type: type, mode: mode),
+            for: plans[mode, type],
             mode: mode
         )
     }
@@ -79,7 +114,6 @@ struct BuildStoreView: View {
                 }
             }
             .onAppear {
-                type = availableTypes.contains(.small) ? .small : (availableTypes.first ?? type)
                 ensureCompatibleStoreType()
             }
             .onChange(of: mode) { _, _ in
@@ -118,15 +152,26 @@ struct BuildStoreView: View {
         VStack(spacing: 10) {
             SectionTitle(title: "店舗の広さ")
             ForEach(availableTypes) { item in
-                ChoiceCard(
-                    title: footprintDescription(for: item),
-                    subtitle: "\(item.name)・展示\(item.capacity)台・工期\(item.constructionMonths)週間・建設 \(item.buildCost.currency)",
-                    icon: item.icon,
-                    gridCells: item.requiredGridCells,
-                    selected: type == item
-                ) {
-                    type = item
+                Button { type = item } label: {
+                    HStack(spacing: 11) {
+                        Image(decorative: item.storefront).resizable().scaledToFill()
+                            .frame(width: 108, height: 82).clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 11))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.name).font(.headline.weight(.heavy))
+                            Text("\(footprintDescription(for: item))・展示\(item.capacity)台")
+                            Text("\(item.buildCost.currency)・工期\(item.constructionMonths)週間")
+                        }.font(.caption.bold()).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Image(systemName: type == item ? "checkmark.circle.fill" : "circle")
+                            .font(.title3).foregroundStyle(type == item ? GameTheme.teal : .gray)
+                    }
+                    .foregroundStyle(GameTheme.ink).padding(9)
+                    .background(GameTheme.panel,in:RoundedRectangle(cornerRadius: 15))
+                    .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(type == item ? GameTheme.teal : GameTheme.panelLip, lineWidth: type == item ? 2.5 : 1))
                 }
+                .buttonStyle(.gamePress)
+                .accessibilityAddTraits(type == item ? .isSelected : [])
             }
         }
     }
@@ -220,25 +265,18 @@ private struct ChoiceCard: View {
     let title: String
     let subtitle: String
     let icon: String
-    var gridCells: Int? = nil
     let selected: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Group {
-                    if let gridCells {
-                        IsometricFootprintIcon(cells: gridCells, selected: selected)
-                    } else {
-                        Image(systemName: icon)
-                            .font(.title3)
-                            .foregroundStyle(selected ? .white : GameTheme.teal)
-                    }
-                }
-                .frame(width: 48, height: 42)
-                .background(selected ? GameTheme.teal : GameTheme.teal.opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(selected ? .white : GameTheme.teal)
+                    .frame(width: 48, height: 42)
+                    .background(selected ? GameTheme.teal : GameTheme.teal.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) { Text(title).font(.headline).foregroundStyle(GameTheme.ink); Text(subtitle).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
                 Spacer()
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle").foregroundStyle(selected ? GameTheme.teal : .gray.opacity(0.4))
@@ -246,40 +284,5 @@ private struct ChoiceCard: View {
             .padding(13).background(.white).overlay(RoundedRectangle(cornerRadius: 15).stroke(selected ? GameTheme.teal : .clear, lineWidth: 2)).clipShape(RoundedRectangle(cornerRadius: 15)).shadow(color: .black.opacity(0.04), radius: 7, y: 3)
         }
         .buttonStyle(.plain)
-    }
-}
-
-private struct IsometricFootprintIcon: View {
-    let cells: Int
-    let selected: Bool
-
-    var body: some View {
-        ZStack {
-            ForEach(0..<cells, id: \.self) { index in
-                IsometricCellShape()
-                    .fill(selected ? Color.white.opacity(0.96) : GameTheme.teal.opacity(0.88))
-                    .overlay {
-                        IsometricCellShape().stroke(selected ? GameTheme.teal.opacity(0.45) : Color.white.opacity(0.92), lineWidth: 1)
-                    }
-                    .frame(width: 22, height: 13)
-                    .offset(
-                        x: (CGFloat(index) - CGFloat(cells - 1) / 2) * 9,
-                        y: (CGFloat(index) - CGFloat(cells - 1) / 2) * 5
-                    )
-            }
-        }
-        .accessibilityLabel("\(cells)区画を使用")
-    }
-}
-
-private struct IsometricCellShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
-        path.closeSubpath()
-        return path
     }
 }
