@@ -98,6 +98,22 @@ final class GameEngineTests: XCTestCase {
         game.completeTutorial()
     }
 
+    private func researchReport(_ kind: ResearchWorkKind, completedTurn: Int, expiresTurn: Int) -> ResearchReportRecord {
+        let payload: ResearchReportPayload = switch kind {
+        case .storeAnalysis: .storeExposure(lines: [])
+        case .marketCauseAnalysis: .marketCauses([])
+        case .competitorAnalysis: .competitor(lines: [])
+        case .eventForecast: .eventForecast([])
+        case .segmentSurvey: .segmentSurvey([])
+        case .advertisingAnalysis: .advertising(lines: [])
+        }
+        return ResearchReportRecord(
+            id: UUID(), kind: kind, targetName: nil,
+            completedTurn: completedTurn, expiresTurn: expiresTurn,
+            accuracyPercent: 90, summary: "", payload: payload
+        )
+    }
+
     private func runBalanceScenario(
         plan: BusinessProfile,
         capital: Int,
@@ -1182,7 +1198,7 @@ final class GameEngineTests: XCTestCase {
     }
 
     func testProcurementSourcesExposePricePolicyOneHundredMarginGuides() {
-        XCTAssertEqual(ProcurementSource.storePurchase.baselineGrossMarginLabel, "12〜28%")
+        XCTAssertEqual(ProcurementSource.storePurchase.baselineGrossMarginLabel, "8〜24%中心")
         XCTAssertEqual(ProcurementSource.tradeIn.baselineGrossMarginLabel, "8〜20%")
         XCTAssertEqual(ProcurementSource.auction.baselineGrossMarginLabel, "-5〜25%")
         XCTAssertEqual(ProcurementSource.networkAuction.baselineGrossMarginLabel, "2〜10%中心")
@@ -1237,59 +1253,58 @@ final class GameEngineTests: XCTestCase {
     }
 
     func testLostSaleConsumesCompetitorStockAndCreditsActualRevenue() throws {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        let storeID = try XCTUnwrap(game.stores.first?.id)
-        let rivalIndex = try XCTUnwrap(game.competitors.indices.first(where: {
-            game.competitors[$0].branches.contains { branch in branch.inventory.contains { $0.count > 0 } }
-        }))
-        let rival = game.competitors[rivalIndex]
-        let rivalBucket = try XCTUnwrap(rival.branches.flatMap(\.inventory).first(where: { $0.count > 0 }))
-        let model = try XCTUnwrap(VehicleCatalog.available(through: game.turn).first(where: { $0.category == rivalBucket.category && !$0.isRareClassic }))
-        let playerBatch = InventoryBatch(
-            modelID: model.id, category: rivalBucket.category, count: 1,
-            averageCost: model.baseWholesalePrice, quality: 0.45,
-            modelYear: game.year - 8, mileage: 160_000, acquiredTurn: game.turn
-        )
-        game.stores[0].inventory = [playerBatch]
-        let offer = CompetitorOfferBenchmark(
-            competitorID: rival.id, price: max(30, model.referenceRetailPrice),
-            quality: rivalBucket.averageQuality,
-            category: rivalBucket.category, purpose: rivalBucket.purpose
-        )
-        let lead = BuyerLead(
-            id: UUID(), storeID: storeID, preference: .category(rivalBucket.category),
-            budget: 1, minimumQuality: 0.95, priceSensitivity: 1,
-            generatedTurn: game.turn, purpose: rivalBucket.purpose,
-            competitorOffer: offer
-        )
-        game.buyerLeads = [lead]
+        // 状態が希望に届かない車なので成約率は低い。偶然成約した乱数は飛ばす。
+        for seed in 1...20 {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: seed)
+            let storeID = try XCTUnwrap(game.stores.first?.id)
+            let rivalIndex = try XCTUnwrap(game.competitors.indices.first(where: {
+                game.competitors[$0].branches.contains { branch in branch.inventory.contains { $0.count > 0 } }
+            }))
+            let rival = game.competitors[rivalIndex]
+            let rivalBucket = try XCTUnwrap(rival.branches.flatMap(\.inventory).first(where: { $0.count > 0 }))
+            let model = try XCTUnwrap(VehicleCatalog.available(through: game.turn).first(where: { $0.category == rivalBucket.category && !$0.isRareClassic }))
+            let playerBatch = InventoryBatch(
+                modelID: model.id, category: rivalBucket.category, count: 1,
+                averageCost: model.baseWholesalePrice, quality: 0.45,
+                modelYear: game.year - 8, mileage: 160_000, acquiredTurn: game.turn
+            )
+            game.stores[0].inventory = [playerBatch]
+            let offer = CompetitorOfferBenchmark(
+                competitorID: rival.id, price: max(30, model.referenceRetailPrice),
+                quality: rivalBucket.averageQuality,
+                category: rivalBucket.category, purpose: rivalBucket.purpose
+            )
+            let lead = BuyerLead(
+                id: UUID(), storeID: storeID, preference: .category(rivalBucket.category),
+                budget: offer.price, minimumQuality: 0.95, priceSensitivity: 1,
+                generatedTurn: game.turn, purpose: rivalBucket.purpose,
+                competitorOffer: offer
+            )
+            game.buyerLeads = [lead]
+            func rivalStock() -> Int {
+                game.competitors[rivalIndex].branches.flatMap(\.inventory)
+                    .filter { $0.category == rivalBucket.category }.reduce(0) { $0 + $1.count }
+            }
+            let cashBefore = game.competitors[rivalIndex].cash
+            let stockBefore = rivalStock()
 
-        let categoryIndex = VehicleCategory.allCases.firstIndex(of: rivalBucket.category) ?? 0
-        let plotID = game.stores[0].plotID
-        func roll(_ turn: Int) -> Double {
-            let seed = turn * 97 + plotID * 19 + categoryIndex * 31
-            return Double(abs((seed &* 1_664_525 &+ 1_013_904_223) % 10_000)) / 10_000
+            let result = try XCTUnwrap(game.negotiateManualSale(
+                storeID: storeID, buyerLeadID: lead.id,
+                inventoryID: playerBatch.id, strategy: .holdPrice
+            ))
+            XCTAssertGreaterThan(result.closeChance, 0)
+            XCTAssertLessThan(result.closeChance, 0.25)
+            if result.succeeded {
+                XCTAssertEqual(game.competitors[rivalIndex].cash, cashBefore)
+                XCTAssertEqual(rivalStock(), stockBefore)
+                continue
+            }
+            XCTAssertEqual(game.competitors[rivalIndex].cash, cashBefore + offer.price)
+            XCTAssertEqual(rivalStock(), stockBefore - 1)
+            return
         }
-        while roll(game.turn) <= 0.03 { game.turn += 1 }
-        let cashBefore = game.competitors[rivalIndex].cash
-        let stockBefore = game.competitors[rivalIndex].branches.flatMap(\.inventory)
-            .filter { $0.category == rivalBucket.category }.reduce(0) { $0 + $1.count }
-
-        let result = try XCTUnwrap(game.negotiateManualSale(
-            storeID: storeID, buyerLeadID: lead.id,
-            inventoryID: playerBatch.id, strategy: .holdPrice
-        ))
-
-        XCTAssertFalse(result.succeeded)
-        XCTAssertLessThan(result.closeChance, 0.25)
-        XCTAssertEqual(game.competitors[rivalIndex].cash, cashBefore + offer.price)
-        XCTAssertEqual(
-            game.competitors[rivalIndex].branches.flatMap(\.inventory)
-                .filter { $0.category == rivalBucket.category }.reduce(0) { $0 + $1.count },
-            stockBefore - 1
-        )
+        XCTFail("20回の商談がすべて成約しました")
     }
 
     func testCompanyExpertiseContributesTwentyFivePercentAndDerivesBusinessName() {
@@ -1695,13 +1710,13 @@ final class GameEngineTests: XCTestCase {
         let storeID = game.stores[0].id
 
         XCTAssertEqual(game.stores[0].staff, 0)
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 7)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
 
         XCTAssertTrue(game.hireStaff(for: storeID))
         XCTAssertEqual(game.stores[0].staff, 1)
         XCTAssertFalse(game.stores[0].employees[0].name.isEmpty)
         XCTAssertGreaterThan(game.stores[0].employees[0].monthlySalary, 0)
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 7)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
 
         XCTAssertTrue(game.fireStaff(for: storeID))
         XCTAssertEqual(game.stores[0].staff, 0)
@@ -1774,8 +1789,8 @@ final class GameEngineTests: XCTestCase {
             researchSkill: 99, serviceSkill: 99, monthlySalary: 100
         )
 
-        XCTAssertEqual(game.employeeWeeklyCaseCapacity(for: low, assignment: .sales), 6)
-        XCTAssertEqual(game.employeeWeeklyCaseCapacity(for: elite, assignment: .sales), 12)
+        XCTAssertEqual(game.employeeWeeklyCaseCapacity(for: low, assignment: .sales), 5)
+        XCTAssertEqual(game.employeeWeeklyCaseCapacity(for: elite, assignment: .sales), 10)
         XCTAssertEqual(
             game.employeeWeeklyCaseCapacity(for: low, assignment: .procurement),
             game.employeeWeeklyCaseCapacity(for: low, assignment: .sales)
@@ -1785,10 +1800,8 @@ final class GameEngineTests: XCTestCase {
             game.employeeWeeklyCaseCapacity(for: elite, assignment: .sales)
         )
         XCTAssertGreaterThanOrEqual(elite.marketMonthlySalary, low.marketMonthlySalary * 2)
-        XCTAssertGreaterThan(
-            game.employeeSalesCloseAdjustment(elite),
-            game.employeeSalesCloseAdjustment(low) + 0.20
-        )
+        XCTAssertEqual(game.employeeSalesCloseAdjustment(low), -0.12, accuracy: 0.0001)
+        XCTAssertEqual(game.employeeSalesCloseAdjustment(elite), 0.06, accuracy: 0.0001)
     }
 
     func testCompensationPlansKeepSalesCommissionWithinEightPercent() {
@@ -1827,10 +1840,13 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].employees = [employee]
         game.stores[0].salesControlMode = .employee
 
-        XCTAssertGreaterThan(game.employeeSalesCloseAdjustment(for: storeID), 0.05)
+        // 能力20で-12pt、99で+6pt。能力90はその間を直線で結んだ値になる。
+        let expectedAdjustment = -0.12 + 0.18 * (90.0 - 20) / 79
+        XCTAssertGreaterThan(expectedAdjustment, 0)
+        XCTAssertEqual(game.employeeSalesCloseAdjustment(for: storeID), expectedAdjustment, accuracy: 0.0001)
         XCTAssertGreaterThanOrEqual(game.employeeAppraisalAccuracyBonus(employee), 10)
-        XCTAssertGreaterThan(game.employeeProcurementCloseAdjustment(employee), 0.05)
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 7)
+        XCTAssertEqual(game.employeeProcurementCloseAdjustment(employee), expectedAdjustment, accuracy: 0.0001)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
     }
 
     func testEmployeeAbilityLabelsUseSalesProcurementResearchAndAppraisalService() {
@@ -1862,19 +1878,20 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(game.trainEmployee(employee.id, at: storeID, focus: .sales))
     }
 
-    func testEmployeeModelExposesOnlyFourAbilityTracksAndFiveAssignments() {
-        XCTAssertEqual(Set(EmployeeTrainingFocus.allCases.map(\.rawValue)), ["sales", "procurement", "research", "service"])
-        XCTAssertEqual(Set(EmployeeAssignment.allCases.map(\.rawValue)), ["unassigned", "sales", "procurement", "research", "service"])
+    func testEmployeeModelExposesOnlyFiveAbilityTracksAndSixAssignments() {
+        XCTAssertEqual(Set(EmployeeTrainingFocus.allCases.map(\.rawValue)), ["sales", "procurement", "research", "service", "management"])
+        XCTAssertEqual(Set(EmployeeAssignment.allCases.map(\.rawValue)), ["unassigned", "manager", "sales", "procurement", "research", "service"])
 
         let employee = StoreEmployee(
-            name: "4能力", salesSkill: 61, procurementSkill: 62,
-            researchSkill: 63, serviceSkill: 64,
+            name: "5能力", salesSkill: 61, procurementSkill: 62,
+            researchSkill: 63, serviceSkill: 64, managementSkill: 65,
             monthlySalary: 40, assignment: .unassigned
         )
         XCTAssertEqual(employee.salesSkill, 61)
         XCTAssertEqual(employee.procurementSkill, 62)
         XCTAssertEqual(employee.researchSkill, 63)
         XCTAssertEqual(employee.serviceSkill, 64)
+        XCTAssertEqual(employee.managementSkill, 65)
     }
 
     func testMarketPolicyChangeIsStagedUntilTheFollowingWeek() {
@@ -1937,7 +1954,7 @@ final class GameEngineTests: XCTestCase {
 
         XCTAssertEqual(game.stores[0].workshopBays, 2)
         let weeklyLabor = game.stores[0].weeklyWorkshopLabor
-        XCTAssertEqual(weeklyLabor, 2)
+        XCTAssertEqual(weeklyLabor, 10)
         XCTAssertTrue(game.startWorkshopProject(storeID: storeID, inventoryID: batches[0].id, kind: .refurbishment))
         XCTAssertTrue(game.startWorkshopProject(storeID: storeID, inventoryID: batches[1].id, kind: .refurbishment))
         XCTAssertNil(game.workshopProjectPreview(
@@ -1981,8 +1998,8 @@ final class GameEngineTests: XCTestCase {
 
         let outsourced = try! XCTUnwrap(game.workshopProjectPreview(storeID: storeID, inventoryID: batch.id, kind: .repair))
         XCTAssertTrue(outsourced.outsourced)
-        XCTAssertEqual(outsourced.requiredWork, 1)
-        XCTAssertEqual(outsourced.weeks, 1)
+        XCTAssertEqual(outsourced.requiredWork, 16)
+        XCTAssertEqual(outsourced.weeks, 3)
         let outsourcedRefurbishment = try! XCTUnwrap(game.workshopProjectPreview(
             storeID: storeID,
             inventoryID: batch.id,
@@ -2229,33 +2246,44 @@ final class GameEngineTests: XCTestCase {
         XCTAssertGreaterThan(updatedProcurement.lastWeekPerformance.handled, 0)
     }
 
-    func testSalesSkillEnablesAutomaticAlternativeProposalForUnrelatedInventory() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game, plan: .family)
-        let storeID = game.stores[0].id
-        let batch = game.stores[0].inventory[0]
-        let desiredCategory = VehicleCategory.allCases.first { $0 != batch.category }!
-        let desiredModel = VehicleCatalog.available(through: game.turn).first { $0.category == desiredCategory && !$0.isRareClassic }!
-        let lead = BuyerLead(
-            id: UUID(), storeID: storeID, preference: .exactModel(desiredModel.id),
-            budget: 10_000, minimumQuality: 0.4, minimumModelYear: 2000,
-            maximumMileage: 500_000, priceSensitivity: 0.5, generatedTurn: game.turn
-        )
+    func testSalesSkillEnablesAutomaticAlternativeProposalForUnrelatedInventory() throws {
         let lowSkill = StoreEmployee(name: "新人営業", salesSkill: 20, appraisalSkill: 40, monthlySalary: 30, assignment: .sales)
         let highSkill = StoreEmployee(name: "提案名人", salesSkill: 95, appraisalSkill: 70, marketResearchSkill: 90, monthlySalary: 60, assignment: .sales)
 
-        XCTAssertGreaterThan(
-            game.employeeAlternativeProposalAdjustment(highSkill, lead: lead, batch: batch),
-            game.employeeAlternativeProposalAdjustment(lowSkill, lead: lead, batch: batch) + 0.25
-        )
+        func handledCount(exactModel: Bool) throws -> Int {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, plan: .family, simulationSeed: 11)
+            let storeID = game.stores[0].id
+            let batch = game.stores[0].inventory[0]
+            let stocked = Set(game.stores[0].inventory.map(\.category))
+            let desiredModel = try XCTUnwrap(VehicleCatalog.available(through: game.turn).first {
+                !stocked.contains($0.category) && !$0.isRareClassic
+            })
+            let lead = BuyerLead(
+                id: UUID(), storeID: storeID,
+                preference: exactModel ? .exactModel(desiredModel.id) : .category(desiredModel.category),
+                budget: 10_000, minimumQuality: 0.4, minimumModelYear: 2000,
+                maximumMileage: 500_000, priceSensitivity: 0.5, generatedTurn: game.turn
+            )
+            // 提案力は能力20で-6pt、99で+9pt。販売8割・調査2割で評価する。
+            XCTAssertEqual(
+                game.employeeAlternativeProposalAdjustment(lowSkill, lead: lead, batch: batch),
+                -0.06 + 0.15 * (22.0 - 20) / 79, accuracy: 0.0001
+            )
+            XCTAssertEqual(
+                game.employeeAlternativeProposalAdjustment(highSkill, lead: lead, batch: batch),
+                -0.06 + 0.15 * (94.0 - 20) / 79, accuracy: 0.0001
+            )
 
-        game.stores[0].employees = [highSkill]
-        game.stores[0].salesControlMode = .employee
-        game.buyerLeads = [lead]
-        game.advanceWeek()
+            game.stores[0].employees = [highSkill]
+            game.stores[0].salesControlMode = .employee
+            game.buyerLeads = [lead]
+            game.advanceWeek()
+            return game.stores[0].employees[0].lastWeekPerformance.handled
+        }
 
-        XCTAssertEqual(game.stores[0].employees[0].lastWeekPerformance.handled, 1)
+        XCTAssertEqual(try handledCount(exactModel: false), 1)
+        XCTAssertEqual(try handledCount(exactModel: true), 0, "車名指定の客には別カテゴリを提案しない")
     }
 
     func testEmployeeAutomationRespectsSalesToggle() {
@@ -2333,6 +2361,9 @@ final class GameEngineTests: XCTestCase {
         )
         game.stores[0].employees = [low]
         game.stores[0].researchControlMode = .employee
+        game.stores[0].advertising = 400
+        XCTAssertEqual(game.employeeMarketingEfficiency(for: storeID, buyers: true), 1, "広告分析の報告書がなければ広告効果は変わらない")
+        game.stores[0].researchReports = [researchReport(.advertisingAnalysis, completedTurn: game.turn, expiresTurn: game.turn + 4)]
         let lowError = game.marketForecastErrorRate(for: storeID)
         let lowEfficiency = game.employeeMarketingEfficiency(for: storeID, buyers: true)
 
@@ -2343,7 +2374,8 @@ final class GameEngineTests: XCTestCase {
         )]
 
         XCTAssertLessThan(game.marketForecastErrorRate(for: storeID), lowError)
-        XCTAssertGreaterThan(game.employeeMarketingEfficiency(for: storeID, buyers: true), lowEfficiency)
+        XCTAssertLessThan(lowEfficiency, 1)
+        XCTAssertGreaterThan(game.employeeMarketingEfficiency(for: storeID, buyers: true), 1)
         let range = game.marketForecastRange(value: 1_000, storeID: storeID)
         XCTAssertLessThan(range.upperBound - range.lowerBound, 100)
     }
@@ -2388,19 +2420,22 @@ final class GameEngineTests: XCTestCase {
 
     func testHighRetailPriceCreatesLowerPriceReview() {
         func priceScore(priceIndex: Double) -> Int {
-            let game = GameEngine()
-            game.resetGame()
-            startPlayableGame(game)
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: 37)
             game.cash = 100_000
             game.stores[0].priceIndex = priceIndex
-            let lead = game.buyerLeads.first { $0.storeID == game.stores[0].id }!
             let batch = game.stores[0].inventory.first!
-            _ = game.negotiateManualSale(
+            let lead = BuyerLead(
+                id: UUID(), storeID: game.stores[0].id, preference: .category(batch.category),
+                budget: 10_000, minimumQuality: 0.4, priceSensitivity: 1, generatedTurn: game.turn
+            )
+            game.buyerLeads = [lead]
+            XCTAssertNotNil(game.negotiateManualSale(
                 storeID: game.stores[0].id,
                 buyerLeadID: lead.id,
                 inventoryID: batch.id,
                 strategy: .holdPrice
-            )
+            ))
             return game.stores[0].reviewScore(for: .salesPrice)!
         }
 
@@ -2464,6 +2499,8 @@ final class GameEngineTests: XCTestCase {
             monthlySalary: 30, assignment: .marketingResearch
         )
         game.stores[0].employees = [low]
+        XCTAssertEqual(game.marketIntelligence(for: storeID).horizonWeeks, 1, "イベント予測の報告書がなければ先の週は見えない")
+        game.stores[0].researchReports = [researchReport(.eventForecast, completedTurn: game.turn, expiresTurn: game.maxTurns)]
         XCTAssertEqual(game.marketIntelligence(for: storeID).horizonWeeks, 2)
 
         let high = StoreEmployee(
@@ -3116,13 +3153,24 @@ final class GameEngineTests: XCTestCase {
         game.careerStatistics.totalSales = 99
         game.careerStatistics.salesByYear[game.year] = 99
         game.stores[0].pendingManualSales = 1
-        let borrowingLimitBefore = game.borrowingLimit
 
         game.advanceWeek()
 
         XCTAssertTrue(game.careerStatistics.completedMilestones.contains(.annualSales100))
-        XCTAssertEqual(game.borrowingLimit, borrowingLimitBefore + 10_000)
         XCTAssertEqual(game.milestoneCreditBonus, 10_000)
+
+        // 融資枠は週ごとの信用環境でも動くため、同じ週の実績あり・なしを比べる。
+        game.debt = 0
+        XCTAssertEqual(game.creditRating, "A")
+        let limitWithMilestone = game.borrowingLimit
+        game.careerStatistics.completedMilestones.remove(.annualSales100)
+        XCTAssertEqual(game.creditRating, "A")
+        let creditMultiplier = 0.65 + (game.economicState.creditAvailabilityIndex - 0.55) / 0.70 * 0.50
+        XCTAssertEqual(
+            Double(limitWithMilestone - game.borrowingLimit),
+            10_000 * creditMultiplier,
+            accuracy: 1
+        )
     }
 
     func testNationalExpansionQuestUsesExplicitCompanyValueTarget() {
@@ -3264,9 +3312,8 @@ final class GameEngineTests: XCTestCase {
     }
 
     func testEveryDistrictHasCompetitionAndNewStoreDividesFixedDemand() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game, plan: .discount)
+        let game = GameEngine(persistenceEnabled: false)
+        startPlayableGame(game, plan: .discount, simulationSeed: 23)
         for kind in DistrictKind.allCases {
             XCTAssertTrue(game.competitors.contains { competitor in
                 competitor.plotIDs.contains { game.plot(id: $0)?.district == kind }
@@ -3287,14 +3334,29 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.store(at: secondPlot.id)?.inventoryCount, 0)
 
         XCTAssertEqual(game.weeklyBuyerPool(in: district), buyerPool)
-        let playerShare = game.stores
-            .filter { game.plot(id: $0.plotID)?.district == district }
-            .reduce(0.0) { $0 + game.marketShare(for: $1) }
-        let rivalShare = game.competitors.reduce(0.0) { $0 + game.competitorMarketShare($1, in: district) }
-        XCTAssertEqual(playerShare + rivalShare, 1, accuracy: 0.0001)
-
         game.advanceWeek()
         XCTAssertLessThan(game.marketShare(for: game.stores[0]), originalShare)
+
+        // 客の一部は比較だけで終える。新しい店は、既存店・競合・来店しない客から同じ割合で客を分け合う。
+        func shares() -> (original: Double, rivals: Double, deferred: Double) {
+            let players = game.stores
+                .filter { game.plot(id: $0.plotID)?.district == district }
+                .reduce(0.0) { $0 + game.marketShare(for: $1) }
+            let rivals = game.competitors.reduce(0.0) { $0 + game.competitorMarketShare($1, in: district) }
+            return (game.marketShare(for: game.stores[0]), rivals, 1 - players - rivals)
+        }
+        let newStore = game.stores[1]
+        let newStoreShare = game.marketShare(for: newStore)
+        let withNewStore = shares()
+        game.stores.remove(at: 1)
+        let withoutNewStore = shares()
+        game.stores.insert(newStore, at: 1)
+        XCTAssertGreaterThan(newStoreShare, 0)
+        XCTAssertGreaterThan(withNewStore.deferred, 0)
+        XCTAssertEqual(withNewStore.original, withoutNewStore.original * (1 - newStoreShare), accuracy: 0.0001)
+        XCTAssertEqual(withNewStore.rivals, withoutNewStore.rivals * (1 - newStoreShare), accuracy: 0.0001)
+        XCTAssertEqual(withNewStore.deferred, withoutNewStore.deferred * (1 - newStoreShare), accuracy: 0.0001)
+
         for store in game.stores where game.plot(id: store.plotID)?.district == district {
             let candidate = game.employeeCandidates(for: store.id).first!
             XCTAssertTrue(game.hireEmployee(candidate.id, for: store.id))
@@ -3311,54 +3373,73 @@ final class GameEngineTests: XCTestCase {
         XCTAssertLessThanOrEqual(districtSales, availableBuyers)
     }
 
-    func testOwnerHasIndependentSevenSaleAndProcurementOpportunitiesWithoutStaff() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game, plan: .discount)
+    func testOwnerSharesTwentyWeeklyEffortBetweenSalesAndProcurementWithoutStaff() throws {
+        let game = GameEngine(persistenceEnabled: false)
+        startPlayableGame(game, plan: .discount, simulationSeed: 29)
         game.cash = 100_000
         let storeID = game.stores[0].id
         XCTAssertEqual(game.stores[0].staff, 0)
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 7)
-        XCTAssertTrue(game.buyInventory(category: .kei, count: 6, storeID: storeID))
+        XCTAssertEqual(game.ownerWeeklyWorkCapacity, 20)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
 
-        let purchaseCase = game.purchaseCases.first!
+        var remaining = game.ownerRemainingWorkEffort
+        func assertRemaining(line: UInt = #line) {
+            XCTAssertEqual(game.ownerRemainingWorkEffort, remaining, line: line)
+            XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), remaining, line: line)
+            XCTAssertEqual(game.remainingWeeklySalesOpportunities(storeID: storeID), remaining / 2, line: line)
+        }
+        XCTAssertEqual(remaining, 18, "開店時の仕入れ2回で工数を2使っている")
+        assertRemaining()
+
+        XCTAssertTrue(game.buyInventory(category: .kei, count: 6, storeID: storeID))
+        remaining -= 1
+        assertRemaining()
+
+        let purchaseCase = try XCTUnwrap(game.purchaseCases.first)
         switch game.negotiatePurchaseCase(purchaseCase.id, offerPercent: 100) {
-        case .unavailable: XCTFail("The first purchase negotiation should use one opportunity")
+        case .unavailable: XCTFail("The first purchase negotiation should use the owner's effort")
         case .purchased, .rejected: break
         }
+        remaining -= game.transactionWorkEffort(for: purchaseCase.category)
+        assertRemaining()
         XCTAssertEqual(game.stores[0].purchaseNegotiationsThisWeek, 2)
 
-        game.buyerLeads = (0..<8).map { offset in
+        let kei = try XCTUnwrap(game.stores[0].inventory.first { $0.category == .kei })
+        game.stores[0].inventory = (0..<20).map { _ in
+            InventoryBatch(
+                modelID: kei.modelID, category: .kei, count: 1, averageCost: kei.averageCost,
+                quality: 0.75, modelYear: kei.modelYear, mileage: kei.mileage, acquiredTurn: game.turn
+            )
+        }
+        game.buyerLeads = (0..<20).map { _ in
             BuyerLead(
                 id: UUID(), storeID: storeID, preference: .category(.kei),
-                budget: 200 + offset, minimumQuality: 0.5,
+                budget: 10_000, minimumQuality: 0.5,
                 priceSensitivity: 1, generatedTurn: game.turn
             )
         }
-        for _ in 0..<7 {
-            let lead = game.buyerLeads.first!
-            let inventory = game.stores[0].inventory.first!
-            XCTAssertNotNil(game.negotiateManualSale(
+        func negotiateNext() throws -> SaleNegotiationResult? {
+            game.negotiateManualSale(
                 storeID: storeID,
-                buyerLeadID: lead.id,
-                inventoryID: inventory.id,
+                buyerLeadID: try XCTUnwrap(game.buyerLeads.first).id,
+                inventoryID: try XCTUnwrap(game.stores[0].inventory.first).id,
                 strategy: .smallDiscount
-            ))
+            )
+        }
+        let expectedSalesTalks = remaining
+        while remaining > 0 {
+            XCTAssertNotNil(try negotiateNext())
+            remaining -= 1
+            assertRemaining()
         }
 
-        XCTAssertEqual(game.stores[0].manualNegotiationsThisWeek, 7)
+        XCTAssertEqual(game.stores[0].manualNegotiationsThisWeek, expectedSalesTalks)
         XCTAssertEqual(game.stores[0].purchaseNegotiationsThisWeek, 2)
-        XCTAssertEqual(game.remainingWeeklyOpportunities(storeID: storeID), 0)
-        XCTAssertEqual(game.remainingWeeklySalesOpportunities(storeID: storeID), 0)
-        XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), 5)
-        let extraLead = game.buyerLeads.first!
-        let extraInventory = game.stores[0].inventory.first!
-        XCTAssertNil(game.negotiateManualSale(
-            storeID: storeID,
-            buyerLeadID: extraLead.id,
-            inventoryID: extraInventory.id,
-            strategy: .closeDeal
-        ))
+        XCTAssertNil(try negotiateNext())
+        XCTAssertFalse(game.buyInventory(category: .kei, count: 1, storeID: storeID), "商談で使い切った工数は仕入れにも残らない")
+
+        game.advanceWeek()
+        XCTAssertEqual(game.ownerRemainingWorkEffort, 20)
     }
 
     func testManualAuctionBidConsumesProcurementCapacityOnlyOnFirstBid() throws {
@@ -3367,37 +3448,43 @@ final class GameEngineTests: XCTestCase {
         startPlayableGame(game, simulationSeed: 141)
         let storeID = try XCTUnwrap(game.stores.first?.id)
         game.stores[0].inventory = []
-        let listings = Array(game.auctionListings.prefix(8))
-        XCTAssertEqual(listings.count, 8)
 
-        for listing in listings.prefix(7) {
-            XCTAssertTrue(game.reserveBid(
-                listingID: listing.id,
-                storeID: storeID,
-                maxPrice: listing.reservePrice
-            ))
+        var remaining = game.remainingWeeklyProcurementOpportunities(storeID: storeID)
+        XCTAssertEqual(remaining, 18, "開店時の仕入れ2回で工数を2使っている")
+        var bids: [AuctionListing] = []
+        for listing in game.auctionListings where remaining > 0 {
+            let effort = game.transactionWorkEffort(for: listing.category)
+            let accepted = game.reserveBid(listingID: listing.id, storeID: storeID, maxPrice: listing.reservePrice)
+            XCTAssertEqual(accepted, effort <= remaining)
+            if accepted {
+                bids.append(listing)
+                remaining -= effort
+            }
+            XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), remaining)
+            XCTAssertEqual(game.remainingWeeklySalesOpportunities(storeID: storeID), remaining / 2)
         }
-        XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), 0)
-        XCTAssertEqual(game.remainingWeeklySalesOpportunities(storeID: storeID), 7)
+        XCTAssertEqual(remaining, 0)
+        XCTAssertEqual(Set(bids.map { game.transactionWorkEffort(for: $0.category) }), [1, 2])
 
-        let first = try XCTUnwrap(listings.first)
+        let first = try XCTUnwrap(bids.first)
         XCTAssertTrue(game.reserveBid(
             listingID: first.id,
             storeID: storeID,
             maxPrice: first.reservePrice + game.auctionBidStep(for: first)
         ))
-        XCTAssertEqual(game.stores[0].purchaseNegotiationsThisWeek, 7)
+        XCTAssertEqual(game.stores[0].purchaseNegotiationsThisWeek, bids.count)
+        let unbid = try XCTUnwrap(game.auctionListings.first { listing in !bids.contains { $0.id == listing.id } })
         XCTAssertFalse(game.reserveBid(
-            listingID: listings[7].id,
+            listingID: unbid.id,
             storeID: storeID,
-            maxPrice: listings[7].reservePrice
+            maxPrice: unbid.reservePrice
         ))
 
         game.cancelBid(listingID: first.id)
         XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), 0)
         game.advanceWeek()
-        XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), 7)
-        XCTAssertEqual(game.remainingWeeklySalesOpportunities(storeID: storeID), 7)
+        XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), 20)
+        XCTAssertEqual(game.remainingWeeklySalesOpportunities(storeID: storeID), 10)
     }
 
     func testThreeWorkersCannotCreateCustomersWhenOnlyOneArrives() {
@@ -3415,6 +3502,7 @@ final class GameEngineTests: XCTestCase {
             )
         ]
 
+        let effortBefore = game.ownerRemainingWorkEffort
         let lead = game.buyerLeads[0]
         let inventory = game.stores[0].inventory[0]
         XCTAssertNotNil(game.negotiateManualSale(
@@ -3423,8 +3511,10 @@ final class GameEngineTests: XCTestCase {
             inventoryID: inventory.id,
             strategy: .smallDiscount
         ))
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 7)
-        XCTAssertEqual(game.remainingWeeklyOpportunities(storeID: storeID), 6)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
+        let effortAfter = effortBefore - game.salesWorkEffort(for: inventory.category)
+        XCTAssertEqual(game.ownerRemainingWorkEffort, effortAfter)
+        XCTAssertEqual(game.remainingWeeklyOpportunities(storeID: storeID), effortAfter / 2)
         XCTAssertFalse(game.canSellManually(storeID: storeID))
     }
 
@@ -3884,62 +3974,69 @@ final class GameEngineTests: XCTestCase {
         }
     }
 
-    func testTradeInSaleUsesNetCashAndAddsCustomerVehicleToInventory() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        game.cash = 100_000
-        let storeID = game.stores[0].id
-        let soldBatch = game.stores[0].inventory[0]
-        let tradeModel = VehicleCatalog.all.first(where: { $0.id == "aoba-pico" })!
-        let tradeIn = TradeInVehicle(
-            modelID: tradeModel.id,
-            category: tradeModel.category,
-            modelYear: 2027,
-            mileage: 28_000,
-            quality: 0.72,
-            appraisedValue: 40,
-            repairCost: 6
-        )
-        let lead = BuyerLead(
-            id: UUID(), storeID: storeID, preference: .category(soldBatch.category),
-            budget: 10_000, minimumQuality: 0.4,
-            priceSensitivity: 1.0, generatedTurn: game.turn,
-            tradeInVehicle: tradeIn
-        )
-        game.buyerLeads = [lead]
-
-        var selectedTurn = 0
-        for candidate in 0..<100 {
-            game.turn = candidate
-            let closeChance = game.tradeInSalePreview(storeID: storeID, buyerLeadID: lead.id, inventoryID: soldBatch.id, strategy: .closeDeal)!.closeChance
-            let categoryIndex = VehicleCategory.allCases.firstIndex(of: soldBatch.category)!
-            let seed = candidate * 97 + game.stores[0].plotID * 19 + categoryIndex * 31 + 2 * 11 + 71
-            let raw = abs((seed &* 1_664_525 &+ 1_013_904_223) % 10_000)
-            if Double(raw) / 10_000.0 < closeChance {
-                selectedTurn = candidate
-                break
+    func testTradeInSaleUsesNetCashAndAddsCustomerVehicleToInventory() throws {
+        // 成約は抽選なので、成立する乱数に当たるまで別のゲームで同じ商談を試す。
+        for seed in 1...40 {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: seed)
+            game.cash = 100_000
+            let storeID = game.stores[0].id
+            let soldBatch = game.stores[0].inventory[0]
+            let tradeModel = try XCTUnwrap(VehicleCatalog.all.first(where: { $0.id == "aoba-pico" }))
+            let tradeIn = TradeInVehicle(
+                modelID: tradeModel.id,
+                category: tradeModel.category,
+                modelYear: 2027,
+                mileage: 28_000,
+                quality: 0.72,
+                appraisedValue: 40,
+                repairCost: 6
+            )
+            func makeLead(budget: Int) -> BuyerLead {
+                BuyerLead(
+                    id: UUID(), storeID: storeID, preference: .category(soldBatch.category),
+                    budget: budget, minimumQuality: 0.4,
+                    priceSensitivity: 1.0, generatedTurn: game.turn,
+                    tradeInVehicle: tradeIn
+                )
             }
+            // 予算ちょうどの客にして、成約率の上限に届かない状態で下取りの効果を比べる。
+            let probe = makeLead(budget: 10_000)
+            game.buyerLeads = [probe]
+            let price = try XCTUnwrap(game.saleNegotiationPreview(storeID: storeID, buyerLeadID: probe.id, inventoryID: soldBatch.id, strategy: .holdPrice)).price
+            let lead = makeLead(budget: price)
+            game.buyerLeads = [lead]
+
+            let regular = try XCTUnwrap(game.saleNegotiationPreview(storeID: storeID, buyerLeadID: lead.id, inventoryID: soldBatch.id, strategy: .holdPrice))
+            let tradePreview = try XCTUnwrap(game.tradeInSalePreview(storeID: storeID, buyerLeadID: lead.id, inventoryID: soldBatch.id, strategy: .holdPrice))
+            XCTAssertLessThan(regular.closeChance, 0.93)
+            XCTAssertGreaterThan(tradePreview.closeChance, regular.closeChance)
+            let beforeCash = game.cash
+            let beforeCount = game.stores[0].inventoryCount
+
+            let result = try XCTUnwrap(game.negotiateManualSale(storeID: storeID, buyerLeadID: lead.id, inventoryID: soldBatch.id, strategy: .holdPrice, acceptTradeIn: true))
+            XCTAssertEqual(result.closeChance, tradePreview.closeChance)
+            guard result.succeeded else {
+                XCTAssertFalse(result.tradeInAcquired)
+                XCTAssertEqual(game.cash, beforeCash)
+                continue
+            }
+
+            XCTAssertTrue(result.tradeInAcquired)
+            XCTAssertEqual(game.cash - beforeCash, tradePreview.cashImpact)
+            XCTAssertEqual(game.stores[0].inventoryCount, beforeCount)
+            XCTAssertEqual(
+                game.stores[0].inventory.filter { $0.id == soldBatch.id }.reduce(0) { $0 + $1.count },
+                soldBatch.count - 1
+            )
+            let acquired = game.stores[0].inventory.first(where: { $0.modelID == tradeIn.modelID && $0.modelYear == tradeIn.modelYear && $0.mileage == tradeIn.mileage })
+            XCTAssertEqual(acquired?.averageCost, tradeIn.appraisedValue)
+            XCTAssertEqual(acquired?.condition, tradeIn.condition)
+            XCTAssertEqual(acquired?.acquiredTurn, game.turn)
+            XCTAssertEqual(result.customerCashSettlement, result.salePrice - tradeIn.appraisedValue)
+            return
         }
-        game.turn = selectedTurn
-        let regular = game.saleNegotiationPreview(storeID: storeID, buyerLeadID: lead.id, inventoryID: soldBatch.id, strategy: .closeDeal)!
-        let tradePreview = game.tradeInSalePreview(storeID: storeID, buyerLeadID: lead.id, inventoryID: soldBatch.id, strategy: .closeDeal)!
-        let beforeCash = game.cash
-        let beforeCount = game.stores[0].inventoryCount
-
-        let result = game.negotiateManualSale(storeID: storeID, buyerLeadID: lead.id, inventoryID: soldBatch.id, strategy: .closeDeal, acceptTradeIn: true)!
-
-        XCTAssertTrue(result.succeeded)
-        XCTAssertTrue(result.tradeInAcquired)
-        XCTAssertGreaterThan(tradePreview.closeChance, regular.closeChance)
-        XCTAssertEqual(game.cash - beforeCash, tradePreview.cashImpact)
-        XCTAssertEqual(game.stores[0].inventoryCount, beforeCount)
-        XCTAssertFalse(game.stores[0].inventory.contains { $0.id == soldBatch.id })
-        let acquired = game.stores[0].inventory.first(where: { $0.modelID == tradeIn.modelID && $0.modelYear == tradeIn.modelYear && $0.mileage == tradeIn.mileage })
-        XCTAssertEqual(acquired?.averageCost, tradeIn.appraisedValue)
-        XCTAssertEqual(acquired?.condition, tradeIn.condition)
-        XCTAssertEqual(acquired?.acquiredTurn, selectedTurn)
-        XCTAssertEqual(result.customerCashSettlement, result.salePrice - tradeIn.appraisedValue)
+        XCTFail("40回の商談が一度も成立しませんでした")
     }
 
     func testVehicleSellerCanRejectDealerLowballOffer() {
@@ -4048,9 +4145,10 @@ final class GameEngineTests: XCTestCase {
         let normalRefurbishment = try! XCTUnwrap(game.workshopProjectPreview(storeID: storeID, inventoryID: normal.id, kind: .refurbishment))
         let classicRefurbishment = try! XCTUnwrap(game.workshopProjectPreview(storeID: storeID, inventoryID: classic.id, kind: .refurbishment))
 
-        XCTAssertEqual(outdoor.requiredWork, 2)
-        XCTAssertEqual(normalRefurbishment.requiredWork, 1)
-        XCTAssertEqual(normalRefurbishment.estimatedWeeks, 1)
+        XCTAssertEqual(outdoor.requiredWork, 16)
+        XCTAssertEqual(normalRefurbishment.requiredWork, 20)
+        XCTAssertEqual(normalRefurbishment.outsourcePartner, .specialist, "改造工房では再生できず、専門業者に出す")
+        XCTAssertEqual(normalRefurbishment.estimatedWeeks, 5)
         XCTAssertLessThanOrEqual(outdoor.estimatedWeeks, 4)
         XCTAssertGreaterThan(classicRefurbishment.cost, normalRefurbishment.cost)
         XCTAssertLessThanOrEqual(classicRefurbishment.resultingQuality, 90)
@@ -4070,7 +4168,7 @@ final class GameEngineTests: XCTestCase {
         let preview = try! XCTUnwrap(game.workshopProjectPreview(storeID: storeID, inventoryID: batch.id, kind: .outdoorConversion))
         let beforeCash = game.cash
 
-        XCTAssertEqual(preview.requiredWork, 2)
+        XCTAssertEqual(preview.requiredWork, 16)
         XCTAssertTrue(game.startWorkshopProject(storeID: storeID, inventoryID: batch.id, kind: .outdoorConversion))
         XCTAssertEqual(beforeCash - game.cash, preview.cost)
         XCTAssertNil(game.manualSaleQuote(storeID: storeID, inventoryID: batch.id))
@@ -4109,7 +4207,7 @@ final class GameEngineTests: XCTestCase {
             fulfillment: .outsourced
         ))
         XCTAssertEqual(outsourced.outsourcePartner, .specialist)
-        XCTAssertEqual(outsourced.weeks, 4)
+        XCTAssertEqual(outsourced.weeks, 6)
         game.stores[0].facilities.insert(.customWorkshop)
         game.stores[0].employees = [StoreEmployee(name: "整備士", salesSkill: 50, procurementSkill: 65, researchSkill: 55, serviceSkill: 75, monthlySalary: 48, assignment: .service)]
         let preview = game.workshopProjectPreview(
@@ -4119,7 +4217,7 @@ final class GameEngineTests: XCTestCase {
             fulfillment: .inHouse
         )
         XCTAssertNotNil(preview)
-        XCTAssertEqual(preview?.requiredWork, 2)
+        XCTAssertEqual(preview?.requiredWork, 30)
         XCTAssertLessThanOrEqual(preview?.estimatedWeeks ?? .max, 4)
         XCTAssertGreaterThan(preview?.cost ?? 0, 0)
     }
@@ -4403,40 +4501,31 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.stores[0].inventory.last?.disclosedIssue, .odometerRollback)
     }
 
-    func testUndisclosedIssueTriggersDelayedClaimCostAndReputationLossAfterSale() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        game.cash = 100_000
-        let storeID = game.stores[0].id
-        game.stores[0].inventory[0].vehicleIssue = VehicleIssueRecord(kind: .odometerRollback, status: .hidden)
-        let inventoryID = game.stores[0].inventory[0].id
-        let category = game.stores[0].inventory[0].category
-        let lead = BuyerLead(
-            id: UUID(), storeID: storeID, preference: .category(category),
-            budget: 10_000, minimumQuality: 0.4,
-            priceSensitivity: 1.0, generatedTurn: game.turn
-        )
-        game.buyerLeads = [lead]
-
-        var selectedTurn = 0
-        for candidate in 0..<100 {
-            game.turn = candidate
-            game.stores[0].inventory[0].acquiredTurn = candidate
-            let closeChance = game.saleNegotiationPreview(storeID: storeID, buyerLeadID: lead.id, inventoryID: inventoryID, strategy: .closeDeal)!.closeChance
-            let categoryIndex = VehicleCategory.allCases.firstIndex(of: category)!
-            let seed = candidate * 97 + game.stores[0].plotID * 19 + categoryIndex * 31 + 2 * 11
-            let raw = abs((seed &* 1_664_525 &+ 1_013_904_223) % 10_000)
-            if Double(raw) / 10_000.0 < closeChance {
-                selectedTurn = candidate
-                break
+    func testUndisclosedIssueTriggersDelayedClaimCostAndReputationLossAfterSale() throws {
+        // 成約は抽選なので、成立する乱数に当たるまで別のゲームで同じ商談を試す。
+        var soldGame: GameEngine?
+        for seed in 1...20 where soldGame == nil {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: seed)
+            game.cash = 100_000
+            let storeID = game.stores[0].id
+            game.stores[0].inventory[0].vehicleIssue = VehicleIssueRecord(kind: .odometerRollback, status: .hidden)
+            let batch = game.stores[0].inventory[0]
+            let lead = BuyerLead(
+                id: UUID(), storeID: storeID, preference: .category(batch.category),
+                budget: 10_000, minimumQuality: 0.4,
+                priceSensitivity: 1.0, generatedTurn: game.turn
+            )
+            game.buyerLeads = [lead]
+            let result = try XCTUnwrap(game.negotiateManualSale(storeID: storeID, buyerLeadID: lead.id, inventoryID: batch.id, strategy: .closeDeal))
+            if result.succeeded {
+                soldGame = game
+            } else {
+                XCTAssertTrue(game.pendingCustomerClaims.isEmpty)
             }
         }
-        game.turn = selectedTurn
-        game.stores[0].inventory[0].acquiredTurn = selectedTurn
-        let result = game.negotiateManualSale(storeID: storeID, buyerLeadID: lead.id, inventoryID: inventoryID, strategy: .closeDeal)!
+        let game = try XCTUnwrap(soldGame, "20回の商談が一度も成立しませんでした")
 
-        XCTAssertTrue(result.succeeded)
         XCTAssertEqual(game.pendingCustomerClaims.count, 1)
         let claim = game.pendingCustomerClaims[0]
         XCTAssertEqual(claim.issue, .odometerRollback)
@@ -4831,6 +4920,11 @@ final class GameEngineTests: XCTestCase {
             monthlySalary: 48,
             assignment: .research
         )]
+        let withoutReport = game.segmentOpportunityReports(storeID: storeID, district: district)
+            .first { $0.key.productKind == .outdoor && $0.key.category == .suv }
+        XCTAssertNil(withoutReport?.trendSignal, "相場調査の報告書がなければ流行の兆しは見えない")
+
+        game.stores[0].researchReports = [researchReport(.segmentSurvey, completedTurn: game.turn, expiresTurn: game.turn + 4)]
         let researched = game.segmentOpportunityReports(storeID: storeID, district: district)
             .first { $0.key.productKind == .outdoor && $0.key.category == .suv }
         let signal = try! XCTUnwrap(researched?.trendSignal)
@@ -4901,16 +4995,17 @@ final class GameEngineTests: XCTestCase {
         ))
         let storeID = game.stores[0].id
         let specifications: [(WorkshopProjectKind, VehicleCategory, Double, Int)] = [
-            (.streetTuning, .sports, 0.22, 5),
-            (.driftTuning, .sports, 0.38, 7),
-            (.circuitTuning, .sports, 0.55, 9),
-            (.liftSeatConversion, .compact, 0.22, 5),
-            (.wheelchairConversion, .minivan, 0.40, 8),
-            (.mobileSalesConversion, .pickup, 0.30, 6),
-            (.kitchenCarConversion, .pickup, 0.60, 10)
+            (.streetTuning, .sports, 0.22, 18),
+            (.driftTuning, .sports, 0.38, 24),
+            (.circuitTuning, .sports, 0.55, 30),
+            (.liftSeatConversion, .compact, 0.22, 18),
+            (.wheelchairConversion, .minivan, 0.40, 22),
+            (.mobileSalesConversion, .pickup, 0.30, 22),
+            (.kitchenCarConversion, .pickup, 0.60, 30)
         ]
 
-        for (kind, category, costRate, _) in specifications {
+        let district = try XCTUnwrap(game.plot(id: game.stores[0].plotID)?.district)
+        for (kind, category, costRate, requiredWork) in specifications {
             let model = try XCTUnwrap(VehicleCatalog.all.first {
                 $0.category == category && !$0.isRareClassic
             })
@@ -4918,13 +5013,18 @@ final class GameEngineTests: XCTestCase {
                 modelID: model.id,
                 category: category,
                 count: 1,
-                averageCost: model.baseWholesalePrice,
+                // 年式と走行距離を反映した業者間相場で仕入れる。
+                averageCost: game.vehicleWholesaleValue(
+                    modelID: model.id, category: category, modelYear: game.year - 4,
+                    mileage: 52_000, quality: 0.74, in: district
+                ),
                 quality: 0.74,
                 modelYear: game.year - 4,
                 mileage: 52_000,
                 acquiredTurn: game.turn
             )
             game.stores[0].inventory = [batch]
+            let baseline = try XCTUnwrap(game.manualSaleQuote(storeID: storeID, inventoryID: batch.id), kind.name)
             let preview = try XCTUnwrap(game.workshopProjectPreview(
                 storeID: storeID,
                 inventoryID: batch.id,
@@ -4950,7 +5050,7 @@ final class GameEngineTests: XCTestCase {
             )
             XCTAssertEqual(
                 preview.requiredWork,
-                max(1, 2 - kind.completionInspectionWeeks),
+                requiredWork,
                 kind.name
             )
             XCTAssertGreaterThanOrEqual(
@@ -4966,6 +5066,11 @@ final class GameEngineTests: XCTestCase {
             XCTAssertGreaterThan(
                 preview.projectedSalePrice,
                 batch.averageCost + preview.cost,
+                kind.name
+            )
+            XCTAssertGreaterThan(
+                preview.projectedSalePrice - batch.averageCost - preview.cost,
+                baseline.grossProfit,
                 kind.name
             )
             XCTAssertEqual(kind.productState?.purpose, MarketProductKind.resolve(
@@ -5055,9 +5160,9 @@ final class GameEngineTests: XCTestCase {
             high.projectedSalePrice,
             Int(Double(model.referenceRetailPrice) * 3.2)
         )
-        XCTAssertEqual(low.requiredWork, 2)
-        XCTAssertEqual(middle.requiredWork, 3)
-        XCTAssertEqual(high.requiredWork, 4)
+        XCTAssertEqual(low.requiredWork, 16)
+        XCTAssertEqual(middle.requiredWork, 24)
+        XCTAssertEqual(high.requiredWork, 32)
 
         XCTAssertTrue(game.startWorkshopProject(
             storeID: storeID, inventoryID: batch.id, kind: .outdoorConversion,
@@ -5303,8 +5408,8 @@ final class GameEngineTests: XCTestCase {
                 kind: .streetTuning,
                 quotedRevenue: 300,
                 materialCost: 100,
-                requiredWork: 5,
-                remainingWork: 5,
+                requiredWork: 10,
+                remainingWork: 10,
                 generatedTurn: game.turn,
                 expiresTurn: game.turn + 1,
                 startedTurn: nil,
@@ -5315,10 +5420,19 @@ final class GameEngineTests: XCTestCase {
         game.customerCustomizationOrders = orders
         XCTAssertTrue(game.acceptCustomizationOrder(orders[0].id))
         XCTAssertFalse(game.acceptCustomizationOrder(orders[1].id), "2ベイを在庫改造と持ち込み案件が占有する")
+        XCTAssertEqual(game.stores[0].weeklyWorkshopLabor, 18)
         game.advanceWeek()
+        XCTAssertEqual(game.stores[0].inventory.first { $0.id == batch.id }?.workshopProject?.remainingWork, 12)
         XCTAssertEqual(
             game.customerCustomizationOrders.first(where: { $0.id == orders[0].id })?.remainingWork,
-            3,
+            10,
+            "在庫改造が今週の工数18をすべて使う"
+        )
+        game.advanceWeek()
+        XCTAssertEqual(game.stores[0].inventory.first { $0.id == batch.id }?.workshopProject?.remainingWork, 0)
+        XCTAssertEqual(
+            game.customerCustomizationOrders.first(where: { $0.id == orders[0].id })?.remainingWork,
+            4,
             "在庫改造が先に工数を使い、残った工数だけが持ち込み案件へ配分される"
         )
     }
@@ -5351,7 +5465,12 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.stores[0].inventorySaleCooldownWeeks, 12)
         XCTAssertFalse(game.canStartInventorySaleCampaign(storeID: game.stores[0].id, tier: .ten))
         XCTAssertEqual(game.advertisingAttractionFactor(0), 0.80, accuracy: 0.001)
-        XCTAssertEqual(game.advertisingAttractionFactor(500), 1.60, accuracy: 0.001)
+        // 広告単価が上がった週は、同じ500万円でも届く量が減る。
+        let advertisingCost = game.economicCostMultipliers.advertising
+        XCTAssertEqual(game.advertisingAttractionFactor(500), 0.80 + 0.80 * min(1, 1 / advertisingCost), accuracy: 0.001)
+        let fullBudget = Int((500 * advertisingCost).rounded(.up))
+        XCTAssertEqual(game.advertisingAttractionFactor(fullBudget), 1.60, accuracy: 0.001)
+        XCTAssertEqual(game.advertisingAttractionFactor(fullBudget * 2), 1.60, accuracy: 0.001)
     }
 
     func testReturnToTitlePreservesSaveAndLoadRestoresIt() {
@@ -5524,18 +5643,35 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.competitors[0].branches[0].productizationQueue.first?.productGrade, .middle)
     }
 
-    func testVersion52SaveIsNotLoadedAfterVersion53ProcurementInstructionChange() {
+    func testSaveFromPreviousVersionIsNotLoaded() throws {
         let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "UsedCarCity.save.v53")
-        defaults.set(Data([0x01, 0x02, 0x03]), forKey: "UsedCarCity.save.v52")
-        defer {
-            defaults.removeObject(forKey: "UsedCarCity.save.v52")
-            defaults.removeObject(forKey: "UsedCarCity.save.v53")
-        }
+        let prefix = "UsedCarCity.save.v"
+        func saveKeys() -> [String] { defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(prefix) } }
+        func clearSaves() { saveKeys().forEach { defaults.removeObject(forKey: $0) } }
+        // 起動時の読み込みは、前のテストが残した書き込みの完了を待つ。
+        _ = GameEngine()
+        clearSaves()
+        defer { clearSaves() }
 
         let game = GameEngine()
         XCTAssertFalse(game.hasSaveData)
-        XCTAssertFalse(game.hasStarted)
+        game.resetGame()
+        startPlayableGame(game)
+        XCTAssertTrue(GameEngine().hasSaveData)
+
+        // 今の保存番号で書いた中身を、1つ前の番号へ移す。
+        let keys = saveKeys()
+        XCTAssertEqual(keys.count, 1)
+        let currentKey = try XCTUnwrap(keys.first)
+        let version = try XCTUnwrap(Int(currentKey.dropFirst(prefix.count)))
+        let data = try XCTUnwrap(defaults.data(forKey: currentKey))
+        defaults.removeObject(forKey: currentKey)
+        defaults.set(data, forKey: "\(prefix)\(version - 1)")
+
+        let reopened = GameEngine()
+        XCTAssertFalse(reopened.hasSaveData)
+        reopened.loadGame()
+        XCTAssertFalse(reopened.hasStarted)
     }
 
     func testProcurementInstructionNormalizesModelAndSupportsLifecycle() {
@@ -5664,80 +5800,97 @@ final class GameEngineTests: XCTestCase {
         )
     }
 
-    func testMinimumGrossProfitRejectsImportedAuctionAboveActualRetailCeiling() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        game.cash = 100_000
-        let storeID = game.stores[0].id
-        game.stores[0].priceIndex = 0.60
-        game.stores[0].employees = [StoreEmployee(
-            name: "輸入車仕入88",
-            salesSkill: 60,
-            procurementSkill: 95,
-            researchSkill: 60,
-            serviceSkill: 50,
-            monthlySalary: 55,
-            assignment: .procurement
-        )]
-        game.stores[0].procurementControlMode = .employee
-        game.purchaseCases = []
-        game.networkAuctionListings = []
-        let model = try! XCTUnwrap(VehicleCatalog.available(through: game.turn).first {
-            $0.origin == .imported && !$0.isRareClassic
-        })
-        let condition = VehicleConditionProfile(exterior: 70, interior: 70, mechanical: 70)
-        let comparisonBatch = InventoryBatch(
-            modelID: model.id,
-            category: model.category,
-            count: 1,
-            averageCost: 1,
-            quality: condition.quality,
-            modelYear: game.year - 2,
-            mileage: 10_000,
-            acquiredTurn: game.turn,
-            condition: condition
-        )
-        game.stores[0].inventory = [comparisonBatch]
-        let actualRetail = try! XCTUnwrap(game.manualSaleQuote(
-            storeID: storeID,
-            inventoryID: comparisonBatch.id
-        )).price
-        game.stores[0].inventory = []
+    func testMinimumGrossProfitRejectsImportedAuctionAboveActualRetailCeiling() throws {
+        func runInstruction(
+            seed: Int, minimumGrossProfit: Int, prices: (Int) -> (reserve: Int, market: Int)
+        ) throws -> (didBid: Bool, lastResult: String?, retail: Int) {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: seed)
+            game.cash = 100_000
+            let storeID = game.stores[0].id
+            game.stores[0].priceIndex = 0.60
+            game.stores[0].employees = [StoreEmployee(
+                name: "輸入車仕入88",
+                salesSkill: 60,
+                procurementSkill: 95,
+                researchSkill: 60,
+                serviceSkill: 50,
+                monthlySalary: 55,
+                assignment: .procurement
+            )]
+            game.stores[0].procurementControlMode = .employee
+            game.purchaseCases = []
+            game.networkAuctionListings = []
+            let model = try XCTUnwrap(VehicleCatalog.available(through: game.turn).first {
+                $0.origin == .imported && !$0.isRareClassic
+            })
+            let condition = VehicleConditionProfile(exterior: 70, interior: 70, mechanical: 70)
+            let comparisonBatch = InventoryBatch(
+                modelID: model.id,
+                category: model.category,
+                count: 1,
+                averageCost: 1,
+                quality: condition.quality,
+                modelYear: game.year - 2,
+                mileage: 10_000,
+                acquiredTurn: game.turn,
+                condition: condition
+            )
+            game.stores[0].inventory = [comparisonBatch]
+            let actualRetail = try XCTUnwrap(game.manualSaleQuote(
+                storeID: storeID,
+                inventoryID: comparisonBatch.id
+            )).price
+            game.stores[0].inventory = []
 
-        let listing = AuctionListing(
-            id: UUID(),
-            lane: .premium,
-            modelID: model.id,
-            category: model.category,
-            modelYear: game.year - 2,
-            mileage: 10_000,
-            quality: condition.quality,
-            condition: condition,
-            fault: .none,
-            reservePrice: actualRetail - 50,
-            marketPrice: actualRetail,
-            seller: "高値輸入車",
-            createdTurn: game.turn
-        )
-        game.auctionListings = [listing]
-        let instructionID = try! XCTUnwrap(game.createProcurementInstruction(
-            storeID: storeID,
-            totalBudget: 10_000,
-            minimumGrossProfit: 100,
-            categories: [model.category],
-            modelIDs: [model.id]
-        ))
+            let price = prices(actualRetail)
+            let listing = AuctionListing(
+                id: UUID(),
+                lane: .premium,
+                modelID: model.id,
+                category: model.category,
+                modelYear: game.year - 2,
+                mileage: 10_000,
+                quality: condition.quality,
+                condition: condition,
+                fault: .none,
+                reservePrice: price.reserve,
+                marketPrice: price.market,
+                seller: "高値輸入車",
+                createdTurn: game.turn
+            )
+            game.auctionListings = [listing]
+            let instructionID = try XCTUnwrap(game.createProcurementInstruction(
+                storeID: storeID,
+                totalBudget: 10_000,
+                minimumGrossProfit: minimumGrossProfit,
+                categories: [model.category],
+                modelIDs: [model.id]
+            ))
 
-        game.advanceWeek()
+            game.advanceWeek()
 
-        XCTAssertFalse(game.bidReservations.contains {
-            $0.listingID == listing.id && $0.instructionID == instructionID
-        })
-        XCTAssertEqual(
-            game.procurementInstructions.first { $0.id == instructionID }?.lastResult,
-            "今週は条件一致なし"
-        )
+            // 自動入札はその週のうちに決済されるため、予約ではなく結果を見る。
+            let didBid = game.auctionBidResults.contains { $0.listingID == listing.id }
+                || game.bidReservations.contains { $0.listingID == listing.id }
+            return (didBid, game.procurementInstructions.first { $0.id == instructionID }?.lastResult, actualRetail)
+        }
+
+        let rejected = "在庫・仕入条件に合う車なし"
+        var cheapBids = 0
+        for seed in 1...5 {
+            let expensive = try runInstruction(seed: seed, minimumGrossProfit: 100) { ($0 - 50, $0) }
+            XCTAssertFalse(expensive.didBid)
+            XCTAssertEqual(expensive.lastResult, rejected)
+
+            // 同じ車が十分安ければ入札し、最低粗利だけを上げると見送る。
+            let cheap = try runInstruction(seed: seed, minimumGrossProfit: 100) { ($0 / 3, $0 / 2) }
+            if cheap.didBid { cheapBids += 1 }
+            let demanding = try runInstruction(seed: seed, minimumGrossProfit: cheap.retail) { ($0 / 3, $0 / 2) }
+            XCTAssertFalse(demanding.didBid)
+            XCTAssertEqual(demanding.lastResult, rejected)
+        }
+        XCTAssertGreaterThan(cheapBids, 0)
     }
 
     func testFoundingInventorySelectionDoesNotReturnWhenInventoryLaterReachesZero() {
@@ -5836,6 +5989,8 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(game.networkAuctionListings.filter { $0.kind == .flowStock }.allSatisfy {
             $0.fault != .major && $0.fault != .immobile
         })
+        var totalRetail = 0
+        var totalProfit = 0
         for listing in game.networkAuctionListings.filter({ $0.kind == .flowStock }) {
             let retail = DistrictKind.allCases.map {
                 game.vehicleRetailValue(
@@ -5849,10 +6004,15 @@ final class GameEngineTests: XCTestCase {
             }.min()!
             let assessment = game.networkAuctionAssessment(for: listing, storeID: UUID())
             let profit = retail - listing.reservePrice - listing.fee - listing.shippingCost - assessment.estimatedRepairCost
-            let margin = Double(profit) / Double(max(1, retail))
-            XCTAssertGreaterThanOrEqual(margin, 0.015)
-            XCTAssertLessThanOrEqual(margin, 0.105)
+            // 粗利は小売の2〜10%を1万円単位に丸めた額になる。
+            XCTAssertGreaterThanOrEqual(profit, Int((Double(retail) * 0.02).rounded()))
+            XCTAssertLessThanOrEqual(profit, Int((Double(retail) * 0.10).rounded()))
+            totalRetail += retail
+            totalProfit += profit
         }
+        let averageMargin = Double(totalProfit) / Double(totalRetail)
+        XCTAssertGreaterThan(averageMargin, 0.02)
+        XCTAssertLessThan(averageMargin, 0.10)
     }
 
     func testBothAuctionMarketsReplaceEveryListingEachWeek() {
@@ -6067,8 +6227,30 @@ final class GameEngineTests: XCTestCase {
     func testStorePurchaseDecisionUsesOneConservativeMinimumGrossProfitAndEightyPercentFloor() throws {
         let game = GameEngine(persistenceEnabled: false)
         startPlayableGame(game, simulationSeed: 131)
-        let item = try XCTUnwrap(game.purchaseCases.first)
-        let expectedAtAsking = game.purchaseExpectedGrossProfit(for: item) / max(1, item.lotCount)
+        game.stores[0].inventory = []
+        // 同じ車種がない店では、相場の20%を値引き余地として残す。
+        func room(_ item: PurchaseCase) -> Int { item.asIsExpectedSalePrice * 20 / 100 }
+        func expected(_ item: PurchaseCase) -> Int {
+            min(
+                game.purchaseExpectedGrossProfit(for: item) / max(1, item.lotCount),
+                item.asIsExpectedSalePrice - item.askingPrice
+            )
+        }
+        let item = try XCTUnwrap(game.purchaseCases.first {
+            $0.suggestedProjectKind == nil && expected($0) >= room($0)
+        })
+        let expectedAtAsking = expected(item)
+
+        for candidate in game.purchaseCases where candidate.suggestedProjectKind == nil {
+            game.stores[0].storePurchasePolicy.minimumGrossProfit = 0
+            let withoutPolicy = game.storePurchaseDecision(for: candidate)
+            game.stores[0].storePurchasePolicy.minimumGrossProfit = room(candidate)
+            XCTAssertEqual(withoutPolicy, game.storePurchaseDecision(for: candidate))
+            if expected(candidate) < room(candidate),
+               case .acceptableAtAsking = withoutPolicy {
+                XCTFail("値引き余地が足りない車を希望額で勧めています：\(candidate.vehicleName)")
+            }
+        }
 
         game.stores[0].storePurchasePolicy.minimumGrossProfit = expectedAtAsking
         XCTAssertEqual(
@@ -6090,6 +6272,18 @@ final class GameEngineTests: XCTestCase {
 
         game.stores[0].storePurchasePolicy.minimumGrossProfit = expectedAtAsking
         game.stores[0].storePurchasePolicy.categories.remove(item.category)
+        XCTAssertEqual(game.storePurchaseDecision(for: item), .decline)
+
+        // 同じ車種ばかりに資金を寄せない。上限は3台か、展示枠の5分の1の多いほう。
+        game.stores[0].storePurchasePolicy.categories.insert(item.category)
+        game.stores[0].storePurchasePolicy.minimumGrossProfit = 0
+        XCTAssertNotEqual(game.storePurchaseDecision(for: item), .decline)
+        let limit = max(3, game.stores[0].type.capacity / 5)
+        let model = try XCTUnwrap(VehicleCatalog.all.first { $0.category == item.category && $0.id != item.modelID })
+        game.stores[0].inventory = [InventoryBatch(
+            modelID: model.id, category: item.category, count: limit,
+            modelYear: game.year - 3, mileage: 40_000, acquiredTurn: game.turn
+        )]
         XCTAssertEqual(game.storePurchaseDecision(for: item), .decline)
     }
 

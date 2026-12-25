@@ -133,18 +133,18 @@ SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使って�
 
 ## 7. ビルドと確認
 
-環境：Xcode 27.2。確認には iPhone 16（iOS 18.5）のシミュレータを使ってきた。このMacに `gh` は入っていない。
+環境：Xcode 27.2。確認には iPhone 16（iOS 18.5）のシミュレータを使ってきた。`-destination` に `OS=18.5` を書かないと、最新のOSで iPhone 16 を探して見つからず、ビルドが始まる前に止まる。このMacに `gh` は入っていない。
 
 アプリのビルド：
 
 ```bash
-xcodebuild -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath build/DerivedData build
+xcodebuild -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' -derivedDataPath build/DerivedData build
 ```
 
 テストのビルドだけ（実行はしない）：
 
 ```bash
-xcodebuild build-for-testing -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath build/DerivedData
+xcodebuild build-for-testing -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' -derivedDataPath build/DerivedData
 ```
 
 デモ状態で起動する引数（`xcrun simctl launch <端末> jp.co.usedcarcity.game <引数>`、デバッグビルドのみ）：
