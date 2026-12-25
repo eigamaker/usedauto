@@ -727,12 +727,11 @@ final class LongTermSimulationRunner {
         strategy: SimulationStrategy
     ) {
         guard var store = game.stores.first(where: { $0.id == storeID }) else { return }
-        store.autoSales = true
-        store.autoProcurement = true
-        store.autoMarketing = true
-        store.autoService = true
-        store.marketingPolicy = .balanced
-        store.servicePolicy = strategy == .survival ? .cost : .balanced
+        store.salesControlMode = .employee
+        store.procurementControlMode = .employee
+        store.researchControlMode = .employee
+        store.serviceControlMode = .employee
+        store.automaticServiceTargetQuality = strategy == .survival ? 70 : 80
         game.updateStore(store)
     }
 
@@ -770,7 +769,6 @@ final class LongTermSimulationRunner {
             for store in game.stores {
                 var changed = store
                 changed.advertising = min(changed.advertising, 40)
-                changed.salesPolicy = .volume
                 game.updateStore(changed)
                 for instruction in game.procurementInstructions(for: store.id) where instruction.status == .active {
                     _ = game.setProcurementInstructionStatus(instruction.id, status: .paused)
@@ -940,6 +938,7 @@ final class LongTermSimulationRunner {
         case .procurement: employee.procurementSkill
         case .research: employee.researchSkill
         case .service: employee.serviceSkill
+        case .manager: employee.managementSkill
         case .unassigned: employee.overallSkill
         }
     }
@@ -952,13 +951,10 @@ final class LongTermSimulationRunner {
         guard var store = game.stores.first(where: { $0.id == storeID }) else { return }
         let age = game.averageInventoryWeeks(storeID: storeID)
         if age > 12 {
-            store.salesPolicy = .volume
             store.priceIndex = strategy == .adaptive ? 0.98 : (strategy == .survival ? 1.00 : 0.94)
         } else if age > 8 {
-            store.salesPolicy = .balanced
             store.priceIndex = strategy == .adaptive ? 1.03 : (strategy == .survival ? 1.06 : 0.99)
         } else {
-            store.salesPolicy = strategy == .growth ? .balanced : .profit
             store.priceIndex = strategy == .growth
                 ? 0.99
                 : (strategy == .adaptive ? 1.10 : 1.12)
@@ -1065,7 +1061,7 @@ final class LongTermSimulationRunner {
                 targetPurpose: best.key.purpose,
                 acceptedConditions: acceptedConditions(for: best.key.productKind)
             )
-            changed.servicePolicy = [.repaired, .refurbished].contains(best.key.productKind) ? .quality : .balanced
+            changed.automaticServiceTargetQuality = [.repaired, .refurbished].contains(best.key.productKind) ? 90 : 80
             game.updateStore(changed)
             state.lastRepositionTurnByStore[store.id] = game.turn
             state.policyChangeCount += 1
