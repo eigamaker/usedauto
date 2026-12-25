@@ -410,6 +410,9 @@ private struct WeekSummary: View {
                     .frame(width: 93).blendMode(.multiply)
                 VStack(spacing: 6) {
                     LedgerLine("売上高", report.revenue.currency)
+                    if report.serviceGrossProfit != 0 {
+                        LedgerLine("粗利のうち車検など", report.serviceGrossProfit.currency)
+                    }
                     LedgerLine("平均在庫", String(format: "%.1f週", report.averageInventoryWeeks))
                 }
             }
@@ -558,6 +561,9 @@ struct MonthlyPLDashboardView: View {
             Divider()
             AmountComparison(first: "売上総利益", incoming: report.grossProfit,
                              second: "経費合計", outgoing: report.grossProfit - report.operatingProfit)
+            if report.serviceGrossProfit != 0 {
+                LedgerLine("粗利のうち車検など", report.serviceGrossProfit.currency)
+            }
         }
         ExpenseWheel(report: report)
         if let previous {

@@ -122,7 +122,9 @@ extension BuyerLead {
         desiredProductKind.isNiche ? desiredProductKind.name : purpose.name
     }
 
-    var request: String {
+    var request: String { isReturning ? "車検の前に乗り換えようかと。" + wish : wish }
+
+    private var wish: String {
         switch preference {
         case .budgetFirst: return "予算内でいい車、ありますか？"
         case .maker(let category, let maker): return "\(maker)の\(category.name)が希望です。"
@@ -157,6 +159,10 @@ struct CustomerConversation: View {
                 Text(lead.request).font(.subheadline.bold())
                     .foregroundStyle(GameTheme.ink).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 4) {
+                    if lead.isReturning {
+                        Text("固定客").font(.caption2.bold()).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(GameTheme.teal, in: Capsule())
+                    }
                     Image(systemName: "yensign.circle.fill").foregroundStyle(GameTheme.goldDark)
                     Text("予算 \(lead.budget.currency)").foregroundStyle(GameTheme.navy)
                     if lead.tradeInVehicle != nil {

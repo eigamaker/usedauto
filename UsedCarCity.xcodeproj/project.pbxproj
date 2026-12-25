@@ -16,6 +16,10 @@
 		DA1FA417C071DDCC1A8AAE4D /* ResultViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA1FA417C071DDCC1A8AAE4E /* ResultViews.swift */; };
 		033918A66615291E699CBE9D /* ReportIllustrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033918A66615291E699CBE9E /* ReportIllustrations.swift */; };
 		BC7100000000ABCDEF000201 /* ManagementDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7100000000ABCDEF000202 /* ManagementDesk.swift */; };
+		498E30B19AEDA6D2AF47F410 /* GrowthStrategyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A715537FFA7FDF13FA0844D /* GrowthStrategyView.swift */; };
+		D26A9F3B1C5E48708B4F0E92 /* SpecialtyStoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E8D1C4A7B2F4960A3D7E815 /* SpecialtyStoreView.swift */; };
+		A7C31E5D90B24F6E8D1A3B72 /* AfterServiceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F9B6A2C84D14E07B5E2C961 /* AfterServiceView.swift */; };
+		B40D91E67F2C4A58933C7E12 /* StoreManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C2E5A9041D3B86F0E1A24D7 /* StoreManagerView.swift */; };
 		BC7100000000ABCDEF000101 /* BusinessAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7100000000ABCDEF000102 /* BusinessAnalysis.swift */; };
 		285C379BBEF9CA7EDABB2D1C /* CityBuildingAssets.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD0CBE620733417AC5C421EA /* CityBuildingAssets.swift */; };
 		2901D7D67C967233486BE7D1 /* SuihamaCityMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DDF85F1F83A9866196A31F9 /* SuihamaCityMap.swift */; };
@@ -63,6 +67,10 @@
 		DA1FA417C071DDCC1A8AAE4E /* ResultViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultViews.swift; sourceTree = "<group>"; };
 		033918A66615291E699CBE9E /* ReportIllustrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportIllustrations.swift; sourceTree = "<group>"; };
 		BC7100000000ABCDEF000202 /* ManagementDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagementDesk.swift; sourceTree = "<group>"; };
+		1A715537FFA7FDF13FA0844D /* GrowthStrategyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrowthStrategyView.swift; sourceTree = "<group>"; };
+		5E8D1C4A7B2F4960A3D7E815 /* SpecialtyStoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpecialtyStoreView.swift; sourceTree = "<group>"; };
+		3F9B6A2C84D14E07B5E2C961 /* AfterServiceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AfterServiceView.swift; sourceTree = "<group>"; };
+		7C2E5A9041D3B86F0E1A24D7 /* StoreManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreManagerView.swift; sourceTree = "<group>"; };
 		BC7100000000ABCDEF000102 /* BusinessAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusinessAnalysis.swift; sourceTree = "<group>"; };
 		0A122E667D98EA96E8DD3967 /* PlotDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlotDetailView.swift; sourceTree = "<group>"; };
 		0DDF85F1F83A9866196A31F9 /* SuihamaCityMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuihamaCityMap.swift; sourceTree = "<group>"; };
@@ -155,6 +163,10 @@
 				DA1FA417C071DDCC1A8AAE4E /* ResultViews.swift */,
 				033918A66615291E699CBE9E /* ReportIllustrations.swift */,
 				BC7100000000ABCDEF000202 /* ManagementDesk.swift */,
+				1A715537FFA7FDF13FA0844D /* GrowthStrategyView.swift */,
+				5E8D1C4A7B2F4960A3D7E815 /* SpecialtyStoreView.swift */,
+				3F9B6A2C84D14E07B5E2C961 /* AfterServiceView.swift */,
+				7C2E5A9041D3B86F0E1A24D7 /* StoreManagerView.swift */,
 				BC7100000000ABCDEF000102 /* BusinessAnalysis.swift */,
 				FE73B5C41E1720C59FD0FACB /* Models.swift */,
 				F8B963E2680F1614B9C82085 /* OnboardingView.swift */,
@@ -292,6 +304,10 @@
 				DA1FA417C071DDCC1A8AAE4D /* ResultViews.swift in Sources */,
 				033918A66615291E699CBE9D /* ReportIllustrations.swift in Sources */,
 				BC7100000000ABCDEF000201 /* ManagementDesk.swift in Sources */,
+				498E30B19AEDA6D2AF47F410 /* GrowthStrategyView.swift in Sources */,
+				D26A9F3B1C5E48708B4F0E92 /* SpecialtyStoreView.swift in Sources */,
+				A7C31E5D90B24F6E8D1A3B72 /* AfterServiceView.swift in Sources */,
+				B40D91E67F2C4A58933C7E12 /* StoreManagerView.swift in Sources */,
 				BC7100000000ABCDEF000101 /* BusinessAnalysis.swift in Sources */,
 				DC0048377411B5BAA7BAAD4B /* Models.swift in Sources */,
 				29DFFEE10959B681CCD3EEB6 /* OnboardingView.swift in Sources */,

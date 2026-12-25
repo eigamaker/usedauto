@@ -84,6 +84,7 @@ struct StoreCommandCenterView: View {
     private func operations(_ store: Store) -> some View {
         let buyers = game.buyerLeads(for: storeID).count
         let sellers = game.purchaseCases.filter { $0.storeID == storeID }.count
+        let orders = game.customizationOrders(for: storeID).filter { $0.status == .pending }.count
         let incoming = game.incomingCount(for: storeID)
         let bids = game.bidReservations.filter { $0.storeID == storeID }.count
             + game.networkAuctionBidReservations.filter { $0.storeID == storeID }.count
@@ -99,7 +100,7 @@ struct StoreCommandCenterView: View {
             LazyVGrid(columns: columns, spacing: 11) {
                 action("販売", "来店 \(buyers)組", .sales, "ActionSales")
                 action("買取", "査定 \(sellers)件", .purchases, "ActionPurchase")
-                action("在庫・整備", "\(store.inventoryCount) / \(store.type.capacity)台", .inventory, "ActionService")
+                action("在庫・整備", orders > 0 ? "持ち込み \(orders)件" : "\(store.inventoryCount) / \(store.type.capacity)台", .inventory, "ActionService")
                 action("仕入れ", open > 0 ? "空き \(open)台" : "空きなし", .auction, "ActionAuction")
             }
             if !game.canSelectFoundingInventory(storeID: storeID) {
@@ -246,6 +247,8 @@ struct StoreWorkspace: View {
                             case .purchases:
                                 PurchaseCasesPanel(storeID: storeID)
                             case .inventory:
+                                CustomerOrdersCard(storeID: storeID)
+                                UpcomingInspectionsNote(store: store)
                                 StoreInventoryPanel(store: store)
                             case .auction:
                                 AuctionContent(storeID: storeID)
@@ -259,6 +262,10 @@ struct StoreWorkspace: View {
                                 StoreFinancePanel(store: store, update: game.updateStore, openSettings: { showSettings = true })
                             case .details:
                                 StoreDetailCard(store: store)
+                                if store.isOperational {
+                                    StoreCustomerCard(store: store)
+                                    StoreSpecialtySection(store: store)
+                                }
                                 DisclosureGroup("店頭の様子を3Dで見る") {
                                     StoreDioramaView(store: store).frame(height: 185)
                                         .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -427,7 +434,7 @@ private struct PurchaseCasesPanel: View {
                 ForEach(cases) { item in
                     VStack(alignment: .leading, spacing: 8) {
                         let grossProfit = game.purchaseExpectedGrossProfit(for: item)
-                        let saleRange = game.marketForecastRange(value: item.expectedSaleAfterAppraisal, storeID: storeID)
+                        let saleRange = game.marketForecastRange(value: game.purchaseExpectedSale(for: item), storeID: storeID)
                         let assessment = game.purchaseAssessment(for: item)
                         let saleForecastText = "\(saleRange.lowerBound.currency)〜\(saleRange.upperBound.currency)"
                         let exteriorText = assessmentRangeText(assessment.condition.exterior)
@@ -462,7 +469,11 @@ private struct PurchaseCasesPanel: View {
                                 PurchaseMetric(title: "内装", value: interiorText)
                                 PurchaseMetric(title: "機関", value: mechanicalText)
                                 PurchaseMetric(title: "販売予想", value: saleForecastText)
-                                PurchaseMetric(title: "推定修繕費", value: repairText)
+                                if let preview = game.purchaseProjectPreview(for: item) {
+                                    PurchaseMetric(title: preview.outsourced ? "改造費（外注）" : "改造費（自社）", value: preview.cost.currency)
+                                } else {
+                                    PurchaseMetric(title: "推定修繕費", value: repairText)
+                                }
                                 PurchaseMetric(title: item.suggestedProjectKind == nil ? "推定粗利（計）" : "改造後粗利（計）",
                                                value: grossProfit.currency, tint: grossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
                             }
@@ -1395,6 +1406,7 @@ private struct ReviewMetric: View {
 private struct StoreTeamPanel: View {
     private enum Section: String, CaseIterable {
         case roster = "担当・育成"
+        case manager = "店長"
         case hiring = "採用"
         case status = "業務状況"
     }
@@ -1443,6 +1455,7 @@ private struct StoreTeamPanel: View {
             .pickerStyle(.segmented)
             switch section {
             case .roster: roster
+            case .manager: StoreManagerPanel(store: store)
             case .hiring: hiring
             case .status: status
             }
@@ -1474,7 +1487,7 @@ private struct StoreTeamPanel: View {
                     MetricView(title: "調査", value: "\(employeeResearchCapacity)")
                     MetricView(title: "整備", value: "\(employeeServiceCapacity)")
                 }
-                Text("販売・店舗買取・AA入札は軽／コンパクト1、その他2工数。下取り商談はさらに1工数。オーナー工数は全店舗で共有します。")
+                Text("販売・店舗買取・AA入札は軽／コンパクト1、その他2工数。下取り商談はさらに1工数。オーナー工数は全店舗で共有し、店長のいない2店目以降は1店につき週\(GameEngine.oversightEffortPerStore)工数を見回りに使います。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Divider()
@@ -1526,7 +1539,7 @@ private struct StoreTeamPanel: View {
                             )
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(employee.name).font(.subheadline.bold())
-                                Text("\(employee.rankName)・\(employee.compensationType.name)・月給\(employee.monthlySalary.currency)\(employee.commissionRate > 0 ? "＋成約粗利\(employee.commissionRate)%" : "")")
+                                Text("\(employee.rankName)・\(employee.compensationType.name)・月給\(employee.monthlySalary.currency)\(employee.assignment == .manager ? "＋手当\(employee.managerAllowance.currency)" : "")\(employee.commissionRate > 0 ? "＋成約粗利\(employee.commissionRate)%" : "")")
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -1539,6 +1552,17 @@ private struct StoreTeamPanel: View {
                                 }
                                 Button("月給を2万円昇給") { _ = game.raiseEmployeeSalary(employee.id, at: store.id) }
                                     .disabled(employee.monthlySalary >= 130)
+                                let destinations = game.stores.filter { $0.id != store.id }
+                                if !destinations.isEmpty {
+                                    Menu("異動") {
+                                        ForEach(destinations) { destination in
+                                            Button(destination.name) {
+                                                _ = game.transferEmployee(employee.id, from: store.id, to: destination.id)
+                                            }
+                                            .disabled(destination.staff >= game.maxEmployeesPerStore)
+                                        }
+                                    }
+                                }
                                 Divider()
                                 Button("解雇", role: .destructive) { _ = game.fireEmployee(employee.id, from: store.id) }
                             } label: {
@@ -1560,6 +1584,7 @@ private struct StoreTeamPanel: View {
                         AbilityBar(name: "仕入", value: employee.procurementSkill, color: .purple)
                         AbilityBar(name: "調査", value: employee.researchSkill, color: .indigo)
                         AbilityBar(name: "査定・整備", value: employee.serviceSkill, color: GameTheme.teal)
+                        AbilityBar(name: "統率", value: employee.managementSkill, color: GameTheme.orange)
                         HStack {
                             Text(effectDescription(employee))
                             Spacer()
@@ -1597,7 +1622,7 @@ private struct StoreTeamPanel: View {
                         )
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(employee.name)・\(employee.specialtyName)・\(employee.rankName)").font(.subheadline.bold())
-                            Text("販売\(employee.salesSkill) 仕入\(employee.procurementSkill) 調査\(employee.researchSkill) 査定・整備\(employee.serviceSkill)")
+                            Text("販売\(employee.salesSkill) 仕入\(employee.procurementSkill) 調査\(employee.researchSkill) 査定・整備\(employee.serviceSkill) 統率\(employee.managementSkill)")
                                 .font(.caption2).foregroundStyle(.secondary)
                             Text("\(employee.compensationType.name)・月給\(employee.monthlySalary.currency)\(employee.commissionRate > 0 ? "＋成約粗利\(employee.commissionRate)%" : "")")
                                 .font(.caption2).foregroundStyle(.secondary)
@@ -1624,6 +1649,7 @@ private struct StoreTeamPanel: View {
         case .procurement: employee.procurementSkill
         case .research: employee.researchSkill
         case .service: employee.serviceSkill
+        case .management: employee.managementSkill
         }
     }
 
@@ -1640,7 +1666,9 @@ private struct StoreTeamPanel: View {
         case .research:
             return "週\(employee.weeklyWorkCapacity)工数・調査キューを処理し予測と分析を更新"
         case .service:
-            return "週\(employee.weeklyWorkCapacity)工数・機関判定・修理原価を最大\(game.employeeServiceCostDiscount(for: store.id))%削減"
+            return "週\(employee.weeklyWorkCapacity)工数・固定客の車検と点検・機関判定・修理原価を最大\(game.employeeServiceCostDiscount(for: store.id))%削減"
+        case .manager:
+            return "週\(employee.weeklyWorkCapacity)工数・「店長」で任せる仕事を選べます"
         case .unassigned:
             return "担当を設定してください"
         }
@@ -2045,7 +2073,7 @@ private struct OperationStatusRow: View {
     }
 }
 
-private struct AbilityBar: View {
+struct AbilityBar: View {
     let name: String
     let value: Int
     let color: Color
@@ -2324,8 +2352,8 @@ private struct DistrictMarketSharePanel: View {
             )
         ]
         let otherOwnShare = game.stores
-            .filter { $0.id != store.id && game.plot(id: $0.plotID)?.district == plot.district }
-            .reduce(0.0) { $0 + game.marketShare(for: $1) }
+            .filter { $0.id != store.id }
+            .reduce(0.0) { $0 + game.visitShare(for: $1, in: plot.district) }
         if otherOwnShare > 0.001 {
             result.append(
                 ShareSlice(name: "自社の他店舗", value: otherOwnShare * 100, color: .blue)
@@ -2388,6 +2416,18 @@ private struct DistrictMarketSharePanel: View {
                         }
                     }
                 }
+            }
+            if let draw = game.assortmentDraw(for: store) {
+                Divider()
+                HStack(alignment: .top) {
+                    MetricView(title: "展示中の在庫", value: "\(draw.displayedStock)台")
+                    MetricView(title: "品ぞろえの集客", value: "+\(Int((draw.localLift * 100).rounded()))%")
+                    MetricView(title: "他地区から", value: String(format: "週%.1f人", draw.wideAreaVisitors))
+                }
+                Text(draw.displayedStock <= 30
+                     ? "展示が10台を超えると地区内の集客が伸び、30台を超えると他地区からも来店します。"
+                     : "展示台数を増やすほど集客は伸びますが、伸び方はだんだん小さくなります。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .gameCard()

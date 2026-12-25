@@ -19,6 +19,15 @@ struct ManagementDesk: View {
     @State private var selection: DeskPage?
     @State private var showFinance = false
 
+    private var networkSummary: String {
+        let vacancies = game.stores.reduce(0) { $0 + $1.vacancies.count }
+        guard game.stores.count > 1 || vacancies > 0 else { return "店長の任命と、店舗間の在庫移動" }
+        var parts = ["店長 \(game.stores.filter { $0.manager != nil }.count)/\(game.stores.count)店"]
+        if vacancies > 0 { parts.append("欠員 \(vacancies)人") }
+        if game.ownerOversightEffort > 0 { parts.append("見回り 週\(game.ownerOversightEffort)工数") }
+        return parts.joined(separator: " ・ ")
+    }
+
     var body: some View {
         let active = selection ?? (game.reports.isEmpty && !game.stores.isEmpty ? .plan : .performance)
         VStack(spacing: 15) {
@@ -63,6 +72,7 @@ struct ManagementDesk: View {
                 if game.stores.isEmpty {
                     FoundingComparison()
                 } else {
+                    GrowthStrategyLink()
                     StoreComparison()
                     NavigationLink {
                         ReportPaper {
@@ -78,14 +88,15 @@ struct ManagementDesk: View {
                         DeskLink(art: "PressSale", title: "ブランド・知名度", subtitle: "口コミと専門店の認知度")
                     }.buttonStyle(.gamePress)
                     NavigationLink {
-                        ReportPaper { StoreNetworkContent() }.navigationTitle("店舗ネットワーク")
+                        StoreNetworkView()
                     } label: {
-                        DeskLink(art: "DetailGarage", title: "店舗ネットワーク", subtitle: "店舗間で在庫を移動")
+                        DeskLink(art: "WeekHandover", title: "多店舗運営", subtitle: networkSummary)
                     }.buttonStyle(.gamePress)
                 }
             case .plan:
                 if game.stores.contains(where: \.isOperational) {
                     FourWeekPlan(forecast: game.companyFourWeekForecast, storeOnly: false)
+                    GrowthStrategyLink()
                     BidExposure()
                     Button { showFinance = true } label: {
                         DeskLink(art: "DetailCash", title: "財務と資金繰り", subtitle: "資産と借入・返済")
@@ -141,6 +152,14 @@ private struct CompanyCover: View {
             Text(value).font(.headline.weight(.heavy)).foregroundStyle(.white)
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
         }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
+    }
+}
+
+private struct GrowthStrategyLink: View {
+    var body: some View {
+        NavigationLink { GrowthStrategyView() } label: {
+            DeskLink(art: "PressTown", title: "成長戦略", subtitle: "出店・大型化・専門店・固定客を見比べて決める")
+        }.buttonStyle(.gamePress)
     }
 }
 
@@ -232,10 +251,12 @@ private struct FourWeekPlan: View {
         let sales = units ?? forecast.salesHigh
         let baseline = Basis(gross: forecast.grossProfitHigh, count: max(1, forecast.salesHigh))
         let basis = margin.map { Basis(gross: $0, count: 1) } ?? baseline
-        let expenses = forecast.grossProfitHigh - forecast.operatingProfitHigh + additional
-        let amount = basis.gross * sales / basis.count - expenses
-        let target = basis.breakeven(costs: expenses)
-        let initialTarget = baseline.breakeven(costs: forecast.grossProfitHigh - forecast.operatingProfitHigh)
+        // 車検と点検の粗利は台数によらず入るので、その分だけ損益分岐点が下がる。
+        let service = forecast.serviceGrossProfit
+        let expenses = forecast.grossProfitHigh + service - forecast.operatingProfitHigh + additional
+        let amount = basis.gross * sales / basis.count + service - expenses
+        let target = basis.breakeven(costs: max(0, expenses - service))
+        let initialTarget = baseline.breakeven(costs: max(0, forecast.grossProfitHigh - forecast.operatingProfitHigh))
         let maxUnits = max(20, forecast.salesHigh * 2 + 4, min(100, initialTarget ?? 0))
         let upperMargin = max(100, Int(baseline.mean.rounded(.up)) * 2)
         let lowerMargin = min(0, Int(baseline.mean.rounded(.down)))
@@ -252,8 +273,13 @@ private struct FourWeekPlan: View {
                 MetricView(title: "損益分岐台数", value: target.map { "\($0)台" } ?? "—")
                 MetricView(title: "経費合計", value: expenses.currency)
             }
-            BreakEvenChart(units: sales, gross: basis.mean, costs: expenses, target: target,
+            BreakEvenChart(units: sales, gross: basis.mean, costs: expenses - service, target: target,
                            high: forecast.salesHigh)
+            if service > 0 {
+                Text("固定客の車検・点検・修理で約\(service.currency)の粗利が見込めます。グラフの経費は、その分を差し引いています。")
+                    .font(.caption.bold()).foregroundStyle(GameTheme.navy)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Label(guidance(sales: sales, target: target, amount: amount),
                   systemImage: amount < 0 ? "arrow.up.right.circle.fill" : "checkmark.seal.fill")
                 .font(.subheadline.bold()).foregroundStyle(amount < 0 ? GameTheme.danger : profitInk)
@@ -263,7 +289,7 @@ private struct FourWeekPlan: View {
             input("1台あたりの粗利", value: basis.unitLabel, current: Int(basis.mean.rounded()), range: lowerMargin...upperMargin) { margin = $0 }
             input("追加経費", value: additional.currency, current: additional, range: 0...max(200, expenses - additional), step: 5) { additional = $0 }
             if sales > 0 {
-                let required = Int(ceil(Double(expenses) / Double(sales)))
+                let required = Int(ceil(Double(max(0, expenses - service)) / Double(sales)))
                 Text("\(sales)台で赤字を避けるには、1台あたり\(required.currency)以上の粗利が必要です。")
                     .font(.caption.bold()).foregroundStyle(GameTheme.navy)
             }

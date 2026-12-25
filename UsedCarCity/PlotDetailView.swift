@@ -221,12 +221,17 @@ private struct CompetitorDetailCard: View {
         VStack(alignment: .leading, spacing: 14) {
             SectionTitle(title: name, subtitle: competitor?.strategy ?? "競合店舗")
             HStack {
-                MetricView(title: "推定月販", value: "\(max(5, game.estimatedSales(for: plot).upperBound - 2))台")
+                let sales = competitor.flatMap { game.competitorFourWeekSales($0, in: plot.district) }
+                MetricView(
+                    title: "推定月販",
+                    value: sales.map { "\($0.lowerBound)〜\($0.upperBound)台" } ?? "調査中",
+                    detail: sales == nil ? "1週間後に判明します" : "誤差±\(Int((game.competitorInformationErrorRate(for: game.leadResearchStoreID) * 100).rounded()))%"
+                )
                 MetricView(title: "主力車種", value: competitor?.category.name ?? "不明")
             }
             HStack {
                 MetricView(title: "ブランド力", value: competitor?.strength ?? 1 > 1.1 ? "強い" : "標準")
-                MetricView(title: "最近の動き", value: priceWar == nil ? "価格維持" : "価格攻勢", detail: priceWar.map { "残り\($0.remainingWeeks(at: game.turn))週間" } ?? "市場調査精度 62%")
+                MetricView(title: "最近の動き", value: priceWar == nil ? "価格維持" : "価格攻勢", detail: priceWar.map { "残り\($0.remainingWeeks(at: game.turn))週間" })
             }
             if let acquisitionOffer {
                 Label("弱体化により買収交渉が可能：\(acquisitionOffer.cost.currency)。経営本部で実行できます", systemImage: "building.2.crop.circle.fill")

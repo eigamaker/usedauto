@@ -580,7 +580,7 @@ struct StoreSettingsView: View {
                                     title: "担当枠",
                                     value: "軽10〜20／他5〜10件"
                                 )
-                                MetricView(title: "固定客", value: "\(store.wrappedValue.loyalCustomers)組")
+                                MetricView(title: "固定客", value: "\(store.wrappedValue.customers.count)組")
                             }
                             Text("採用・担当配置・4能力研修・自動化設定は店舗画面の「店員」で行います。販売・店舗買取・AA入札は軽／コンパクト1工数、その他2工数です。仕入担当は店舗買取と2種類のAAで工数を共有します。")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -593,14 +593,21 @@ struct StoreSettingsView: View {
                             VStack(alignment: .leading, spacing: 11) {
                                 SectionTitle(title: "店舗改装", subtitle: "営業を続けながら設備と展示能力を拡張")
                                 ForEach(upgrades) { type in
-                                    let cost = max(600, (type.buildCost - store.wrappedValue.type.buildCost) * 65 / 100)
+                                    let quote = game.renovationQuote(for: storeID, to: type)
                                     HStack {
                                         Image(decorative: type.storefront).resizable().scaledToFill()
                                             .frame(width: 79, height: 68).clipped()
                                             .clipShape(RoundedRectangle(cornerRadius: 9))
                                         VStack(alignment: .leading) {
                                             Text(type.name).font(.subheadline.bold())
-                                            Text("展示\(type.capacity)台・工期\(type.renovationMonths(from: store.wrappedValue.type))週間・改装費\(cost.currency)").font(.caption).foregroundStyle(.secondary)
+                                            if let obstacle = quote?.obstacle {
+                                                Text("展示\(type.capacity)台・\(obstacle.message)").font(.caption).foregroundStyle(.secondary)
+                                            } else if let quote {
+                                                Text("展示\(type.capacity)台・工期\(quote.weeks)週間・改装費\(quote.cost.currency)").font(.caption).foregroundStyle(.secondary)
+                                                if !quote.addedPlots.isEmpty {
+                                                    Text("隣の\(quote.addedPlots.count)区画の取得と解体を含みます").font(.caption2).foregroundStyle(.secondary)
+                                                }
+                                            }
                                         }
                                         Spacer()
                                         Button("改装") {
@@ -608,9 +615,13 @@ struct StoreSettingsView: View {
                                                 draft = game.stores.first(where: { $0.id == storeID })
                                                 renovationMessage = "\(type.name)への改装を開始しました。マップ上で工事の進行を確認できます"
                                             } else {
-                                                renovationMessage = "資金または展示枠の条件を満たしていません"
+                                                let shortfall = (quote?.cost ?? 0) - game.cash
+                                                renovationMessage = shortfall > 0
+                                                    ? "資金が\(shortfall.currency)足りません"
+                                                    : "この店舗は改装できません"
                                             }
                                         }.buttonStyle(.gameSecondary).tint(GameTheme.teal)
+                                            .disabled(quote == nil || quote?.obstacle != nil)
                                     }
                                 }
                             }.gameCard()
@@ -634,7 +645,7 @@ struct StoreSettingsView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("所有地は時価、設備は簿価の30%、在庫は原価の80%で売却します。店舗と設備は撤去され、使用していた区画は更地になります。この操作は取り消せません。")
+                Text("所有地は時価、設備は簿価の30%、在庫は原価の80%で売却します。この店の固定客は離れます。店舗と設備は撤去され、使用していた区画は更地になります。この操作は取り消せません。")
             }
             .alert("店舗改装", isPresented: Binding(get: { renovationMessage != nil }, set: { if !$0 { renovationMessage = nil } })) {
                 Button("OK") { renovationMessage = nil }

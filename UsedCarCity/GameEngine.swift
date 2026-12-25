@@ -258,7 +258,9 @@ final class GameEngine: ObservableObject {
         let vehicleIssue: VehicleIssueRecord?
     }
 
-    private static let saveKey = "UsedCarCity.save.v59"
+    /// 車検を通さず買い替えると決めた客。同じ週の処理の中で、翌週の来店に変わる。
+    private var replacementCustomers: [UUID: [ServiceCustomer]] = [:]
+    private static let saveKey = "UsedCarCity.save.v61"
     // All instances use the same slot. Serialise writes and deletion. Cancel
     // superseded jobs that have not started. A running job completes first.
     private static let saveQueue = DispatchQueue(label: "UsedCarCity.save", qos: .utility)
@@ -305,24 +307,24 @@ final class GameEngine: ObservableObject {
     private static let nikkeiBaseline = 60_000.0
     private static let nikkeiRange = 15_000.0...120_000.0
     private static let employeeRoster = [
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000001")!, name: "山田 悠斗", salesSkill: 62, appraisalSkill: 48, procurementSkill: 55, marketingSkill: 58, serviceSkill: 45, marketResearchSkill: 52, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000002")!, name: "小林 美月", salesSkill: 74, appraisalSkill: 55, procurementSkill: 61, marketingSkill: 70, serviceSkill: 48, marketResearchSkill: 68, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000003")!, name: "中村 海斗", salesSkill: 51, appraisalSkill: 76, procurementSkill: 79, marketingSkill: 46, serviceSkill: 69, marketResearchSkill: 72, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000004")!, name: "加藤 さくら", salesSkill: 68, appraisalSkill: 69, procurementSkill: 70, marketingSkill: 66, serviceSkill: 64, marketResearchSkill: 73, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000005")!, name: "吉田 颯太", salesSkill: 45, appraisalSkill: 61, procurementSkill: 66, marketingSkill: 52, serviceSkill: 74, marketResearchSkill: 55, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000006")!, name: "佐々木 結衣", salesSkill: 80, appraisalSkill: 63, procurementSkill: 68, marketingSkill: 77, serviceSkill: 55, marketResearchSkill: 74, compensation: .performance),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000007")!, name: "山口 陸", salesSkill: 57, appraisalSkill: 83, procurementSkill: 86, marketingSkill: 51, serviceSkill: 78, marketResearchSkill: 79, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000008")!, name: "松本 葵", salesSkill: 71, appraisalSkill: 73, procurementSkill: 72, marketingSkill: 75, serviceSkill: 68, marketResearchSkill: 81, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000009")!, name: "井上 陽菜", salesSkill: 54, appraisalSkill: 52, procurementSkill: 47, marketingSkill: 82, serviceSkill: 50, marketResearchSkill: 71, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000010")!, name: "木村 蓮", salesSkill: 77, appraisalSkill: 46, procurementSkill: 72, marketingSkill: 61, serviceSkill: 43, marketResearchSkill: 58, compensation: .performance),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000011")!, name: "清水 凛", salesSkill: 49, appraisalSkill: 79, procurementSkill: 73, marketingSkill: 55, serviceSkill: 88, marketResearchSkill: 68, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000012")!, name: "林 直樹", salesSkill: 66, appraisalSkill: 65, procurementSkill: 68, marketingSkill: 64, serviceSkill: 67, marketResearchSkill: 66, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000013")!, name: "斎藤 真央", salesSkill: 84, appraisalSkill: 72, procurementSkill: 77, marketingSkill: 80, serviceSkill: 60, marketResearchSkill: 83, compensation: .performance),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000014")!, name: "森 大地", salesSkill: 59, appraisalSkill: 86, procurementSkill: 88, marketingSkill: 48, serviceSkill: 82, marketResearchSkill: 84, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000015")!, name: "池田 彩", salesSkill: 73, appraisalSkill: 81, procurementSkill: 80, marketingSkill: 78, serviceSkill: 76, marketResearchSkill: 86, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000016")!, name: "橋本 翼", salesSkill: 88, appraisalSkill: 58, procurementSkill: 82, marketingSkill: 69, serviceSkill: 52, marketResearchSkill: 76, compensation: .performance),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000017")!, name: "阿部 千尋", salesSkill: 64, appraisalSkill: 88, procurementSkill: 90, marketingSkill: 60, serviceSkill: 91, marketResearchSkill: 85, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000018")!, name: "石川 遥", salesSkill: 82, appraisalSkill: 84, procurementSkill: 83, marketingSkill: 86, serviceSkill: 80, marketResearchSkill: 92, compensation: .balanced)
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000001")!, name: "山田 悠斗", salesSkill: 62, appraisalSkill: 48, procurementSkill: 55, marketingSkill: 58, serviceSkill: 45, marketResearchSkill: 52, managementSkill: 44, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000002")!, name: "小林 美月", salesSkill: 74, appraisalSkill: 55, procurementSkill: 61, marketingSkill: 70, serviceSkill: 48, marketResearchSkill: 68, managementSkill: 58, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000003")!, name: "中村 海斗", salesSkill: 51, appraisalSkill: 76, procurementSkill: 79, marketingSkill: 46, serviceSkill: 69, marketResearchSkill: 72, managementSkill: 46, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000004")!, name: "加藤 さくら", salesSkill: 68, appraisalSkill: 69, procurementSkill: 70, marketingSkill: 66, serviceSkill: 64, marketResearchSkill: 73, managementSkill: 64, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000005")!, name: "吉田 颯太", salesSkill: 45, appraisalSkill: 61, procurementSkill: 66, marketingSkill: 52, serviceSkill: 74, marketResearchSkill: 55, managementSkill: 42, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000006")!, name: "佐々木 結衣", salesSkill: 80, appraisalSkill: 63, procurementSkill: 68, marketingSkill: 77, serviceSkill: 55, marketResearchSkill: 74, managementSkill: 70, compensation: .performance),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000007")!, name: "山口 陸", salesSkill: 57, appraisalSkill: 83, procurementSkill: 86, marketingSkill: 51, serviceSkill: 78, marketResearchSkill: 79, managementSkill: 55, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000008")!, name: "松本 葵", salesSkill: 71, appraisalSkill: 73, procurementSkill: 72, marketingSkill: 75, serviceSkill: 68, marketResearchSkill: 81, managementSkill: 74, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000009")!, name: "井上 陽菜", salesSkill: 54, appraisalSkill: 52, procurementSkill: 47, marketingSkill: 82, serviceSkill: 50, marketResearchSkill: 71, managementSkill: 50, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000010")!, name: "木村 蓮", salesSkill: 77, appraisalSkill: 46, procurementSkill: 72, marketingSkill: 61, serviceSkill: 43, marketResearchSkill: 58, managementSkill: 57, compensation: .performance),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000011")!, name: "清水 凛", salesSkill: 49, appraisalSkill: 79, procurementSkill: 73, marketingSkill: 55, serviceSkill: 88, marketResearchSkill: 68, managementSkill: 48, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000012")!, name: "林 直樹", salesSkill: 66, appraisalSkill: 65, procurementSkill: 68, marketingSkill: 64, serviceSkill: 67, marketResearchSkill: 66, managementSkill: 71, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000013")!, name: "斎藤 真央", salesSkill: 84, appraisalSkill: 72, procurementSkill: 77, marketingSkill: 80, serviceSkill: 60, marketResearchSkill: 83, managementSkill: 82, compensation: .performance),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000014")!, name: "森 大地", salesSkill: 59, appraisalSkill: 86, procurementSkill: 88, marketingSkill: 48, serviceSkill: 82, marketResearchSkill: 84, managementSkill: 52, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000015")!, name: "池田 彩", salesSkill: 73, appraisalSkill: 81, procurementSkill: 80, marketingSkill: 78, serviceSkill: 76, marketResearchSkill: 86, managementSkill: 79, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000016")!, name: "橋本 翼", salesSkill: 88, appraisalSkill: 58, procurementSkill: 82, marketingSkill: 69, serviceSkill: 52, marketResearchSkill: 76, managementSkill: 61, compensation: .performance),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000017")!, name: "阿部 千尋", salesSkill: 64, appraisalSkill: 88, procurementSkill: 90, marketingSkill: 60, serviceSkill: 91, marketResearchSkill: 85, managementSkill: 60, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000018")!, name: "石川 遥", salesSkill: 82, appraisalSkill: 84, procurementSkill: 83, marketingSkill: 86, serviceSkill: 80, marketResearchSkill: 92, managementSkill: 88, compensation: .balanced)
     ]
     private var pendingSave: SaveData?
 
@@ -355,7 +357,7 @@ final class GameEngine: ObservableObject {
             }
         } else if CommandLine.arguments.contains("-demo-tutorial"), !hasStarted {
             startNewGame()
-        } else if (CommandLine.arguments.contains("-demo-map") || CommandLine.arguments.contains("-demo-map-zoom") || CommandLine.arguments.contains("-demo-store") || CommandLine.arguments.contains("-demo-team") || CommandLine.arguments.contains("-demo-finance") || CommandLine.arguments.contains("-demo-proposal") || CommandLine.arguments.contains("-demo-catalog") || CommandLine.arguments.contains("-demo-auction") || CommandLine.arguments.contains("-demo-workshop") || CommandLine.arguments.contains("-demo-hq") || CommandLine.arguments.contains("-demo-goals") || CommandLine.arguments.contains("-demo-ending") || CommandLine.arguments.contains("-demo-competition") || CommandLine.arguments.contains("-demo-construction") || CommandLine.arguments.contains("-demo-national")) && !hasStarted {
+        } else if (CommandLine.arguments.contains("-demo-map") || CommandLine.arguments.contains("-demo-map-zoom") || CommandLine.arguments.contains("-demo-store") || CommandLine.arguments.contains("-demo-team") || CommandLine.arguments.contains("-demo-finance") || CommandLine.arguments.contains("-demo-proposal") || CommandLine.arguments.contains("-demo-catalog") || CommandLine.arguments.contains("-demo-auction") || CommandLine.arguments.contains("-demo-workshop") || CommandLine.arguments.contains("-demo-hq") || CommandLine.arguments.contains("-demo-goals") || CommandLine.arguments.contains("-demo-ending") || CommandLine.arguments.contains("-demo-competition") || CommandLine.arguments.contains("-demo-construction") || CommandLine.arguments.contains("-demo-national") || CommandLine.arguments.contains("-demo-managers") || CommandLine.arguments.contains("-demo-specialty") || CommandLine.arguments.contains("-demo-customers")) && !hasStarted {
             prepareDemoCompany()
         }
         if CommandLine.arguments.contains("-demo-goals") {
@@ -404,6 +406,9 @@ final class GameEngine: ObservableObject {
            let plot = plots.first(where: { $0.district == .highway && isAvailable($0.occupant) && $0.development == nil }) {
             _ = buildStore(on: plot, type: .roadside, mode: .lease, marketPolicy: StoreMarketPolicy(priorityCategories: [.minivan, .pickup], targetPurpose: .corporate), facilities: [.corporateDesk], loanAmount: 100_000)
         }
+        if CommandLine.arguments.contains("-demo-managers"), stores.count == 1 { prepareManagerDemo() }
+        if CommandLine.arguments.contains("-demo-specialty"), stores.first?.completedProjects.isEmpty == true { prepareSpecialtyDemo() }
+        if CommandLine.arguments.contains("-demo-customers"), stores.first?.customers.isEmpty == true { prepareCustomerDemo() }
         if CommandLine.arguments.contains("-demo-national"), regionalOperations.isEmpty {
             companyValue = 120_000
             cash = 180_000
@@ -418,7 +423,14 @@ final class GameEngine: ObservableObject {
 
     var progress: Double { Double(turn) / Double(maxTurns) }
     var totalInventory: Int { stores.reduce(0) { $0 + $1.inventoryCount } }
-    var ownerWeeklyWorkCapacity: Int { 20 }
+    static let ownerBaseWorkCapacity = 20
+    /// 店長のいない2店目以降は、オーナーが毎週見回る。1店につきこの工数を使う。
+    static let oversightEffortPerStore = 4
+    static func oversightEffort(unmanagedStores count: Int) -> Int { max(0, count - 1) * oversightEffortPerStore }
+    var ownerOversightEffort: Int {
+        Self.oversightEffort(unmanagedStores: stores.filter { $0.isOperational && $0.manager == nil }.count)
+    }
+    var ownerWeeklyWorkCapacity: Int { Self.ownerBaseWorkCapacity - ownerOversightEffort }
     var ownerRemainingWorkEffort: Int { max(0, ownerWeeklyWorkCapacity - ownerWorkEffortUsed) }
 
     @discardableResult
@@ -938,6 +950,13 @@ final class GameEngine: ObservableObject {
         let base = Double(district.population) / 2_800.0 * district.trafficIndex * season * customerTrafficIndex
         let index = DistrictKind.allCases.firstIndex(of: kind) ?? 0
         return max(0, Int((base * weeklyMarketShock(seed: turn * 149 + index * 37 + 11)).rounded()))
+    }
+
+    /// 季節と週ごとの振れをならした購入検討客数。長期の投資判断に使う。
+    func typicalWeeklyBuyers(in kind: DistrictKind) -> Double {
+        guard let district = districts.first(where: { $0.kind == kind }) else { return 0 }
+        // 0.986はweeklyMarketShockの平均。
+        return Double(district.population) / 2_800 * district.trafficIndex * customerTrafficIndex * 0.986
     }
 
     func weeklySellerPool(in kind: DistrictKind) -> Int {
@@ -1508,6 +1527,18 @@ final class GameEngine: ObservableObject {
         return Double(weightedWeeks) / Double(units)
     }
 
+    /// 社員運用の店で、店員が1週間に接客へ回せる工数。店長は決まった仕事の残りで手伝う。
+    private func staffSalesWorkCapacity(of store: Store) -> Int {
+        guard store.salesControlMode == .employee else { return 0 }
+        return store.employees.reduce(0) { total, employee in
+            switch employee.assignment {
+            case .sales: total + employee.weeklyWorkCapacity
+            case .manager: total + employee.weeklyWorkCapacity - ManagerDuty.routineEffort
+            default: total
+            }
+        }
+    }
+
     func fourWeekForecast(for storeID: UUID) -> FourWeekForecast? {
         guard let store = stores.first(where: { $0.id == storeID }),
               store.isOperational,
@@ -1522,7 +1553,9 @@ final class GameEngine: ObservableObject {
         let incoming = inboundShipments.filter { $0.storeID == storeID }
         let currentUnits = currentQuotes.reduce(0) { $0 + $1.count }
         let sellableUnits = currentUnits + incoming.reduce(0) { $0 + $1.count }
-        let normalDemand = Double(weeklyBuyerPool(in: plot.district)) * marketShare(for: store)
+        let normalDemand = marketEntrant(store).map {
+            expectedWeeklyVisits(to: $0, among: operatingEntrants) { Double(weeklyBuyerPool(in: $0)) }
+        } ?? 0
         let fourWeekDemand = store.buyerArrivalsThisWeek + Int((normalDemand * 3).rounded())
         let incomingUnits = incoming.reduce(0) { $0 + $1.count }
         let forecastUnits = currentUnits + incomingUnits
@@ -1531,11 +1564,7 @@ final class GameEngine: ObservableObject {
         let averageSalesEffort = forecastUnits > 0
             ? Double(forecastEffort) / Double(forecastUnits)
             : Double(salesWorkEffort(for: recommendedCategories(for: plot.district).first ?? .compact))
-        let automaticSalesWorkCapacity = store.salesControlMode == .employee
-            ? store.employees
-                .filter { $0.assignment == .sales }
-                .reduce(0) { $0 + employeeWeeklyWorkCapacity(for: $1, assignment: .sales) }
-            : 0
+        let automaticSalesWorkCapacity = staffSalesWorkCapacity(of: store)
         // オーナーの工数は全店で共有。営業枠は商談数を制限し、成約はその一部だけ。
         let ownerShare = Double(ownerWeeklyWorkCapacity) / Double(max(1, stores.filter(\.isOperational).count))
         let weeklySalesWorkCapacity = ownerShare + Double(automaticSalesWorkCapacity)
@@ -1587,13 +1616,14 @@ final class GameEngine: ObservableObject {
         let monthlyRent = store.acquisition == .lease
             ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
             : 0
-        let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent + store.advertising + store.type.monthlyFixedCost + store.facilityMonthlyCost
+        let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent + store.advertising + store.overheadMonthlyCost
         let fourWeekDepreciation = (store.type.buildCost + store.facilityInvestment) / 240
         let fourWeekOperatingExpenses = fourWeekCashExpenses + fourWeekDepreciation
-        let operatingProfitLow = grossProfitLow - fourWeekOperatingExpenses
-        let operatingProfitHigh = grossProfitHigh - fourWeekOperatingExpenses
-        let endingCashLow = cash + salesLow * averagePrice - fourWeekCashExpenses
-        let endingCashHigh = cash + salesHigh * averagePrice - fourWeekCashExpenses
+        let serviceGrossProfit = expectedServiceGrossProfit(for: store, weeks: 4)
+        let operatingProfitLow = grossProfitLow + serviceGrossProfit - fourWeekOperatingExpenses
+        let operatingProfitHigh = grossProfitHigh + serviceGrossProfit - fourWeekOperatingExpenses
+        let endingCashLow = cash + salesLow * averagePrice + serviceGrossProfit - fourWeekCashExpenses
+        let endingCashHigh = cash + salesHigh * averagePrice + serviceGrossProfit - fourWeekCashExpenses
         let inventoryCapital = store.inventory.reduce(0) { $0 + $1.averageCost * $1.count }
             + incoming.reduce(0) { $0 + $1.unitCost * $1.count }
         let estimatedInventoryMarketValue = currentPriceTotal + incomingPriceTotal
@@ -1618,6 +1648,7 @@ final class GameEngine: ObservableObject {
             salesHigh: salesHigh,
             grossProfitLow: grossProfitLow,
             grossProfitHigh: grossProfitHigh,
+            serviceGrossProfit: serviceGrossProfit,
             operatingProfitLow: operatingProfitLow,
             operatingProfitHigh: operatingProfitHigh,
             endingCashLow: endingCashLow,
@@ -1648,6 +1679,7 @@ final class GameEngine: ObservableObject {
             salesHigh: salesHigh,
             grossProfitLow: grossLow,
             grossProfitHigh: grossHigh,
+            serviceGrossProfit: forecasts.reduce(0) { $0 + $1.serviceGrossProfit },
             operatingProfitLow: profitLow,
             operatingProfitHigh: profitHigh,
             endingCashLow: cash + cashDeltaLow,
@@ -1696,10 +1728,15 @@ final class GameEngine: ObservableObject {
     }
 
     func marketShare(for store: Store) -> Double {
-        guard store.isOperational, let plot = plot(id: store.plotID) else { return 0 }
-        let ownWeight = storeMarketWeight(store, plot: plot)
-        let total = totalMarketWeight(in: plot.district)
-        return total > 0 ? ownWeight / total : 0
+        guard let plot = plot(id: store.plotID) else { return 0 }
+        return visitShare(for: store, in: plot.district)
+    }
+
+    /// 地区の購入検討客のうち、その店へ来る割合。離れた地区の客は広域集客の分だけ。
+    func visitShare(for store: Store, in kind: DistrictKind) -> Double {
+        guard store.isOperational, let entrant = marketEntrant(store) else { return 0 }
+        let weight = visitWeight(of: entrant, in: kind)
+        return weight > 0 ? weight / totalMarketWeight(in: kind) : 0
     }
 
     func competitorMarketShare(_ competitor: Competitor, in kind: DistrictKind) -> Double {
@@ -1713,11 +1750,85 @@ final class GameEngine: ObservableObject {
     // 比較だけで終える客もいる。競合がいない地区でも全員が来店するわけではない。
     private let deferredVisitWeight = 0.35
 
-    private func totalMarketWeight(in kind: DistrictKind) -> Double {
-        let playerWeight = stores.filter { $0.isOperational && plot(id: $0.plotID)?.district == kind }.reduce(0.0) { result, store in
-            guard let plot = plot(id: store.plotID) else { return result }
-            return result + storeMarketWeight(store, plot: plot)
+    /// 商圏で客を取り合う自社の店。投資の試算では、仮の店や仮の在庫台数も同じ計算に載せる。
+    private struct MarketEntrant {
+        let store: Store
+        let plot: LandPlot
+        let displayedStock: Int
+    }
+
+    private func marketEntrant(_ store: Store, displayedStock: Int? = nil) -> MarketEntrant? {
+        plot(id: store.plotID).map {
+            MarketEntrant(store: store, plot: $0, displayedStock: displayedStock ?? self.displayedStock(of: store))
         }
+    }
+
+    private var operatingEntrants: [MarketEntrant] {
+        stores.compactMap { $0.isOperational ? marketEntrant($0) : nil }
+    }
+
+    /// 客が店頭で選べる台数。作業中と取り置きの車は数えない。
+    func displayedStock(of store: Store) -> Int {
+        store.inventory.reduce(0) { $1.isInWorkshop || $1.isReserved ? $0 : $0 + $1.count }
+    }
+
+    /// 品ぞろえの集客倍率。10台までは等倍で、増やすほど伸びは小さくなる（35台で約1.34倍、70台で約1.52倍）。
+    private func assortmentAttraction(displayedStock count: Int) -> Double {
+        1 + 0.60 * (1 - exp(-Double(max(0, count - 10)) / 30))
+    }
+
+    /// 離れた地区の客に候補として見てもらえる度合い。30台を超えると広がり、60台で頭打ち。
+    private func wideAreaReach(displayedStock count: Int) -> Double {
+        0.22 * min(1, Double(max(0, count - 30)) / 30)
+    }
+
+    private func visitWeight(of entrant: MarketEntrant, in kind: DistrictKind) -> Double {
+        let reach = entrant.plot.district == kind ? 1 : wideAreaReach(displayedStock: entrant.displayedStock)
+        guard reach > 0 else { return 0 }
+        return storeMarketWeight(entrant, for: kind) * reach
+    }
+
+    private func expectedWeeklyVisits(
+        to entrant: MarketEntrant,
+        among entrants: [MarketEntrant],
+        from kinds: [DistrictKind] = DistrictKind.allCases,
+        pool: (DistrictKind) -> Double
+    ) -> Double {
+        kinds.reduce(0.0) { result, kind in
+            let weight = visitWeight(of: entrant, in: kind)
+            guard weight > 0 else { return result }
+            return result + pool(kind) * weight / totalMarketWeight(in: kind, among: entrants)
+        }
+    }
+
+    /// 商圏の計算上の来客のうち、実際に来店する割合。希望の車がない客や口コミを見てやめる客がいる。
+    /// バランス検証の1年目の記録では、在庫10台前後の店で0.41〜0.67（地区ごとの平均）だった。
+    private let visitRealization = 0.5
+
+    struct AssortmentDraw {
+        let displayedStock: Int
+        /// 同じ地区での集客の上乗せ（0.34なら+34%）。
+        let localLift: Double
+        /// ほかの地区から来る客の週あたりの見込み。
+        let wideAreaVisitors: Double
+    }
+
+    func assortmentDraw(for store: Store) -> AssortmentDraw? {
+        guard store.isOperational, let entrant = marketEntrant(store) else { return nil }
+        return AssortmentDraw(
+            displayedStock: entrant.displayedStock,
+            localLift: assortmentAttraction(displayedStock: entrant.displayedStock) - 1,
+            wideAreaVisitors: expectedWeeklyVisits(
+                to: entrant,
+                among: operatingEntrants,
+                from: DistrictKind.allCases.filter { $0 != entrant.plot.district },
+                pool: typicalWeeklyBuyers
+            ) * visitRealization
+        )
+    }
+
+    private func totalMarketWeight(in kind: DistrictKind, among entrants: [MarketEntrant]? = nil) -> Double {
+        let playerWeight = (entrants ?? operatingEntrants).reduce(0.0) { $0 + visitWeight(of: $1, in: kind) }
         let rivalWeight = competitors.reduce(0.0) { result, competitor in
             result + competitor.plotIDs.compactMap { plot(id: $0) }.filter { $0.district == kind }.reduce(0.0) {
                 $0 + competitorMarketWeight(competitor, plot: $1)
@@ -1726,9 +1837,12 @@ final class GameEngine: ObservableObject {
         return playerWeight + rivalWeight + deferredVisitWeight
     }
 
-    private func storeMarketWeight(_ store: Store, plot: LandPlot) -> Double {
-        let district = district(for: plot)
+    private func storeMarketWeight(_ entrant: MarketEntrant, for kind: DistrictKind) -> Double {
+        let store = entrant.store
+        let plot = entrant.plot
+        let district = districts.first(where: { $0.kind == kind }) ?? district(for: plot)
         let inventoryFit = demandFit(store: store, district: district)
+            * assortmentAttraction(displayedStock: entrant.displayedStock)
         let location = plot.visibility * plot.access * plot.traffic
         let campaign = store.inventorySaleCampaign?.tier.trafficMultiplier ?? 1
         let marketing = advertisingAttractionFactor(store.advertising)
@@ -1769,6 +1883,648 @@ final class GameEngine: ObservableObject {
         let share = candidateWeight / max(0.01, totalMarketWeight(in: plot.district) + candidateWeight)
         let mid = max(1, Int(Double(weeklyBuyerPool(in: plot.district) * 4) * share))
         return max(1, Int(Double(mid) * 0.78))...max(2, Int(Double(mid) * 1.18))
+    }
+
+    /// 競合がこの地区で直近4週に売った台数の推定。調査担当の能力が高いほど幅が狭まる。
+    func competitorFourWeekSales(_ competitor: Competitor, in kind: DistrictKind) -> ClosedRange<Int>? {
+        let weeks = min(4, turn)
+        guard weeks > 0 else { return nil }
+        let sold = competitor.segmentRecords.reduce(0) { total, item in
+            guard item.key.district == kind else { return total }
+            return total + item.value.reduce(0) {
+                (turn - weeks..<turn).contains($1.turn) ? $0 + $1.competitorSales : $0
+            }
+        }
+        return competitorEstimateRange(value: sold * 4 / weeks, storeID: leadResearchStoreID, seed: competitor.name.count + 31)
+    }
+
+    /// 市場調査がもっとも正確な店。全社の投資判断と競合の推定に使う。
+    var leadResearchStoreID: UUID? {
+        stores.min { marketForecastErrorRate(for: $0.id) < marketForecastErrorRate(for: $1.id) }?.id
+    }
+
+    // MARK: 成長投資の試算
+
+    /// 開店直後に無理なくそろえられる台数。新店の試算の初期値。
+    nonisolated static let plannedOpeningStock = 10
+
+    struct OpeningCandidate: Identifiable {
+        let plot: LandPlot
+        let forecast: GrowthForecast
+        var id: Int { plot.id }
+    }
+
+    /// 地区ごとに、立地の良い空き区画のうち収支の見込みがもっとも良いものを1つ選ぶ。
+    func openingCandidates(
+        type: StoreType,
+        mode: AcquisitionMode,
+        stock: Int,
+        hiresSalesperson: Bool,
+        hiresManager: Bool
+    ) -> [OpeningCandidate] {
+        let byID = Dictionary(uniqueKeysWithValues: plots.map { ($0.id, $0) })
+        return DistrictKind.allCases.compactMap { kind in
+            let options = plots
+                .filter { $0.district == kind && $0.development == nil && isAvailable($0.occupant) }
+                .sorted { $0.visibility * $0.access * $0.traffic > $1.visibility * $1.access * $1.traffic }
+                .lazy
+                .filter {
+                    GridStorePlacementAdapter.footprintPlots(
+                        startingAt: $0, type: type, plotByID: byID,
+                        map: CityMapDefinition.suihama, acquisitionMode: mode
+                    ).count == type.requiredGridCells
+                }
+                .prefix(5)
+            return Array(options).compactMap { plot in
+                openingForecast(
+                    on: plot, type: type, mode: mode, stock: stock,
+                    hiresSalesperson: hiresSalesperson, hiresManager: hiresManager
+                ).map { OpeningCandidate(plot: plot, forecast: $0) }
+            }.max { $0.forecast.expected.monthlyGain < $1.forecast.expected.monthlyGain }
+        }
+    }
+
+    func openingForecast(
+        on plot: LandPlot,
+        type: StoreType,
+        mode: AcquisitionMode,
+        stock: Int,
+        hiresSalesperson: Bool,
+        hiresManager: Bool
+    ) -> GrowthForecast? {
+        let footprint = footprintPlots(startingAt: plot, type: type, mode: mode)
+        guard footprint.count == type.requiredGridCells else { return nil }
+        let store = Store(
+            name: "", plotID: plot.id, plotIDs: footprint.map(\.id), type: type, acquisition: mode,
+            inventory: assumedInventory(in: plot.district, count: stock)
+        )
+        let present = planningEntrants
+        let rent = mode == .lease ? footprint.reduce(0) { $0 + $1.monthlyRent } : 0
+        let salesperson = hiresSalesperson ? salespersonOutlook : (salary: 0, capacity: 0)
+        let manager = hiresManager ? managerOutlook : (salary: 0, capacity: 0)
+        let unmanaged = stores.filter { $0.manager == nil }.count
+        let addedOversight = hiresManager
+            ? 0 : Self.oversightEffort(unmanagedStores: unmanaged + 1) - Self.oversightEffort(unmanagedStores: unmanaged)
+        return growthForecast(
+            investment: totalBuildCost(for: footprint, type: type, mode: mode),
+            weeks: type.constructionMonths,
+            premisesCost: Int((Double(type.monthlyFixedCost) * economicCostMultipliers.storeOverhead).rounded()) + rent,
+            addedStock: stock,
+            payroll: salesperson.salary + manager.salary,
+            addedCapacity: salesperson.capacity + manager.capacity - addedOversight,
+            present: present,
+            before: present,
+            after: present + [MarketEntrant(store: store, plot: plot, displayedStock: stock)]
+        )
+    }
+
+    /// 大型化の効果は、今の広さで展示枠を埋めきった場合との差で測る。
+    /// 改装しなくても在庫を増やすだけで得られる分は、投資の成果に数えない。
+    func expansionForecast(
+        storeID: UUID,
+        to type: StoreType,
+        stock: Int,
+        hiresSalesperson: Bool
+    ) -> GrowthForecast? {
+        guard let quote = renovationQuote(for: storeID, to: type), quote.obstacle == nil else { return nil }
+        let present = planningEntrants
+        guard let index = present.firstIndex(where: { $0.store.id == storeID }) else { return nil }
+        let current = present[index]
+        var store = current.store
+        if current.displayedStock == 0, stock > 0 {
+            store.inventory = assumedInventory(in: current.plot.district, count: stock)
+        }
+        var before = present
+        before[index] = MarketEntrant(store: store, plot: current.plot, displayedStock: min(stock, store.type.capacity))
+        var after = present
+        after[index] = MarketEntrant(store: store, plot: current.plot, displayedStock: stock)
+        let salesperson = hiresSalesperson ? salespersonOutlook : (salary: 0, capacity: 0)
+        return growthForecast(
+            investment: quote.cost,
+            weeks: quote.weeks,
+            premisesCost: quote.monthlyCostIncrease,
+            addedStock: max(0, stock - current.displayedStock),
+            payroll: salesperson.salary,
+            addedCapacity: salesperson.capacity,
+            present: present,
+            before: before,
+            after: after
+        )
+    }
+
+    /// なじみの店で買い替える客の、成約率の上乗せ。
+    private static let returningCustomerCloseBonus = 0.10
+    /// 買い替えに来た固定客1組あたりの成約率。希望の車が店頭にない場合も含めた目安。
+    private static let returningCustomerCloseRate = 0.40
+
+    /// 専門の車を求める来店客1組あたりの成約率。希望の車種や仕上げの在庫がない場合も含めた目安。
+    private static let specialtyCloseRate = 0.30
+
+    /// 専門店に育てたときの効果を、今の方針と設備を続けた場合との差で測る。
+    /// 持ち込み改造の件数と代金は、毎週の依頼を作る計算と同じものを使う。
+    func specialtyForecast(
+        storeID: UUID,
+        shop: SpecialtyShop,
+        stock: Int,
+        technicians: Int
+    ) -> SpecialtyForecast? {
+        guard let store = stores.first(where: { $0.id == storeID }), store.isOperational,
+              let district = plot(id: store.plotID)?.district,
+              shop.facility.minimumGridCells <= store.plotIDs.count else { return nil }
+        let progress = specialtyProgress(for: store, shop: shop)
+        let hired = max(0, technicians - store.employees.filter { $0.assignment == .service }.count)
+        let technician = technicianOutlook
+
+        var prepared = store
+        prepared.marketPolicy = focused(store.marketPolicy, on: shop)
+        prepared.facilities.insert(shop.facility)
+        if let technician { prepared.employees += Array(repeating: technician, count: hired) }
+        let product = specialtyProduct(of: shop, at: prepared)
+        var certified = prepared
+        certified.expertise.productization[brandProjectKind(for: product), default: 0] = max(
+            Double(shop.requiredExpertise), prepared.expertise.project(brandProjectKind(for: product))
+        )
+
+        let pool = referralModelPool(for: product, store: prepared)
+        guard !pool.isEmpty else { return nil }
+        let draws = (0..<36).map {
+            drawCustomizationOrder(for: product, from: pool, store: certified, district: district, seed: 23_123 + $0 * 97)
+        }
+        let orderGross = draws.reduce(0) { $0 + $1.terms.revenue - $1.terms.cost } / draws.count
+        let averageWork = Double(draws.reduce(0) { $0 + $1.terms.work }) / Double(draws.count)
+        // 1件に投入できるのは週20工数まで。
+        let averageWeeks = draws.reduce(0.0) {
+            $0 + (Double($1.terms.work) / 20).rounded(.up) + Double($1.kind.completionInspectionWeeks)
+        } / Double(draws.count)
+        let nicheBuyers = typicalWeeklyBuyers(in: district)
+            * shop.productKinds.reduce(0.0) { $0 + baseNicheDemandShare(for: $1, in: district) }
+        let visitShare = visitShare(for: store, in: district)
+
+        func outlook(_ store: Store, tier: Int, stock: Int) -> (orders: Double, sales: Double, isShorthanded: Bool) {
+            // 用途が合い、専門の車が並ぶ店ほど選ばれやすい。客の行き先を決める計算と同じ倍率。
+            let appeal = 1.18 * (1 + min(0.60, Double(stock) * 0.16))
+            let localBuyers = nicheBuyers * visitShare * appeal / (1 + visitShare * (appeal - 1))
+            let sales = min(
+                Double(stock),
+                (localBuyers + Double(tier)) * 4 * (Self.specialtyCloseRate + shop.closeBonus(tier: tier))
+            )
+            let readiness = specialtyReadiness(for: store, productKind: product)
+            guard store.facilities.contains(shop.facility), readiness >= 0.50,
+                  specialtyReferralProduct(for: store) == product else { return (0, sales, false) }
+            let wanted = 4 * expectedCustomizationOrders(
+                for: product, in: district, weeklyBuyers: typicalWeeklyBuyers(in: district),
+                readiness: readiness, trend: 1, tier: tier
+            )
+            let labor = store.employees.reduce(0) { $0 + ($1.assignment == .service ? $1.weeklyWorkCapacity : 0) }
+            // 店頭に並べる車の改装は外注でも費用を回収できるので、工房は持ち込みに充てる。
+            let laborLimit = Double(labor * 4) / averageWork
+            let bayLimit = Double(store.bays(for: shop.projects[0]) * 4) / averageWeeks
+            return (min(wanted, laborLimit, bayLimit), sales, laborLimit < min(wanted, bayLimit) * 0.95)
+        }
+
+        let displayed = store.inventory.reduce(0) {
+            shop.productKinds.contains(marketProductKind(for: $1)) && !$1.isInWorkshop && !$1.isReserved ? $0 + $1.count : $0
+        }
+        let categories = specialtyCategories(for: shop)
+        let baseCost = Double(categories.reduce(0) { $0 + $1.purchaseCost }) / Double(categories.count)
+        let retail = retailGrossPerCar
+        // 改装車は普通の車の粗利に、仕上げに応じた上乗せがつく。旧車は市場価格の幅で見積もる。
+        let saleGross = shop == .classic
+            ? Int(baseCost * segmentMarginRate(for: product))
+            : Int(Double(retail.amount) * 1.14)
+        func gross(_ outlook: (orders: Double, sales: Double, isShorthanded: Bool)) -> Double {
+            outlook.orders * Double(orderGross) + outlook.sales * Double(saleGross)
+        }
+
+        let now = outlook(store, tier: progress.tier, stock: displayed)
+        let beforeCertification = outlook(prepared, tier: progress.tier, stock: stock)
+        let planned = outlook(certified, tier: max(1, progress.tier), stock: stock)
+        let addedJobs = max(0, planned.orders + planned.sales - now.orders - now.sales)
+        let addedGross = gross(planned) - gross(now)
+        let needsFacility = !store.facilities.contains(shop.facility)
+        let addedStock = max(0, stock - displayed)
+        let present = planningEntrants
+        let visitors = present.reduce(0.0) {
+            $0 + expectedWeeklyVisits(to: $1, among: present, pool: typicalWeeklyBuyers)
+        } * visitRealization
+        let growth = GrowthForecast(
+            investment: needsFacility ? shop.facility.installationCost : 0,
+            weeks: 0,
+            addedStock: addedStock,
+            addedStockCost: Int(Double(addedStock) * baseCost * segmentCapitalMultiplier(for: product)),
+            premisesCost: needsFacility ? shop.facility.monthlyCost : 0,
+            payroll: hired * (technician?.monthlySalary ?? 0),
+            grossPerCar: addedJobs > 0 ? Int((addedGross / addedJobs).rounded()) : orderGross,
+            usesRecordedGross: retail.isRecorded,
+            weeklyVisitorsBefore: visitors,
+            weeklyVisitorsAfter: visitors + Double(max(1, progress.tier) - progress.tier),
+            addedMonthlySales: addedJobs,
+            stockOnlySales: 0,
+            errorRate: min(0.60, (leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25) * 2),
+            lacksSalesCapacity: planned.isShorthanded
+        )
+        return SpecialtyForecast(
+            growth: growth,
+            monthlyOrders: planned.orders,
+            orderGross: orderGross,
+            monthlySales: planned.sales,
+            saleGross: saleGross,
+            gainBeforeCertification: Int((gross(beforeCertification) - gross(now)).rounded()) - growth.monthlyCostIncrease,
+            weeksToCertification: weeksToCertification(
+                progress,
+                recentSales: shop.productKinds.map { specialtyBrandProfile(for: store, productKind: $0).recentSales }.max() ?? 0,
+                weeklyOrders: beforeCertification.orders / 4,
+                weeklySales: beforeCertification.sales / 4
+            )
+        )
+    }
+
+    /// 今いる固定客が、これから数週間の車検と点検で生む粗利の見込み。
+    private func expectedServiceGrossProfit(for store: Store, weeks: Int) -> Int {
+        let returnRates = [false, true].map(store.inspectionReturnRate(hadCheckup:))
+        let total = store.customers.reduce(0.0) { result, customer in
+            let isPremium = isPremiumVehicle(customer.modelID)
+            if customer.inspectionTurn - turn <= weeks {
+                let ticket = ServiceTicket.inspection(customer.category, isPremium: isPremium)
+                return result + returnRates[customer.hadCheckup ? 1 : 0] * (1 - customer.replacementRate)
+                    * Double(store.handlesInspections ? ticket.gross : ticket.outsourced.gross)
+            }
+            guard store.handlesInspections, (1...weeks).contains(where: { customer.isCheckupDue(at: turn + $0) }) else { return result }
+            let ticket = ServiceTicket.checkup(customer.category, isPremium: isPremium)
+            return result + store.carePlan.checkupRate * Double(ticket.gross)
+        }
+        return Int(total.rounded())
+    }
+
+    /// 固定客を育てたときの効果を、今の体制を続けた場合との差で測る。
+    /// 毎週の車検と同じ割合を使い、10年先までの来店を期待値で積み上げる。
+    func afterServiceForecast(
+        storeID: UUID,
+        care: CustomerCarePlan,
+        technicians: Int,
+        installsWorkshop: Bool
+    ) -> AfterServiceForecast? {
+        guard let store = stores.first(where: { $0.id == storeID }), store.isOperational else { return nil }
+        let hired = max(0, technicians - store.headcount(.service))
+        let technician = inspectionTechnicianOutlook
+        let needsWorkshop = installsWorkshop && !store.facilities.contains(.serviceWorkshop)
+        var planned = store
+        planned.carePlan = care
+        if needsWorkshop { planned.facilities.insert(.serviceWorkshop) }
+        if let technician { planned.employees += Array(repeating: technician, count: hired) }
+
+        let retail = retailGrossPerCar
+        let pace = weeklySalesPace(of: store)
+        let now = afterServiceOutlook(for: store, weeklySales: pace, grossPerSale: retail.amount)
+        let next = afterServiceOutlook(for: planned, weeklySales: pace, grossPerSale: retail.amount)
+        let gains = zip(next, now).map { $0.gross - $1.gross }
+        let thirdYear = 24..<36
+        func average(_ months: [AfterServiceMonth], _ value: (AfterServiceMonth) -> Double) -> Double {
+            months[thirdYear].reduce(0) { $0 + value($1) } / Double(thirdYear.count)
+        }
+        // 提携工場へ回す車検は紹介料だけなので、自社で受ける計画では件数に数えない。
+        func jobs(_ month: AfterServiceMonth) -> Double {
+            month.inspections + month.checkups + month.replacementSales
+                + (planned.handlesInspections ? 0 : month.outsourcedInspections)
+        }
+        let addedJobs = average(next, jobs) - average(now, jobs)
+        let addedGross = gains[thirdYear].reduce(0, +) / Double(thirdYear.count)
+        let payroll = hired * (technician?.monthlySalary ?? 0)
+        let premisesCost = planned.overheadMonthlyCost - store.overheadMonthlyCost
+        let customers = average(next) { $0.customers }
+        let tickets = averageTickets(at: store, handled: planned.handlesInspections)
+        let checkupShare = planned.handlesInspections ? 1 - pow(1 - care.checkupRate, Double(ServiceCustomer.checkupLeads.count)) : 0
+        let growth = GrowthForecast(
+            investment: needsWorkshop ? StoreFacility.serviceWorkshop.installationCost : 0,
+            weeks: 0,
+            addedStock: 0,
+            addedStockCost: 0,
+            premisesCost: premisesCost,
+            payroll: payroll,
+            grossPerCar: abs(addedJobs) > 0.01 ? Int((addedGross / addedJobs).rounded()) : 0,
+            usesRecordedGross: retail.isRecorded,
+            weeklyVisitorsBefore: 0,
+            weeklyVisitorsAfter: 0,
+            addedMonthlySales: addedJobs,
+            stockOnlySales: 0,
+            errorRate: min(0.60, (leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25) * 2),
+            lacksSalesCapacity: planned.handlesInspections && average(next) { $0.outsourcedInspections } > 0.25,
+            grossByMonth: gains
+        )
+        return AfterServiceForecast(
+            growth: growth,
+            years: (1...5).map { year in
+                let months = (year - 1) * 12..<year * 12
+                return .init(
+                    year: year,
+                    customers: Int(next[year * 12 - 1].customers.rounded()),
+                    gross: Int((next[months].reduce(0) { $0 + $1.gross } / 12).rounded()),
+                    addedGross: Int((gains[months].reduce(0, +) / 12).rounded())
+                )
+            },
+            monthlyInspections: average(next) { $0.inspections + $0.outsourcedInspections },
+            monthlyCheckups: average(next) { $0.checkups },
+            monthlyReplacements: average(next) { $0.replacementSales },
+            inspectionGross: Int(tickets.inspection.rounded()),
+            checkupGross: Int(tickets.checkup.rounded()),
+            returnRate: planned.inspectionReturnRate(hadCheckup: false) * (1 - checkupShare)
+                + planned.inspectionReturnRate(hadCheckup: true) * checkupShare,
+            handlesInspections: planned.handlesInspections,
+            breakEvenCustomers: addedGross > 0 && customers > 0
+                ? Int((Double(premisesCost + payroll) / (addedGross / customers)).rounded(.up)) : nil
+        )
+    }
+
+    private struct AfterServiceMonth {
+        var inspections = 0.0
+        var outsourcedInspections = 0.0
+        var checkups = 0.0
+        var replacementSales = 0.0
+        var gross = 0.0
+        var customers = 0.0
+    }
+
+    /// 固定客が乗る車から見た、車検と点検1件の粗利。客がまだ少ない店は在庫の車種で見積もる。
+    private func averageTickets(at store: Store, handled: Bool) -> (inspection: Double, checkup: Double) {
+        var cars = store.customers.map { ($0.category, isPremiumVehicle($0.modelID)) }
+        if cars.count < 5 { cars += store.inventory.filter { $0.count > 0 }.map { ($0.category, isPremiumVehicle($0.modelID)) } }
+        if cars.isEmpty { cars = [(.compact, false)] }
+        let inspection = cars.reduce(0) {
+            let ticket = ServiceTicket.inspection($1.0, isPremium: $1.1)
+            return $0 + (handled ? ticket.gross : ticket.outsourced.gross)
+        }
+        let checkup = handled ? cars.reduce(0) { $0 + ServiceTicket.checkup($1.0, isPremium: $1.1).gross } : 0
+        return (Double(inspection) / Double(cars.count), Double(checkup) / Double(cars.count))
+    }
+
+    /// 直近12週の販売ペース。実績が短いうちは、週1台を4週分混ぜて振れを抑える。
+    private func weeklySalesPace(of store: Store) -> Double {
+        let results = reports.prefix(12).flatMap(\.storeResults).filter {
+            $0.storeID == store.id && ($0.revenue != 0 || $0.operatingProfit != 0)
+        }
+        return Double(results.reduce(4) { $0 + $1.sales }) / Double(results.count + 4)
+    }
+
+    private func afterServiceOutlook(for store: Store, weeklySales: Double, grossPerSale: Int) -> [AfterServiceMonth] {
+        let interval = ServiceCustomer.inspectionInterval
+        let remaining = ServiceCustomer.remainingInspection
+        let rates = ServiceCustomer.replacementRates
+        let handled = store.handlesInspections
+        let tickets = averageTickets(at: store, handled: handled)
+        let labor = handled
+            ? Double(store.employees.reduce(0) { $0 + ($1.assignment == .service ? $1.weeklyWorkCapacity : 0) }) : 0
+        let returnRates = [false, true].map(store.inspectionReturnRate(hadCheckup:))
+        let checkupRate = store.carePlan.checkupRate
+        // 車検を重ねた回数ごとに、車検までの残り週数で客を並べる。次の車検までに点検を受けた客は別に数える。
+        var waiting = rates.map { _ in Array(repeating: 0.0, count: interval + 1) }
+        var checked = waiting
+        for customer in store.customers {
+            let level = min(customer.inspections, rates.count - 1)
+            let week = min(interval, max(1, customer.inspectionTurn - turn))
+            if customer.hadCheckup { checked[level][week] += 1 } else { waiting[level][week] += 1 }
+        }
+        var months: [AfterServiceMonth] = []
+        for _ in 0..<120 {
+            var month = AfterServiceMonth()
+            for _ in 0..<4 {
+                var inspected = Array(repeating: 0.0, count: rates.count)
+                var sales = weeklySales
+                var checkups = 0.0
+                for level in rates.indices {
+                    waiting[level].removeFirst()
+                    checked[level].removeFirst()
+                    waiting[level].append(0)
+                    checked[level].append(0)
+                    let returned = waiting[level][0] * returnRates[0] + checked[level][0] * returnRates[1]
+                    waiting[level][0] = 0
+                    checked[level][0] = 0
+                    inspected[level] = returned * (1 - rates[level])
+                    let replaced = returned * rates[level] * Self.returningCustomerCloseRate
+                    month.replacementSales += replaced
+                    sales += replaced
+                    guard handled else { continue }
+                    for lead in ServiceCustomer.checkupLeads {
+                        let first = waiting[level][lead] * checkupRate
+                        checkups += first + checked[level][lead] * checkupRate
+                        waiting[level][lead] -= first
+                        checked[level][lead] += first
+                    }
+                }
+                let inspections = inspected.reduce(0, +)
+                let inHouse = min(inspections, max(0, labor - checkups) / 2)
+                month.inspections += inHouse
+                month.outsourcedInspections += inspections - inHouse
+                month.checkups += checkups
+                month.gross += inHouse * tickets.inspection
+                    + (inspections - inHouse) * Double(ServiceTicket.referralFee)
+                    + checkups * tickets.checkup
+                for level in rates.indices {
+                    waiting[min(level + 1, rates.count - 1)][interval] += inspected[level]
+                }
+                for week in remaining { waiting[0][week] += sales / Double(remaining.count) }
+            }
+            month.gross += month.replacementSales * Double(grossPerSale)
+            month.customers = (waiting + checked).reduce(0) { $0 + $1.reduce(0, +) }
+            months.append(month)
+        }
+        return months
+    }
+
+    /// 設備と人をそろえた後、今の見込みのペースで認定の条件が満ちるまでの週数。
+    private func weeksToCertification(
+        _ progress: SpecialtyProgress,
+        recentSales: Int,
+        weeklyOrders: Double,
+        weeklySales: Double
+    ) -> Int? {
+        guard !progress.isCertified else { return 0 }
+        func remaining(_ kind: SpecialtyRequirement.Kind) -> Double {
+            progress.requirements.first { $0.kind == kind }.map { Double(max(0, $0.target - $0.current)) } ?? 0
+        }
+        // 内製1件で店の技術が2、会社の技術が2の4分の1だけ伸びる。販売する車の改装も数える。
+        let weeklyProjects = weeklyOrders + weeklySales
+        func salesPoints(after week: Int) -> Double {
+            let kept = Double(recentSales) * max(0, 1 - Double(week) / 12)
+            return min(25, (kept + weeklySales * Double(min(12, week))) * 2.5)
+        }
+        return (1...96).first { week in
+            let projects = weeklyProjects * Double(week)
+            let sales = weeklySales * Double(week)
+            let recognition = projects * 2.5 * 0.35 + salesPoints(after: week) - salesPoints(after: 0)
+            return projects >= remaining(.projects) && projects * 2.5 >= remaining(.expertise)
+                && sales >= remaining(.sales) && recognition >= remaining(.recognition)
+        }
+    }
+
+    /// 今週の求人で整備の腕がもっとも良い人を、整備担当にした場合の姿。
+    private var technicianOutlook: StoreEmployee? {
+        var person = stores.first.flatMap { employeeCandidates(for: $0.id).max { $0.serviceSkill < $1.serviceSkill } }
+        person?.assignment = .service
+        return person
+    }
+
+    /// 今週の求人で、月給の割にもっとも多くの工数をこなす整備士。車検と点検には、改装ほどの腕は要らない。
+    private var inspectionTechnicianOutlook: StoreEmployee? {
+        let candidates = (stores.first.map { employeeCandidates(for: $0.id) } ?? []).filter { $0.serviceSkill >= 60 }
+        // 今週の整備士をもう雇っていれば、社内の整備士と同じ条件で見積もる。
+        let people = candidates.isEmpty ? stores.flatMap(\.employees).filter { $0.serviceSkill >= 60 } : candidates
+        return people.map {
+            var person = $0
+            person.assignment = .service
+            return person
+        }.max { $0.weeklyWorkCapacity * $1.monthlySalary < $1.weeklyWorkCapacity * $0.monthlySalary }
+    }
+
+    /// 採用候補の平均から見た、販売担当1名分の月給と週の工数。
+    private var salespersonOutlook: (salary: Int, capacity: Int) {
+        let candidates = stores.first.map { employeeCandidates(for: $0.id) } ?? []
+        guard !candidates.isEmpty else { return (0, 0) }
+        return (
+            candidates.reduce(0) { $0 + $1.monthlySalary } / candidates.count,
+            candidates.reduce(0) { $0 + employeeWeeklyWorkCapacity(for: $1, assignment: .sales) } / candidates.count
+        )
+    }
+
+    /// 今週の求人で統率がもっとも高い人を店長にした場合の、手当込みの月給と接客に回せる工数。
+    var managerOutlook: (salary: Int, capacity: Int) {
+        guard var manager = stores.first.flatMap({
+            employeeCandidates(for: $0.id).max { $0.managementSkill < $1.managementSkill }
+        }) else { return (0, 0) }
+        manager.assignment = .manager
+        return (manager.monthlyPay, manager.weeklyWorkCapacity - ManagerDuty.routineEffort)
+    }
+
+    /// 地区で売れ筋の3車種をそろえた想定在庫。
+    private func assumedInventory(in kind: DistrictKind, count: Int) -> [InventoryBatch] {
+        let categories = recommendedCategories(for: kind).prefix(3)
+        return categories.enumerated().compactMap { offset, category in
+            let units = count / categories.count + (offset < count % categories.count ? 1 : 0)
+            guard units > 0 else { return nil }
+            return InventoryBatch(modelID: "", category: category, count: units, modelYear: year - 3, mileage: 40_000, acquiredTurn: turn)
+        }
+    }
+
+    /// 建設中の店も開店後の姿で数え、続けて投資するときの客の取り合いを見落とさない。
+    private var planningEntrants: [MarketEntrant] {
+        stores.compactMap { store in
+            guard !store.isOperational, let plot = plot(id: store.plotID) else { return marketEntrant(store) }
+            var opened = store
+            opened.inventory = assumedInventory(in: plot.district, count: Self.plannedOpeningStock)
+            return marketEntrant(opened)
+        }
+    }
+
+    /// 来店1人あたりの成約率。直近12週の実績に、標準の18%を4週分混ぜて振れを抑える。
+    private func visitCloseRate(for storeID: UUID?, weeklyVisits: Double) -> Double {
+        let standard = 0.18
+        guard weeklyVisits > 0 else { return standard }
+        let results = reports.prefix(12).flatMap { report in
+            report.storeResults.filter {
+                (storeID == nil || $0.storeID == storeID) && ($0.revenue != 0 || $0.operatingProfit != 0)
+            }
+        }
+        let storeCount = storeID == nil ? max(1, stores.filter(\.isOperational).count) : 1
+        let weeks = Double(results.count) / Double(storeCount)
+        let sales = Double(results.reduce(0) { $0 + $1.sales })
+        let rate = (sales + standard * weeklyVisits * 4) / (weeklyVisits * (weeks + 4))
+        return min(0.60, max(0.08, rate))
+    }
+
+    /// 店頭での1台あたり粗利。直近12週に3台以上売れていれば実績、なければ在庫の売値から見積もる。
+    private var retailGrossPerCar: (amount: Int, isRecorded: Bool) {
+        let gross = reports.prefix(12).flatMap(\.vehicleTransactions).compactMap { record -> (count: Int, gross: Int)? in
+            guard case .sale(_, _, _, _, _, _, _, _, let count, let detail) = record,
+                  !["AA出品", "法人一括販売"].contains(detail.channel) else { return nil }
+            return (count, detail.grossProfit)
+        }
+        let units = gross.reduce(0) { $0 + $1.count }
+        if units >= 3 { return (gross.reduce(0) { $0 + $1.gross } / units, true) }
+        let margins = stores.flatMap { store -> [Int] in
+            guard let plot = plot(id: store.plotID) else { return [] }
+            return store.inventory.filter { $0.count > 0 && !$0.isInWorkshop }.map {
+                saleQuote(for: $0, store: store, district: plot.district).price - $0.averageCost
+            }
+        }
+        if !margins.isEmpty { return (margins.reduce(0, +) / margins.count, false) }
+        return (averageStockCost / 4, false)
+    }
+
+    private var averageStockCost: Int {
+        let inventory = stores.flatMap(\.inventory)
+        let units = inventory.reduce(0) { $0 + $1.count }
+        guard units > 0 else {
+            return stores.first.flatMap { plot(id: $0.plotID) }
+                .flatMap { recommendedCategories(for: $0.district).first?.purchaseCost } ?? VehicleCategory.compact.purchaseCost
+        }
+        return inventory.reduce(0) { $0 + $1.averageCost * $1.count } / units
+    }
+
+    private func growthForecast(
+        investment: Int,
+        weeks: Int,
+        premisesCost: Int,
+        addedStock: Int,
+        payroll: Int,
+        addedCapacity: Int,
+        present: [MarketEntrant],
+        before: [MarketEntrant],
+        after: [MarketEntrant]
+    ) -> GrowthForecast {
+        func visits(_ entrants: [MarketEntrant]) -> [Double] {
+            entrants.map { expectedWeeklyVisits(to: $0, among: entrants, pool: typicalWeeklyBuyers) * visitRealization }
+        }
+        let visitsNow = visits(present)
+        let visitsBefore = visits(before)
+        let visitsAfter = visits(after)
+        let companyRate = visitCloseRate(for: nil, weeklyVisits: visitsNow.reduce(0, +))
+        let rates = Dictionary(uniqueKeysWithValues: zip(present, visitsNow).map {
+            ($0.store.id, $0.store.isOperational ? visitCloseRate(for: $0.store.id, weeklyVisits: $1) : companyRate)
+        })
+        // 来店と同じく、建設中の店も開店後の姿で数える。
+        let currentCapacity = Self.ownerBaseWorkCapacity
+            - Self.oversightEffort(unmanagedStores: stores.filter { $0.manager == nil }.count)
+            + stores.reduce(0) { $0 + staffSalesWorkCapacity(of: $1) }
+
+        // 商談の工数が足りない分は接客できず、販売にならない。
+        func outlook(_ entrants: [MarketEntrant], _ visits: [Double], extraCapacity: Int) -> (sales: Double, handled: Double) {
+            let workload = zip(entrants, visits).reduce(0.0) { result, item in
+                let stock = item.0.store.inventory.filter { $0.count > 0 }
+                let units = stock.reduce(0) { $0 + $1.count }
+                let effort = units > 0
+                    ? Double(stock.reduce(0) { $0 + salesWorkEffort(for: $1.category) * $1.count }) / Double(units)
+                    : 1.5
+                return result + item.1 * effort
+            }
+            let capacity = Double(max(0, currentCapacity + extraCapacity))
+            let handled = min(1, capacity / max(1, workload))
+            let sales = zip(entrants, visits).reduce(0.0) { result, item in
+                let rate = rates[item.0.store.id] ?? companyRate
+                return result + min(Double(item.0.displayedStock), item.1 * 4 * rate * handled)
+            }
+            return (sales, handled)
+        }
+        let now = outlook(present, visitsNow, extraCapacity: 0)
+        let unchanged = outlook(before, visitsBefore, extraCapacity: 0)
+        let planned = outlook(after, visitsAfter, extraCapacity: addedCapacity)
+        let weeklyError = leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25
+        let gross = retailGrossPerCar
+        return GrowthForecast(
+            investment: investment,
+            weeks: weeks,
+            addedStock: addedStock,
+            addedStockCost: addedStock * averageStockCost,
+            premisesCost: premisesCost,
+            payroll: payroll,
+            grossPerCar: gross.amount,
+            usesRecordedGross: gross.isRecorded,
+            weeklyVisitorsBefore: visitsBefore.reduce(0, +),
+            weeklyVisitorsAfter: visitsAfter.reduce(0, +),
+            addedMonthlySales: max(0, planned.sales - unchanged.sales),
+            stockOnlySales: max(0, unchanged.sales - now.sales),
+            // 投資の回収は先の長い予測なので、週次予測の2倍の誤差を見込む。
+            errorRate: min(0.60, weeklyError * 2),
+            lacksSalesCapacity: planned.handled < 0.95
+        )
     }
 
     func breakEvenSales(
@@ -2936,10 +3692,11 @@ final class GameEngine: ObservableObject {
             let candidateID = deterministicEmployeeID(seed: seed)
             guard !employedIDs.contains(candidateID) else { return nil }
 
+            // 店や週が違っても同じ人物像が並ばないよう、偏りのない乱数を使う。
             let randomSkill: (ClosedRange<Int>, Int) -> Int = { range, salt in
                 let count = range.upperBound - range.lowerBound + 1
                 return range.lowerBound
-                    + min(count - 1, Int(self.transactionRoll(seed: seed &+ salt) * Double(count)))
+                    + min(count - 1, Int(self.marketRoll(seed: seed &+ salt) * Double(count)))
             }
 
             // 毎週、販売・仕入・調査・整備の各専門家を最低1人ずつ紹介する。
@@ -2947,10 +3704,10 @@ final class GameEngine: ObservableObject {
             let specialtyRotation = (turn + store.plotID) % 4
             let primary = slot < 4
                 ? (slot + specialtyRotation) % 4
-                : min(3, Int(transactionRoll(seed: seed &+ 101) * 4))
+                : min(3, Int(marketRoll(seed: seed &+ 101) * 4))
             let careerTier = slot < 4
-                ? 1 + min(2, Int(transactionRoll(seed: seed &+ 107) * 3))
-                : min(3, Int(transactionRoll(seed: seed &+ 107) * 4))
+                ? 1 + min(2, Int(marketRoll(seed: seed &+ 107) * 3))
+                : min(3, Int(marketRoll(seed: seed &+ 107) * 4))
 
             let primaryRange: ClosedRange<Int>
             let commercialSupportRange: ClosedRange<Int>
@@ -2986,18 +3743,22 @@ final class GameEngine: ObservableObject {
                 skills.append(randomSkill(crossTrackRange, 387))
             }
 
+            // 統率は専門能力とは別の素質。整備一筋の技術者はやや低い。
+            let managementRange: ClosedRange<Int> = [18...42, 28...58, 36...70, 45...82][careerTier]
+            let managementSkill = max(15, randomSkill(managementRange, 457) - (primary == 3 ? 8 : 0))
+
             let compensationIndex = min(
                 EmployeeCompensationType.allCases.count - 1,
-                Int(transactionRoll(seed: seed &+ 601) * Double(EmployeeCompensationType.allCases.count))
+                Int(marketRoll(seed: seed &+ 601) * Double(EmployeeCompensationType.allCases.count))
             )
             let compensation = EmployeeCompensationType.allCases[compensationIndex]
             let surname = surnames[min(
                 surnames.count - 1,
-                Int(transactionRoll(seed: seed &+ 607) * Double(surnames.count))
+                Int(marketRoll(seed: seed &+ 607) * Double(surnames.count))
             )]
             let givenName = givenNames[min(
                 givenNames.count - 1,
-                Int(transactionRoll(seed: seed &+ 613) * Double(givenNames.count))
+                Int(marketRoll(seed: seed &+ 613) * Double(givenNames.count))
             )]
             var candidate = StoreEmployee(
                 id: candidateID,
@@ -3006,6 +3767,7 @@ final class GameEngine: ObservableObject {
                 procurementSkill: skills[1],
                 researchSkill: skills[2],
                 serviceSkill: skills[3],
+                managementSkill: managementSkill,
                 monthlySalary: 24,
                 commissionRate: compensation.commissionRate
             )
@@ -3297,44 +4059,34 @@ final class GameEngine: ObservableObject {
         ).finalCost
     }
 
+    /// 推奨改造をしたときの試算。仕入れた後に工房で見る数字と同じになる。
+    func purchaseProjectPreview(for item: PurchaseCase) -> WorkshopProjectPreview? {
+        guard let project = item.suggestedProjectKind,
+              var store = stores.first(where: { $0.id == item.storeID }) else { return nil }
+        // 値下げ方針は織り込み、高値設定の上乗せ分は仕入れの原資にしない。
+        store.priceIndex = min(1, store.priceIndex)
+        let vehicle = InventoryBatch(
+            modelID: item.modelID, category: item.category, count: 1, averageCost: item.askingPrice,
+            modelYear: item.modelYear, mileage: item.mileage, acquiredTurn: turn,
+            vehicleIssue: item.revealedIssue.map { VehicleIssueRecord(kind: $0, status: .disclosed) },
+            condition: item.condition, fault: item.fault, faultRevealed: item.faultRevealed
+        )
+        return workshopProjectPreview(for: vehicle, in: store, kind: project)
+    }
+
+    func purchaseExpectedSale(for item: PurchaseCase) -> Int {
+        purchaseProjectPreview(for: item)?.projectedSalePrice ?? item.expectedSaleAfterAppraisal
+    }
+
     func purchaseExpectedGrossProfit(for item: PurchaseCase) -> Int {
-        let assessment = purchaseAssessment(for: item)
-        let estimatedRepairCost: Int
-        if let project = item.suggestedProjectKind,
-           let store = stores.first(where: { $0.id == item.storeID }) {
-            let standardRestorationCost = restorationQuote(
-                category: item.category,
-                fault: item.fault,
-                condition: item.condition,
-                storeID: item.storeID
-            ).finalCost
-            let conversionBase = max(0, item.repairCost - standardRestorationCost)
-            let partner = OutsourcePartnerKind.partner(for: project)
-            let activeInventoryProjects = store.inventory.filter {
-                $0.workshopProject?.outsourced == false
-                    && $0.workshopProject?.kind.usesCustomizationBay == project.usesCustomizationBay
-            }.count
-            let activeCustomerProjects = project.usesCustomizationBay
-                ? customerCustomizationOrders.filter { $0.storeID == store.id && $0.status == .active }.count
-                : 0
-            let canDoInHouse = store.bays(for: project) > activeInventoryProjects + activeCustomerProjects
-                && store.employees.contains(where: { $0.assignment == .service })
-            let staffDiscount = canDoInHouse ? employeeServiceCostDiscount(for: item.storeID) : 0
-            let facilityDiscount = canDoInHouse ? 30 : 0
-            let finalRate = max(30, 100 - staffDiscount - facilityDiscount)
-            let conversionCost = Int(
-                (Double(conversionBase) * partner.costMultiplier * Double(finalRate) / 100).rounded()
-            )
-            estimatedRepairCost = item.asIsRepairCost
-                + conversionCost
-                + assessment.repairCostRange.upperBound
-        } else {
-            estimatedRepairCost = assessment.repairCostRange.upperBound
+        if let preview = purchaseProjectPreview(for: item) {
+            // 仕入れてすぐ改造に入るので、店頭向けの修繕費はかからない。
+            return (preview.projectedSalePrice - item.askingPrice - preview.cost) * item.lotCount
         }
         // 値下げ方針は織り込み、高値設定の上乗せ分は仕入れの原資にしない。
         let priceIndex = stores.first(where: { $0.id == item.storeID })?.priceIndex ?? 1
         let retail = Int(Double(item.expectedSaleAfterAppraisal) * min(1, priceIndex))
-        return (retail - item.askingPrice - estimatedRepairCost) * item.lotCount
+        return (retail - item.askingPrice - purchaseAssessment(for: item).repairCostRange.upperBound) * item.lotCount
     }
 
     func assignedEmployees(storeID: UUID, assignment: EmployeeAssignment) -> [StoreEmployee] {
@@ -4154,7 +4906,18 @@ final class GameEngine: ObservableObject {
         let skillRisk = Double(employee.overallSkill - 70) * 0.0015
         let salaryRisk = Double(max(0, marketSalary - employee.recentTotalCompensation)) * 0.004
         let retention = Double(max(0, employee.recentTotalCompensation - marketSalary)) * 0.003
-        return min(0.12, max(0, 0.01 + skillRisk + salaryRisk - retention))
+        return min(0.12, max(0, 0.01 + skillRisk + salaryRisk - retention)) * managerRetentionFactor(for: employee)
+    }
+
+    /// 店長のいる店では、統率が高いほど店員が辞めにくい。店長本人には効かない。
+    private func managerRetentionFactor(for employee: StoreEmployee) -> Double {
+        guard employee.assignment != .manager,
+              let manager = stores.first(where: { $0.employees.contains { $0.id == employee.id } })?.manager else { return 1 }
+        return managerRetentionFactor(manager)
+    }
+
+    func managerRetentionFactor(_ manager: StoreEmployee) -> Double {
+        interpolatedEmployeeEffect(score: Double(manager.managementSkill), low: 0.95, high: 0.50)
     }
 
     var rivalTalentOffers: [RivalTalentOffer] {
@@ -4319,7 +5082,8 @@ final class GameEngine: ObservableObject {
     func fireEmployee(_ employeeID: UUID, from storeID: UUID) -> Bool {
         guard let index = stores.firstIndex(where: { $0.id == storeID }),
               let employeeIndex = stores[index].employees.firstIndex(where: { $0.id == employeeID }) else { return false }
-        stores[index].employees.remove(at: employeeIndex)
+        let employee = stores[index].employees.remove(at: employeeIndex)
+        lowerStaffingPlan(for: employee.assignment, storeIndex: index)
         save()
         return true
     }
@@ -4335,9 +5099,85 @@ final class GameEngine: ObservableObject {
     func assignEmployee(_ employeeID: UUID, at storeID: UUID, to assignment: EmployeeAssignment) -> Bool {
         guard let storeIndex = stores.firstIndex(where: { $0.id == storeID }),
               let employeeIndex = stores[storeIndex].employees.firstIndex(where: { $0.id == employeeID }) else { return false }
+        let previous = stores[storeIndex].employees[employeeIndex].assignment
+        guard previous != assignment else { return true }
+        // 店長は1店に1人。前の店長は入れ替わりで、新しい店長がいた担当に就く。
+        if assignment == .manager,
+           let former = stores[storeIndex].employees.firstIndex(where: { $0.assignment == .manager }) {
+            stores[storeIndex].employees[former].assignment = previous
+        } else {
+            lowerStaffingPlan(for: previous, storeIndex: storeIndex)
+        }
         stores[storeIndex].employees[employeeIndex].assignment = assignment
+        raiseStaffingPlan(for: assignment, storeIndex: storeIndex)
         save()
         return true
+    }
+
+    /// 人員計画は、オーナーが自分で決めた配置に合わせて動かす。
+    /// 引き抜きによる退職では動かさないので、その差が欠員として残る。
+    private func raiseStaffingPlan(for role: EmployeeAssignment, storeIndex: Int) {
+        guard EmployeeAssignment.staffedRoles.contains(role) else { return }
+        stores[storeIndex].staffingPlan[role] = max(
+            stores[storeIndex].staffingPlan[role, default: 0], stores[storeIndex].headcount(role)
+        )
+    }
+
+    private func lowerStaffingPlan(for role: EmployeeAssignment, storeIndex: Int) {
+        guard let planned = stores[storeIndex].staffingPlan[role], planned > 0 else { return }
+        stores[storeIndex].staffingPlan[role] = planned - 1
+    }
+
+    func setStaffingPlan(_ count: Int, for role: EmployeeAssignment, at storeID: UUID) {
+        guard EmployeeAssignment.staffedRoles.contains(role),
+              let index = stores.firstIndex(where: { $0.id == storeID }) else { return }
+        stores[index].staffingPlan[role] = min(maxEmployeesPerStore, max(stores[index].headcount(role), count))
+        save()
+    }
+
+    /// 担当はそのまま引き継ぐ。店長だけは、異動先に店長がいる場合があるので未配置で着任する。
+    @discardableResult
+    func transferEmployee(_ employeeID: UUID, from sourceID: UUID, to destinationID: UUID, keepsRole: Bool = true) -> Bool {
+        guard sourceID != destinationID,
+              let source = stores.firstIndex(where: { $0.id == sourceID }),
+              let destination = stores.firstIndex(where: { $0.id == destinationID }),
+              stores[destination].staff < maxEmployeesPerStore,
+              let employeeIndex = stores[source].employees.firstIndex(where: { $0.id == employeeID }) else { return false }
+        var employee = stores[source].employees.remove(at: employeeIndex)
+        lowerStaffingPlan(for: employee.assignment, storeIndex: source)
+        if !keepsRole || employee.assignment == .manager { employee.assignment = .unassigned }
+        stores[destination].employees.append(employee)
+        raiseStaffingPlan(for: employee.assignment, storeIndex: destination)
+        save()
+        return true
+    }
+
+    /// この店の店員、ほかの店の店員、今週の求人のいずれかを店長にする。
+    @discardableResult
+    func appointManager(_ employeeID: UUID, at storeID: UUID) -> Bool {
+        if let current = stores.first(where: { $0.employees.contains { $0.id == employeeID } }) {
+            guard current.id == storeID || transferEmployee(employeeID, from: current.id, to: storeID, keepsRole: false) else { return false }
+        } else {
+            guard hireEmployee(employeeID, for: storeID) else { return false }
+        }
+        return assignEmployee(employeeID, at: storeID, to: .manager)
+    }
+
+    /// 担当者のいる業務をまとめて社員運用にし、仕入れ指示がなければ標準の指示を出す。
+    func delegateOperations(at storeID: UUID) {
+        guard let index = stores.firstIndex(where: { $0.id == storeID }) else { return }
+        if stores[index].headcount(.sales) > 0 || stores[index].manager != nil { stores[index].salesControlMode = .employee }
+        if stores[index].headcount(.research) > 0 { stores[index].researchControlMode = .employee }
+        if stores[index].headcount(.service) > 0 { stores[index].serviceControlMode = .employee }
+        if stores[index].headcount(.procurement) > 0 {
+            stores[index].procurementControlMode = .employee
+            if procurementInstructions(for: storeID).isEmpty {
+                _ = createProcurementInstruction(
+                    storeID: storeID, totalBudget: 1_000, minimumGrossProfit: 30, categories: Set(VehicleCategory.allCases)
+                )
+            }
+        }
+        save()
     }
 
     @discardableResult
@@ -4357,6 +5197,8 @@ final class GameEngine: ObservableObject {
             stores[storeIndex].employees[employeeIndex].researchSkill = min(99, stores[storeIndex].employees[employeeIndex].researchSkill + 3)
         case .service:
             stores[storeIndex].employees[employeeIndex].serviceSkill = min(99, stores[storeIndex].employees[employeeIndex].serviceSkill + 3)
+        case .management:
+            stores[storeIndex].employees[employeeIndex].managementSkill = min(99, stores[storeIndex].employees[employeeIndex].managementSkill + 3)
         }
         stores[storeIndex].employees[employeeIndex].monthlySalary += 1
         stores[storeIndex].employees[employeeIndex].lastTrainingTurn = turn
@@ -4704,7 +5546,8 @@ final class GameEngine: ObservableObject {
         } ?? 0
         let campaignCloseBonus = store.inventorySaleCampaign?.tier.closeBonus ?? 0
         let vehicleEffect = preferenceEffect + catalogEffect + qualityEffect + yearEffect + mileageEffect + disclosedIssueEffect
-        let storeEffect = reputationEffect + expertiseEffect + facilityEffect + staffEffect + certificationEffect
+        let familiarityEffect = lead.isReturning ? Self.returningCustomerCloseBonus : 0
+        let storeEffect = reputationEffect + expertiseEffect + facilityEffect + staffEffect + certificationEffect + familiarityEffect
         let marketEffect = demandEffect + pricingEffect + specialtyEffect + competitiveEffect + directRivalEffect
         let baseChance = strategy.baseCloseChance + campaignCloseBonus + vehicleEffect + storeEffect + marketEffect
 
@@ -5035,10 +5878,7 @@ final class GameEngine: ObservableObject {
             stores[storeIndex].lastSales = stores[storeIndex].manualSalesThisWeek
             stores[storeIndex].lastRevenue = stores[storeIndex].pendingManualRevenue
             stores[storeIndex].lastProfit = stores[storeIndex].pendingManualRevenue - stores[storeIndex].pendingManualCOGS
-            stores[storeIndex].loyalCustomers = min(
-                250,
-                stores[storeIndex].loyalCustomers + loyalCustomerGain(store: stores[storeIndex], category: category)
-            )
+            stores[storeIndex].customers.append(serviceCustomer(buying: soldVehicle, seed: seed + 389))
             scheduleCustomerClaimIfNeeded(for: soldVehicle, customerID: lead.id, storeID: storeID, salePrice: preview.price, seed: seed + 401)
             stores[storeIndex].expertise.add(category: category, purpose: lead.purpose, points: 1)
             stores[storeIndex].lifetimeProductSales[marketProductKind(for: soldVehicle), default: 0] += 1
@@ -5133,33 +5973,63 @@ final class GameEngine: ObservableObject {
         negotiateManualSale(storeID: storeID, category: category, strategy: .smallDiscount)?.succeeded == true
     }
 
-    @discardableResult
-    func renovateStore(_ storeID: UUID, to newType: StoreType) -> Bool {
-        guard let index = stores.firstIndex(where: { $0.id == storeID }),
-              stores[index].isOperational,
-              !stores[index].isRenovating,
-              stores[index].type != newType,
-              newType.capacity >= stores[index].inventoryCount else { return false }
-        guard let primary = plot(id: stores[index].plotID) else { return false }
+    /// 改装の費用と可否。画面の表示と着工時の請求は、どちらもこの見積もりを使う。
+    func renovationQuote(for storeID: UUID, to newType: StoreType) -> RenovationQuote? {
+        guard let store = stores.first(where: { $0.id == storeID }),
+              let primary = plot(id: store.plotID) else { return nil }
+        let existingIDs = Set(store.plotIDs)
         let footprint = footprintPlots(
             startingAt: primary,
             type: newType,
-            mode: stores[index].acquisition,
-            occupiedBy: stores[index].id,
-            requiredExistingIDs: Set(stores[index].plotIDs)
+            mode: store.acquisition,
+            occupiedBy: store.id,
+            requiredExistingIDs: existingIDs
         )
-        guard footprint.count >= newType.requiredGridCells else { return false }
-        let existingIDs = Set(stores[index].plotIDs)
         let added = footprint.filter { !existingIDs.contains($0.id) }
-        let expansionLandCost = landAcquisitionCost(for: added, mode: stores[index].acquisition)
         let constructionBase = demolitionCost(for: added)
-            + max(600, max(0, newType.buildCost - stores[index].type.buildCost) * 65 / 100)
-        let cost = expansionLandCost + Int((Double(constructionBase) * economicCostMultipliers.construction).rounded())
-        guard cash >= cost else { return false }
+            + max(600, max(0, newType.buildCost - store.type.buildCost) * 65 / 100)
+        let addedRent = store.acquisition == .lease ? added.reduce(0) { $0 + $1.monthlyRent } : 0
+        let addedOverhead = Double(newType.monthlyFixedCost - store.type.monthlyFixedCost)
+            * economicCostMultipliers.storeOverhead
+        let obstacle: RenovationObstacle? = if !store.isOperational {
+            .notOpen
+        } else if store.isRenovating {
+            .underConstruction
+        } else if store.type == newType {
+            .sameType
+        } else if newType.capacity < store.inventoryCount {
+            .tooManyVehicles(limit: newType.capacity)
+        } else if !CityAssetCatalog.definition(for: newType.cityAssetID).allowedDistricts.contains(primary.district) {
+            .district(primary.district)
+        } else if footprint.count < newType.requiredGridCells {
+            .noAdjacentLand(cells: max(1, newType.requiredGridCells - store.plotIDs.count))
+        } else {
+            nil
+        }
+        return RenovationQuote(
+            type: newType,
+            footprint: footprint,
+            addedPlots: added,
+            landCost: landAcquisitionCost(for: added, mode: store.acquisition),
+            constructionCost: Int((Double(constructionBase) * economicCostMultipliers.construction).rounded()),
+            monthlyCostIncrease: Int(addedOverhead.rounded()) + addedRent,
+            weeks: newType.renovationMonths(from: store.type),
+            obstacle: obstacle
+        )
+    }
+
+    @discardableResult
+    func renovateStore(_ storeID: UUID, to newType: StoreType) -> Bool {
+        guard let index = stores.firstIndex(where: { $0.id == storeID }),
+              let quote = renovationQuote(for: storeID, to: newType),
+              quote.obstacle == nil,
+              cash >= quote.cost else { return false }
+        let cost = quote.cost
+        let added = quote.addedPlots
         cash -= cost
         finance.investingCF -= cost
         stores[index].pendingType = newType
-        stores[index].plotIDs = footprint.map(\.id)
+        stores[index].plotIDs = quote.footprint.map(\.id)
         if stores[index].acquisition == .lease {
             stores[index].leaseContracts.append(contentsOf: added.map {
                 PlotLeaseContract(
@@ -5175,22 +6045,11 @@ final class GameEngine: ObservableObject {
             plots[plotIndex].occupant = .player(storeID: storeID)
             plots[plotIndex].structure = .vacant
         }
-        stores[index].renovationMonthsRemaining = newType.renovationMonths(from: stores[index].type)
+        stores[index].renovationMonthsRemaining = quote.weeks
         synchronizeParcelUse(for: stores[index])
         recordCityEvent(CityEvent(turn: turn, kind: .storeGrowth, title: "\(stores[index].name)が改装着工", detail: "\(newType.name)へ改装中。完成まで\(stores[index].renovationMonthsRemaining ?? 1)週間です", plotID: stores[index].plotID))
         recalculateAssets()
         assertGridOccupancyIntegrity()
-        save()
-        return true
-    }
-
-    func transferInventory(category: VehicleCategory, from sourceID: UUID, to destinationID: UUID) -> Bool {
-        guard sourceID != destinationID,
-              let source = stores.firstIndex(where: { $0.id == sourceID }),
-              let destination = stores.firstIndex(where: { $0.id == destinationID }),
-              stores[destination].inventoryCount + incomingCount(for: destinationID) < stores[destination].type.capacity,
-              let removed = removeInventory(category: category, count: 1, from: source) else { return false }
-        stores[destination].inventory.append(InventoryBatch(modelID: removed.modelID, category: category, count: 1, averageCost: removed.averageCost, quality: removed.quality, modelYear: removed.modelYear, mileage: removed.mileage, acquiredTurn: removed.acquiredTurn, vehicleIssue: removed.vehicleIssue))
         save()
         return true
     }
@@ -5201,14 +6060,50 @@ final class GameEngine: ObservableObject {
               let destination = stores.firstIndex(where: { $0.id == destinationID }),
               stores[destination].inventoryCount + incomingCount(for: destinationID) < stores[destination].type.capacity,
               let batchIndex = stores[source].inventory.firstIndex(where: { $0.id == inventoryID && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }) else { return false }
-        let unit = stores[source].inventory[batchIndex]
+        // 車の状態・故障・加工予定ごと移す。自動加工の見送りだけは移動元のベイ事情なので解除する。
+        var unit = stores[source].inventory[batchIndex].singleUnit()
+        unit.automaticServiceSkipped = false
         stores[source].inventory[batchIndex].count -= 1
         if stores[source].inventory[batchIndex].count == 0 {
             stores[source].inventory.remove(at: batchIndex)
         }
-        stores[destination].inventory.append(InventoryBatch(modelID: unit.modelID, category: unit.category, count: 1, averageCost: unit.averageCost, quality: unit.quality, modelYear: unit.modelYear, mileage: unit.mileage, acquiredTurn: unit.acquiredTurn, productState: unit.productState, productGrade: unit.productGrade, valueAddedInvestment: unit.valueAddedInvestment, vehicleIssue: unit.vehicleIssue))
+        stores[destination].inventory.append(unit)
         save()
         return true
+    }
+
+    /// 4週以上売れていない車のうち、ほかの店のほうが売れやすいものを、差の大きい順に挙げる。
+    func stockTransferIdeas(from sourceID: UUID, spareSlots: Int = 1) -> [StockTransferIdea] {
+        guard let source = stores.first(where: { $0.id == sourceID && $0.isOperational }) else { return [] }
+        let destinations = stores.filter { store in
+            store.id != sourceID && store.isOperational
+                && store.type.capacity - store.inventoryCount - incomingCount(for: store.id)
+                    - bidReservations.filter { $0.storeID == store.id }.count
+                    - networkAuctionBidReservations.filter { $0.storeID == store.id }.count >= spareSlots
+        }
+        guard !destinations.isEmpty else { return [] }
+        return source.inventory.compactMap { unit -> StockTransferIdea? in
+            guard unit.count > 0, !unit.isInWorkshop, !unit.isReserved, !unit.isProtectedFromAutomaticSales,
+                  inventoryAgeWeeks(for: unit) >= 4 else { return nil }
+            let current = stockAppeal(of: unit, at: source)
+            guard current > 0,
+                  let best = destinations.map({ (store: $0, appeal: stockAppeal(of: unit, at: $0)) })
+                    .max(by: { $0.appeal < $1.appeal }),
+                  best.appeal >= current * 1.3 else { return nil }
+            return StockTransferIdea(
+                unit: unit, sourceID: sourceID, destinationID: best.store.id, lift: best.appeal / current
+            )
+        }.sorted { $0.lift > $1.lift }
+    }
+
+    /// その店での売れやすさ。地区の需要と売値が高く、同じ車種区分の在庫が少ないほど大きい。
+    private func stockAppeal(of unit: InventoryBatch, at store: Store) -> Double {
+        guard let district = plot(id: store.plotID)?.district else { return 0 }
+        let similar = store.inventory.filter { $0.category == unit.category }.reduce(0) { $0 + $1.count }
+            - (store.inventory.contains { $0.id == unit.id } ? 1 : 0)
+            + inboundShipments.filter { $0.storeID == store.id && $0.category == unit.category }.reduce(0) { $0 + $1.count }
+        let price = saleQuote(for: unit, store: store, district: district).price
+        return vehicleDemand(unit.category, in: district) * Double(price) / (1 + 0.35 * Double(similar))
     }
 
     func regionalOperation(for cityID: String) -> RegionalOperation? {
@@ -5522,9 +6417,21 @@ final class GameEngine: ObservableObject {
         fulfillment requestedMode: WorkFulfillmentMode = .automatic
     ) -> WorkshopProjectPreview? {
         guard let store = stores.first(where: { $0.id == storeID }),
-              let plot = plot(id: store.plotID),
-              let batch = store.inventory.first(where: { $0.id == inventoryID && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }),
+              let batch = store.inventory.first(where: { $0.id == inventoryID && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }) else { return nil }
+        return workshopProjectPreview(for: batch, in: store, kind: kind, grade: requestedGrade, fulfillment: requestedMode)
+    }
+
+    /// まだ仕入れていない車も試算できるよう、在庫になくても受け付ける。
+    private func workshopProjectPreview(
+        for batch: InventoryBatch,
+        in store: Store,
+        kind: WorkshopProjectKind,
+        grade requestedGrade: SpecialtyProductGrade? = nil,
+        fulfillment requestedMode: WorkFulfillmentMode = .automatic
+    ) -> WorkshopProjectPreview? {
+        guard let plot = plot(id: store.plotID),
               let model = VehicleCatalog.entry(id: batch.modelID) else { return nil }
+        let storeID = store.id
         let proposedState = kind.productState ?? batch.productState
         let proposedProductKind = MarketProductKind.resolve(
             productState: proposedState,
@@ -5972,10 +6879,16 @@ final class GameEngine: ObservableObject {
         revenueToCollect += consignment.proceeds
         processInboundShipments(notes: &notes)
         processIntercityShipments(notes: &notes)
+        let servedByStore = serveReturningCustomers(notes: &notes)
+        let serviceGrossProfit = servedByStore.values.reduce(0) { $0 + $1.grossProfit }
+        revenueToCollect += serviceGrossProfit
         progressWorkshopProjects(notes: &notes)
         progressStoreProjects(notes: &notes)
         prepareCompetitorAuctionPlans()
         var automaticSalesByStore: [UUID: AutomaticSaleResult] = [:]
+        for index in stores.indices where stores[index].isOperational {
+            runStoreManager(for: index, notes: &notes)
+        }
         for index in stores.indices where stores[index].isOperational {
             progressAutomaticMarketing(for: index)
             resolveAutomaticService(for: index)
@@ -6018,12 +6931,15 @@ final class GameEngine: ObservableObject {
                 notes.append("\(stores[index].name)の社員販売：見送り・不成立のうち予算超過が\(automatic.overBudgetLosses)件、車両条件の不一致が\(automatic.vehicleMismatchLosses)件")
             }
 
+            let served = servedByStore[stores[index].id]
             let storeRevenue = stores[index].pendingManualRevenue
                 + stores[index].pendingCustomizationRevenue
                 + automatic.revenue
+                + (served?.revenue ?? 0)
             let storeCOGS = stores[index].pendingManualCOGS
                 + stores[index].pendingCustomizationCOGS
                 + automatic.costOfSales
+                + (served?.cost ?? 0)
             revenueToCollect += automatic.cashCollected
             if automatic.tradeIns > 0 {
                 notes.append("\(stores[index].name)社員：販売商談と同時に下取り車\(automatic.tradeIns)台を在庫化")
@@ -6033,7 +6949,7 @@ final class GameEngine: ObservableObject {
             let storeRent = stores[index].acquisition == .lease ? max(1, combinedRent / 4) : 0
             let weeklyAdvertising = stores[index].advertising / 4
             let weeklyFixedCost = Int((
-                Double(stores[index].type.monthlyFixedCost + stores[index].facilityMonthlyCost)
+                Double(stores[index].overheadMonthlyCost)
                     * economicCostMultipliers.storeOverhead / 4
             ).rounded())
             let storeDepreciation = (stores[index].type.buildCost + stores[index].facilityInvestment) / 960
@@ -6047,6 +6963,9 @@ final class GameEngine: ObservableObject {
                 stores[index].reviewCount == 0 ? "口コミ実績なし" : "来店客口コミ",
                 (stores[index].customerReviewAttraction(for: .buyer) - 1) * 5
             ))
+            if let draw = assortmentDraw(for: stores[index]), draw.localLift > 0 {
+                stores[index].causes.append(ResultCause("展示\(draw.displayedStock)台の品ぞろえ", draw.localLift * 5))
+            }
             stores[index].pendingManualSales = 0
             stores[index].pendingManualRevenue = 0
             stores[index].pendingManualCOGS = 0
@@ -6073,7 +6992,7 @@ final class GameEngine: ObservableObject {
 
         let fixed = stores.filter(\.isOperational).reduce(0) {
             $0 + Int((
-                Double($1.type.monthlyFixedCost + $1.facilityMonthlyCost)
+                Double($1.overheadMonthlyCost)
                     * economicCostMultipliers.storeOverhead / 4
             ).rounded())
         }
@@ -6176,6 +7095,7 @@ final class GameEngine: ObservableObject {
             customerClaims: claimCosts,
             operatingProfit: operatingProfit,
             cashChange: cashChange,
+            serviceGrossProfit: serviceGrossProfit,
             averageInventoryWeeks: averageInventoryWeeks,
             headline: headline,
             notes: notes,
@@ -6509,8 +7429,9 @@ final class GameEngine: ObservableObject {
     }
 
     func specialtyBrandProfile(for store: Store, productKind: MarketProductKind) -> SpecialtyBrandProfile {
-        let projectKind = brandProjectKind(for: productKind)
-        let expertise = min(100, store.expertise.project(projectKind) + companyExpertise.project(projectKind) * 0.25)
+        let projects = SpecialtyShop(productKind: productKind).map(\.projects)?
+            .filter { MarketProductKind.resolve(productState: $0.productState ?? .stock, isRareClassic: productKind == .collector) == productKind }
+        let expertise = specialtyExpertise(for: store, projects: projects ?? [brandProjectKind(for: productKind)])
         let recentSales = store.segmentRecords.reduce(0) { total, item in
             guard item.key.productKind == productKind else { return total }
             return total + item.value
@@ -6558,108 +7479,117 @@ final class GameEngine: ObservableObject {
             }
     }
 
-    func specialtyCertificationTier(for store: Store, productKind: MarketProductKind) -> Int {
-        guard store.certifiedSpecialties.contains(productKind),
-              isSpecialtyCertificationActive(for: store, productKind: productKind) else { return 0 }
-        let recognition = max(40, specialtyBrandProfile(for: store, productKind: productKind).recognition)
-        if recognition >= 80 { return 3 }
-        if recognition >= 60 { return 2 }
-        return 1
+    // MARK: 専門店の認定
+
+    private func specialtyExpertise(for store: Store, projects: [WorkshopProjectKind]) -> Double {
+        min(100, projects.reduce(0) { $0 + store.expertise.project($1) + companyExpertise.project($1) * 0.25 })
     }
 
-    private func isSpecialtyCertificationActive(for store: Store, productKind: MarketProductKind) -> Bool {
-        let hasTechnician = store.employees.contains { $0.assignment == .service }
-        switch productKind {
-        case .sportTuned:
-            return hasTechnician
-                && store.facilities.contains(.customWorkshop)
-                && store.marketPolicy.priorityCategories.contains(.sports)
-                && store.marketPolicy.targetPurpose == .performance
-        case .collector:
-            return hasTechnician && store.facilities.contains(.serviceWorkshop)
-        default:
-            return false
+    /// 専門店が扱う車種。
+    func specialtyCategories(for shop: SpecialtyShop) -> [VehicleCategory] {
+        nicheCategories(for: shop.productKinds[0])
+    }
+
+    private func matchesPolicy(_ policy: StoreMarketPolicy, shop: SpecialtyShop) -> Bool {
+        (shop.purposes.isEmpty || shop.purposes.contains(policy.targetPurpose))
+            && !policy.priorityCategories.isDisjoint(with: specialtyCategories(for: shop))
+    }
+
+    /// 認定の条件に合い、持ち込みの依頼も届く方針か。
+    func receivesOrders(_ policy: StoreMarketPolicy, for shop: SpecialtyShop) -> Bool {
+        matchesPolicy(policy, shop: shop) && shop.orderPurposes.contains(policy.targetPurpose)
+    }
+
+    /// 次週から専門店の方針に切り替わる予定か。
+    func isPreparing(_ shop: SpecialtyShop, at store: Store) -> Bool {
+        store.pendingMarketPolicy.map { receivesOrders($0, for: shop) } == true
+    }
+
+    /// 狙う用途と重点車種だけを、専門店に合わせて変える。
+    private func focused(_ policy: StoreMarketPolicy, on shop: SpecialtyShop) -> StoreMarketPolicy {
+        guard !receivesOrders(policy, for: shop) else { return policy }
+        var focused = policy
+        if !shop.orderPurposes.contains(policy.targetPurpose) { focused.targetPurpose = shop.orderPurposes[0] }
+        focused.priorityCategories = Set(specialtyCategories(for: shop).prefix(3))
+        focused.normalize()
+        return focused
+    }
+
+    /// 店の方針を専門店に合わせる。反映は次週から。
+    func focusStore(_ storeID: UUID, on shop: SpecialtyShop) {
+        guard let index = stores.firstIndex(where: { $0.id == storeID }) else { return }
+        let policy = focused(stores[index].pendingMarketPolicy ?? stores[index].marketPolicy, on: shop)
+        stores[index].pendingMarketPolicy = policy == stores[index].marketPolicy ? nil : policy
+        save()
+    }
+
+    func specialtyProgress(for store: Store, shop: SpecialtyShop) -> SpecialtyProgress {
+        let recognition = shop.productKinds.map { specialtyBrandProfile(for: store, productKind: $0).recognition }.max() ?? 0
+        let classicStock = store.inventory.reduce(0) { $0 + ($1.isRareClassic ? $1.count : 0) }
+        // 費用の軽いものから並べ、高額な設備は実績ができてから考えてもらう。
+        let requirements = [
+            SpecialtyRequirement(kind: .policy, current: matchesPolicy(store.marketPolicy, shop: shop) ? 1 : 0, target: 1),
+            SpecialtyRequirement(kind: .projects, current: shop.projects.reduce(0) { $0 + (store.completedProjects[$1] ?? 0) }, target: shop.requiredProjects),
+            SpecialtyRequirement(kind: .sales, current: shop.productKinds.reduce(0) { $0 + (store.lifetimeProductSales[$1] ?? 0) }, target: shop.requiredSales),
+            SpecialtyRequirement(kind: .classicStock, current: classicStock, target: shop.requiredClassicStock),
+            SpecialtyRequirement(kind: .technician, current: store.employees.filter { $0.assignment == .service }.count, target: 1),
+            SpecialtyRequirement(kind: .facility, current: store.facilities.contains(shop.facility) ? 1 : 0, target: 1),
+            SpecialtyRequirement(kind: .expertise, current: Int(specialtyExpertise(for: store, projects: shop.projects)), target: shop.requiredExpertise),
+            SpecialtyRequirement(kind: .recognition, current: recognition, target: SpecialtyShop.requiredRecognition)
+        ].filter { $0.target > 0 }
+        let isCertified = !store.certifiedSpecialties.isDisjoint(with: shop.productKinds)
+        let isActive = isCertified && requirements.allSatisfy {
+            ![.policy, .technician, .facility].contains($0.kind) || $0.isMet
         }
+        return SpecialtyProgress(
+            shop: shop,
+            isCertified: isCertified,
+            tier: isActive ? (recognition >= 80 ? 3 : recognition >= 60 ? 2 : 1) : 0,
+            recognition: recognition,
+            requirements: requirements
+        )
+    }
+
+    /// 効果が出ている専門店の認定。複数あれば認定Lv.の高いもの。
+    func activeSpecialty(of store: Store) -> SpecialtyProgress? {
+        guard !store.certifiedSpecialties.isEmpty else { return nil }
+        return SpecialtyShop.allCases.map { specialtyProgress(for: store, shop: $0) }
+            .filter { $0.tier > 0 }
+            .max { $0.tier < $1.tier }
+    }
+
+    func specialtyCertificationTier(for store: Store, productKind: MarketProductKind) -> Int {
+        guard store.certifiedSpecialties.contains(productKind),
+              let shop = SpecialtyShop(productKind: productKind) else { return 0 }
+        return specialtyProgress(for: store, shop: shop).tier
     }
 
     private func updateSpecialtyCertifications(notes: inout [String]) {
         for storeIndex in stores.indices where stores[storeIndex].isOperational {
-            let store = stores[storeIndex]
-            let hasTechnician = store.employees.contains { $0.assignment == .service }
-            if !store.certifiedSpecialties.contains(.sportTuned) {
-                let tuningExpertise = [
-                    WorkshopProjectKind.streetTuning,
-                    .driftTuning,
-                    .circuitTuning
-                ].reduce(0.0) {
-                    $0 + store.expertise.project($1) + companyExpertise.project($1) * 0.25
-                }
-                let completedTuning = [
-                    WorkshopProjectKind.streetTuning,
-                    .driftTuning,
-                    .circuitTuning
-                ].reduce(0) { $0 + (store.completedProjects[$1] ?? 0) }
-                let recognition = specialtyBrandProfile(for: store, productKind: .sportTuned).recognition
-                if store.marketPolicy.priorityCategories.contains(.sports),
-                   store.marketPolicy.targetPurpose == .performance,
-                   store.facilities.contains(.customWorkshop),
-                   hasTechnician,
-                   tuningExpertise >= 20,
-                   completedTuning >= 3,
-                   (store.lifetimeProductSales[.sportTuned] ?? 0) >= 2,
-                   recognition >= 40 {
-                    stores[storeIndex].certifiedSpecialties.insert(.sportTuned)
-                    notes.append("\(store.name)がスポーツ専門店として認定されました")
-                    recordCityEvent(CityEvent(
-                        turn: turn,
-                        kind: .milestone,
-                        title: "スポーツ専門店認定",
-                        detail: "\(store.name)に地区外からの指名客・買取紹介・持ち込み改造が増えます",
-                        district: plot(id: store.plotID)?.district,
-                        plotID: store.plotID
-                    ))
-                }
-            }
-
-            if !store.certifiedSpecialties.contains(.collector) {
-                let refurbishmentExpertise = store.expertise.project(.refurbishment)
-                    + companyExpertise.project(.refurbishment) * 0.25
-                let classicInventory = store.inventory
-                    .filter(\.isRareClassic)
-                    .reduce(0) { $0 + $1.count }
-                let recognition = specialtyBrandProfile(for: store, productKind: .collector).recognition
-                if store.facilities.contains(.serviceWorkshop),
-                   hasTechnician,
-                   refurbishmentExpertise >= 25,
-                   classicInventory >= 2,
-                   (store.completedProjects[.refurbishment] ?? 0) >= 1,
-                   recognition >= 40 {
-                    stores[storeIndex].certifiedSpecialties.insert(.collector)
-                    notes.append("\(store.name)がクラシック専門店として認定されました")
-                    recordCityEvent(CityEvent(
-                        turn: turn,
-                        kind: .milestone,
-                        title: "クラシック専門店認定",
-                        detail: "\(store.name)の希少車ネットワークが開通し、広域から指名客が訪れます",
-                        district: plot(id: store.plotID)?.district,
-                        plotID: store.plotID
-                    ))
-                }
+            for shop in SpecialtyShop.allCases {
+                let store = stores[storeIndex]
+                let progress = specialtyProgress(for: store, shop: shop)
+                guard !progress.isCertified, progress.next == nil else { continue }
+                stores[storeIndex].certifiedSpecialties.formUnion(shop.productKinds)
+                notes.append("\(store.name)が\(shop.name)として認定されました")
+                recordCityEvent(CityEvent(
+                    turn: turn,
+                    kind: .milestone,
+                    title: "\(shop.name)認定",
+                    detail: shop == .classic
+                        ? "\(store.name)の希少車ネットワークが開通し、広域から指名客が訪れます"
+                        : "\(store.name)に地区外からの指名客・買取紹介・持ち込み改造が増えます",
+                    district: plot(id: store.plotID)?.district,
+                    plotID: store.plotID
+                ))
             }
         }
     }
 
     private func certifiedSpecialtyCloseBonus(for store: Store, batch: InventoryBatch) -> Double {
         let productKind = marketProductKind(for: batch)
-        let tier = specialtyCertificationTier(for: store, productKind: productKind)
-        guard tier > 0 else { return 0 }
-        if productKind == .collector {
-            return [0, 0.07, 0.11, 0.15][tier]
-        }
-        if productKind == .sportTuned {
-            return [0, 0.05, 0.08, 0.12][tier]
-        }
-        return 0
+        guard let shop = SpecialtyShop(productKind: productKind) else { return 0 }
+        return shop.closeBonus(tier: specialtyCertificationTier(for: store, productKind: productKind))
     }
 
     func storeRecognitionScore(for store: Store) -> Int {
@@ -6679,6 +7609,7 @@ final class GameEngine: ObservableObject {
     }
 
     func derivedBusinessName(for store: Store) -> String {
+        if let specialty = activeSpecialty(of: store) { return specialty.shop.name }
         let category = VehicleCategory.allCases.map { (effectiveCategoryExpertise(for: store, category: $0), "\($0.name)に強い店") }
         let purpose = CustomerPurpose.allCases.map { (effectivePurposeExpertise(for: store, purpose: $0), "\($0.name)に強い店") }
         let project = WorkshopProjectKind.allCases.map {
@@ -6777,7 +7708,8 @@ final class GameEngine: ObservableObject {
 
     private func facilityMarketFactor(_ store: Store) -> Double {
         1 + min(0.24, Double(store.facilities.count) * 0.06)
-            + min(0.20, Double(store.loyalCustomers) * 0.004)
+            // 固定客の紹介。50組で上限に届く。
+            + min(0.20, Double(store.customers.count) * 0.004)
     }
 
     private func facilityCloseAdjustment(store: Store, category: VehicleCategory, origin: VehicleOrigin? = nil, purpose: CustomerPurpose? = nil) -> Double {
@@ -6801,11 +7733,6 @@ final class GameEngine: ObservableObject {
         purpose: CustomerPurpose
     ) -> Double {
         facilityCloseAdjustment(store: store, category: category, origin: origin, purpose: purpose)
-    }
-
-    private func loyalCustomerGain(store: Store, category: VehicleCategory) -> Int {
-        let facilityMatches = facilityCloseAdjustment(store: store, category: category) > 0
-        return store.marketPolicy.priorityCategories.contains(category) && facilityMatches ? 2 : 1
     }
 
     private func deterministicVariation(seed: Int) -> Double {
@@ -8456,7 +9383,9 @@ final class GameEngine: ObservableObject {
             }
             for employee in departures {
                 stores[storeIndex].employees.removeAll { $0.id == employee.id }
-                let detail = "\(employee.name)が競合店からの引き抜きに応じて退職しました。昇給で流出リスクを下げられます"
+                let detail = employee.assignment == .manager
+                    ? "店長の\(employee.name)が競合店からの引き抜きに応じて退職しました。次の店長を選んでください"
+                    : "\(employee.name)が競合店からの引き抜きに応じて退職しました。昇給で流出リスクを下げられます"
                 notes.append("\(stores[storeIndex].name)：\(detail)")
                 recordCityEvent(CityEvent(
                     turn: turn + 1,
@@ -8471,22 +9400,104 @@ final class GameEngine: ObservableObject {
         }
     }
 
+    /// 腕の良い整備担当から順に、使った工数を記録する。
+    private func recordServiceEffort(_ amount: Int, storeIndex: Int) {
+        let technicians = stores[storeIndex].employees.indices
+            .filter { stores[storeIndex].employees[$0].assignment == .service }
+            .sorted { stores[storeIndex].employees[$0].serviceSkill > stores[storeIndex].employees[$1].serviceSkill }
+        var remaining = amount
+        for index in technicians where remaining > 0 {
+            let allocation = min(remaining, stores[storeIndex].employees[index].remainingWorkEffort)
+            stores[storeIndex].employees[index].currentWeekPerformance.workEffortUsed += allocation
+            remaining -= allocation
+        }
+    }
+
+    /// 車検と点検の時期が来た固定客を迎える。整備担当の工数は、在庫の商品化より先に使う。
+    private func serveReturningCustomers(notes: inout [String]) -> [UUID: AfterServiceWeek] {
+        var weeks: [UUID: AfterServiceWeek] = [:]
+        replacementCustomers = [:]
+        for index in stores.indices where stores[index].isOperational && !stores[index].customers.isEmpty {
+            let store = stores[index]
+            let today = turn + 1
+            let capacity = store.handlesInspections ? store.weeklyWorkshopLabor : 0
+            let returnRates = [false, true].map(store.inspectionReturnRate(hadCheckup:))
+            var week = AfterServiceWeek(turn: today)
+            var labor = capacity
+            var remaining: [ServiceCustomer] = []
+            for (offset, visitor) in store.customers.enumerated() {
+                var customer = visitor
+                let seed = today * 15_013 + store.plotID * 331 + offset * 89
+                let isPremium = isPremiumVehicle(customer.modelID)
+                if customer.inspectionTurn <= today {
+                    guard marketRoll(seed: seed + 3) < returnRates[customer.hadCheckup ? 1 : 0] else {
+                        week.departures += 1
+                        continue
+                    }
+                    guard marketRoll(seed: seed + 5) >= customer.replacementRate else {
+                        week.replacements += 1
+                        replacementCustomers[store.id, default: []].append(customer)
+                        continue
+                    }
+                    var ticket = ServiceTicket.inspection(customer.category, isPremium: isPremium)
+                    if ticket.work <= labor {
+                        labor -= ticket.work
+                        week.inspections += 1
+                    } else {
+                        ticket = ticket.outsourced
+                        week.outsourcedInspections += 1
+                    }
+                    week.revenue += ticket.price
+                    week.cost += ticket.cost
+                    customer.inspections += 1
+                    customer.inspectionTurn = today + ServiceCustomer.inspectionInterval
+                    customer.hadCheckup = false
+                } else if customer.isCheckupDue(at: today), marketRoll(seed: seed + 7) < store.carePlan.checkupRate {
+                    let ticket = ServiceTicket.checkup(customer.category, isPremium: isPremium)
+                    if ticket.work <= labor {
+                        labor -= ticket.work
+                        week.checkups += 1
+                        week.revenue += ticket.price
+                        week.cost += ticket.cost
+                        customer.hadCheckup = true
+                    }
+                }
+                remaining.append(customer)
+            }
+            stores[index].customers = remaining
+            stores[index].afterServiceWeeks.insert(week, at: 0)
+            if stores[index].afterServiceWeeks.count > 12 { stores[index].afterServiceWeeks.removeLast() }
+            weeks[store.id] = week
+            recordServiceEffort(capacity - labor, storeIndex: index)
+            if let technician = store.employees.filter({ $0.assignment == .service }).max(by: { $0.serviceSkill < $1.serviceSkill }) {
+                updateEmployeePerformance(employeeID: technician.id, storeIndex: index) {
+                    $0.servicesCompleted += week.inspections + week.checkups
+                }
+            }
+            if let note = afterServiceNote(week) { notes.append("\(store.name)：\(note)") }
+            if week.replacements > 0 {
+                notes.append("\(store.name)：車検の時期を迎えた固定客\(week.replacements)組が、買い替えの商談に来ます")
+            }
+        }
+        return weeks
+    }
+
+    private func afterServiceNote(_ week: AfterServiceWeek) -> String? {
+        let inspections = week.inspections + week.outsourcedInspections
+        var visits: [String] = []
+        if inspections > 0 {
+            visits.append("車検\(inspections)件" + (week.outsourcedInspections > 0 ? "（うち\(week.outsourcedInspections)件は提携工場）" : ""))
+        }
+        if week.checkups > 0 { visits.append("点検・修理\(week.checkups)件") }
+        var parts: [String] = []
+        if !visits.isEmpty { parts.append("\(visits.joined(separator: "、"))で粗利\(week.grossProfit.currency)") }
+        if week.departures > 0 { parts.append("\(week.departures)組はよその店へ移りました") }
+        return parts.isEmpty ? nil : "固定客の整備 " + parts.joined(separator: "、")
+    }
+
     private func progressWorkshopProjects(notes: inout [String]) {
         for storeIndex in stores.indices {
             var labor = stores[storeIndex].weeklyWorkshopLabor
-            let technicianIndices = stores[storeIndex].employees.indices
-                .filter { stores[storeIndex].employees[$0].assignment == .service }
-                .sorted { stores[storeIndex].employees[$0].serviceSkill > stores[storeIndex].employees[$1].serviceSkill }
-            func recordServiceEffort(_ amount: Int) {
-                var remaining = amount
-                for employeeIndex in technicianIndices where remaining > 0 {
-                    let capacity = stores[storeIndex].employees[employeeIndex].weeklyWorkCapacity
-                    let used = stores[storeIndex].employees[employeeIndex].currentWeekPerformance.workEffortUsed
-                    let allocation = min(remaining, max(0, capacity - used))
-                    stores[storeIndex].employees[employeeIndex].currentWeekPerformance.workEffortUsed += allocation
-                    remaining -= allocation
-                }
-            }
             let ordered = stores[storeIndex].inventory.indices
                 .filter { stores[storeIndex].inventory[$0].workshopProject != nil }
                 .sorted { lhs, rhs in
@@ -8506,7 +9517,7 @@ final class GameEngine: ObservableObject {
                     let allocation = min(20, labor, project.remainingWork)
                     project.remainingWork -= allocation
                     labor -= allocation
-                    recordServiceEffort(allocation)
+                    recordServiceEffort(allocation, storeIndex: storeIndex)
                 } else if project.remainingWork <= 0, project.inspectionWeeksRemaining > 0 {
                     project.inspectionWeeksRemaining -= 1
                 }
@@ -8569,7 +9580,7 @@ final class GameEngine: ObservableObject {
                     let allocation = min(20, labor, customerCustomizationOrders[orderIndex].remainingWork)
                     customerCustomizationOrders[orderIndex].remainingWork -= allocation
                     labor -= allocation
-                    recordServiceEffort(allocation)
+                    recordServiceEffort(allocation, storeIndex: storeIndex)
                 } else if customerCustomizationOrders[orderIndex].remainingWork <= 0,
                           customerCustomizationOrders[orderIndex].inspectionWeeksRemaining > 0 {
                     customerCustomizationOrders[orderIndex].inspectionWeeksRemaining -= 1
@@ -8835,19 +9846,95 @@ final class GameEngine: ObservableObject {
         return result
     }
 
+    /// 店長が、任された仕事を週の工数の範囲で片づける。残った工数は接客に回る。
+    private func runStoreManager(for storeIndex: Int, notes: inout [String]) {
+        guard let manager = stores[storeIndex].manager else { return }
+        let storeID = stores[storeIndex].id
+        let mandate = stores[storeIndex].managerMandate
+        let week = turn + 1
+        var effort = manager.weeklyWorkCapacity - ManagerDuty.routineEffort
+        var finished: [ManagerActivity] = []
+        func finish(_ duty: ManagerDuty, _ detail: String) {
+            effort -= duty.effort
+            finished.append(ManagerActivity(turn: week, duty: duty, detail: detail))
+        }
+
+        if mandate.fillsVacancies, let role = stores[storeIndex].vacancies.first, effort >= ManagerDuty.hire.effort {
+            if let newcomer = recruit(for: role, storeID: storeID),
+               hireEmployee(newcomer.id, for: storeID),
+               assignEmployee(newcomer.id, at: storeID, to: role) {
+                finish(.hire, "\(role.name)担当に\(newcomer.name)を採用（月給\(newcomer.monthlySalary.currency)）")
+            } else {
+                notes.append("\(stores[storeIndex].name) 店長：\(role.name)担当の欠員は、条件に合う候補者がいないため来週も募集します")
+            }
+        }
+        if mandate.sharesStock {
+            // 自店の品ぞろえを崩さず、移動先の仕入れも妨げないよう展示枠を2台分残す。長期在庫は出品に回す。
+            for _ in 0..<2 where effort >= ManagerDuty.shareStock.effort {
+                guard stores[storeIndex].inventoryCount > ManagerMandate.minimumSharedStock,
+                      let idea = stockTransferIdeas(from: storeID, spareSlots: 3)
+                    .first(where: { inventoryAgeWeeks(for: $0.unit) < mandate.agedStockWeeks }),
+                      let destination = stores.first(where: { $0.id == idea.destinationID }),
+                      transferInventory(inventoryID: idea.unit.id, from: storeID, to: destination.id) else { break }
+                finish(.shareStock, "\(idea.unit.vehicleName)を\(destination.name)へ移動")
+            }
+        }
+        if mandate.clearsAgedStock {
+            let monthStart = week - (weekOfMonth - 1)
+            var remaining = mandate.monthlyClearanceLimit
+                - stores[storeIndex].managerActivities.filter { $0.duty == .clearStock && $0.turn >= monthStart }.count
+            while remaining > 0, effort >= ManagerDuty.clearStock.effort,
+                  let unit = stores[storeIndex].inventory
+                    .filter({
+                        $0.count > 0 && !$0.isInWorkshop && !$0.isReserved && !$0.isProtectedFromAutomaticSales
+                            && inventoryAgeWeeks(for: $0) >= mandate.agedStockWeeks
+                            && consignmentQuote(for: $0, store: stores[storeIndex]).proceeds > 0
+                    })
+                    .min(by: { $0.acquiredTurn < $1.acquiredTurn }),
+                  consignInventory(storeID: storeID, inventoryID: unit.id) {
+                remaining -= 1
+                finish(.clearStock, "\(unit.vehicleName)（保有\(inventoryAgeWeeks(for: unit))週）をAAへ出品")
+            }
+        }
+
+        updateEmployeePerformance(employeeID: manager.id, storeIndex: storeIndex) {
+            $0.workEffortUsed = manager.weeklyWorkCapacity - effort
+            $0.dutiesCompleted = finished.count
+        }
+        awardEmployeeExperience(
+            employeeID: manager.id, storeIndex: storeIndex, focus: .management,
+            successful: stores[storeIndex].lastProfit > 0
+        )
+        guard !finished.isEmpty else { return }
+        stores[storeIndex].managerActivities = Array((finished + stores[storeIndex].managerActivities).prefix(40))
+        notes.append("\(stores[storeIndex].name) 店長 \(manager.name)：\(finished.map(\.detail).joined(separator: "、"))")
+    }
+
+    /// 欠員に充てる候補。その担当の能力が60以上で、給与3か月分の現金がある場合だけ採る。
+    private func recruit(for role: EmployeeAssignment, storeID: UUID) -> StoreEmployee? {
+        employeeCandidates(for: storeID).map { candidate in
+            var placed = candidate
+            placed.assignment = role
+            return placed
+        }
+        .filter { $0.assignedSkill >= 60 && cash >= $0.monthlySalary * 3 }
+        .max { ($0.assignedSkill, -$0.monthlySalary) < ($1.assignedSkill, -$1.monthlySalary) }
+    }
+
     private func resolveAutomaticSales(for storeIndex: Int) -> AutomaticSaleResult {
         guard stores.indices.contains(storeIndex), stores[storeIndex].salesControlMode == .employee else { return AutomaticSaleResult() }
         let storeID = stores[storeIndex].id
         let handlers = stores[storeIndex].employees
             .filter { $0.assignment == .sales }
             .sorted { $0.salesComposite > $1.salesComposite }
+            + stores[storeIndex].employees.filter { $0.assignment == .manager }
         guard !handlers.isEmpty else { return AutomaticSaleResult() }
         var result = AutomaticSaleResult()
         let strategy: SaleNegotiationStrategy = .holdPrice
         var skipped: Set<UUID> = []
         var prices: [UUID: Int] = [:]
         for handler in handlers {
-            var remainingEffort = employeeWeeklyWorkCapacity(for: handler, assignment: .sales)
+            var remainingEffort = handler.remainingWorkEffort
             let leads = buyerLeads.filter { $0.storeID == storeID && !skipped.contains($0.id) }
             for lead in leads {
                 guard remainingEffort > 0 else { break }
@@ -8981,10 +10068,7 @@ final class GameEngine: ObservableObject {
                     $0.grossProfit += grossProfit
                     $0.commission += commission
                 }
-                stores[storeIndex].loyalCustomers = min(
-                    250,
-                    stores[storeIndex].loyalCustomers + loyalCustomerGain(store: stores[storeIndex], category: category)
-                )
+                stores[storeIndex].customers.append(serviceCustomer(buying: soldVehicle, seed: seed + 389))
                 stores[storeIndex].expertise.add(category: category, purpose: lead.purpose, points: 1)
                 stores[storeIndex].lifetimeProductSales[marketProductKind(for: soldVehicle), default: 0] += 1
                 companyExpertise.add(category: category, purpose: lead.purpose, points: 1)
@@ -9032,12 +10116,35 @@ final class GameEngine: ObservableObject {
             (employee.researchSkill, employee.researchExperience) = advanced(employee.researchSkill, employee.researchExperience)
         case .service:
             (employee.serviceSkill, employee.serviceExperience) = advanced(employee.serviceSkill, employee.serviceExperience)
+        case .management:
+            (employee.managementSkill, employee.managementExperience) = advanced(employee.managementSkill, employee.managementExperience)
         }
         let newOverall = employee.overallSkill
         if newOverall / 5 > oldOverall / 5 {
             employee.monthlySalary += 1
         }
         stores[storeIndex].employees[employeeIndex] = employee
+    }
+
+    private func serviceCustomer(buying batch: InventoryBatch, seed: Int) -> ServiceCustomer {
+        let remaining = ServiceCustomer.remainingInspection
+        return ServiceCustomer(
+            modelID: batch.modelID, category: batch.category, modelYear: batch.modelYear, mileage: batch.mileage,
+            quality: batch.quality, soldTurn: turn,
+            inspectionTurn: turn + remaining.lowerBound + Int(marketRoll(seed: seed) * Double(remaining.count))
+        )
+    }
+
+    /// 部品も工賃も高い車。
+    private func isPremiumVehicle(_ modelID: String) -> Bool {
+        guard let model = VehicleCatalog.entry(id: modelID) else { return false }
+        return model.origin == .imported || model.isRareClassic
+    }
+
+    func setCarePlan(_ plan: CustomerCarePlan, at storeID: UUID) {
+        guard let index = stores.firstIndex(where: { $0.id == storeID }) else { return }
+        stores[index].carePlan = plan
+        save()
     }
 
     private func scheduleCustomerClaimIfNeeded(for batch: InventoryBatch, customerID: UUID, storeID: UUID, salePrice: Int, seed: Int) {
@@ -9276,7 +10383,7 @@ final class GameEngine: ObservableObject {
     var procurementOperatingReserve: Int {
         let monthlyOverhead = stores.filter(\.isOperational).reduce(0) { subtotal, store in
             let rent = store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
-            let fixed = Double(store.type.monthlyFixedCost + store.facilityMonthlyCost)
+            let fixed = Double(store.overheadMonthlyCost)
                 * economicCostMultipliers.storeOverhead
             return subtotal + Int(fixed.rounded(.up)) + rent + store.advertising + monthlyPersonnelCost(for: store)
         }
@@ -9508,7 +10615,7 @@ final class GameEngine: ObservableObject {
             let seed = turn * 263 + item.modelYear * 7 + item.mileage / 500 + store.plotID * 109
             guard marketRoll(seed: seed) < visibility else { return nil }
             let expected = purchaseExpectedGrossProfit(for: item) / max(1, item.lotCount)
-            let reserve = Int((Double(item.expectedSaleAfterAppraisal) * reserveRate).rounded())
+            let reserve = Int((Double(purchaseExpectedSale(for: item)) * reserveRate).rounded())
             let decision = purchaseDecision(
                 item: item, expectedAtAsking: expected - reserve, minimum: policy.minimumGrossProfit
             )
@@ -9516,7 +10623,7 @@ final class GameEngine: ObservableObject {
             let preview = purchaseOffer(for: item, percent: percent, handler: handler)
             let cost = preview.price * item.lotCount
             guard cost <= min(policy.remainingBudget, availableCash) else { return nil }
-            let weight = plan.weight(category: item.category, retail: item.expectedSaleAfterAppraisal,
+            let weight = plan.weight(category: item.category, retail: purchaseExpectedSale(for: item),
                                      cost: cost, units: item.lotCount)
             guard weight > 0 else { return nil }
             return AutomaticProcurementCandidate(
@@ -9778,6 +10885,11 @@ final class GameEngine: ObservableObject {
     private func resolveAutomaticService(for storeIndex: Int) {
         guard stores.indices.contains(storeIndex), stores[storeIndex].serviceControlMode == .employee else { return }
         let storeID = stores[storeIndex].id
+        // 持ち込みは翌週には他店へ流れるので、在庫の改装より先に受ける。
+        for order in customizationOrders(for: storeID).sorted(by: { $0.expectedGrossProfit > $1.expectedGrossProfit })
+            where order.status == .pending && order.materialCost <= automaticProcurementFunds {
+            acceptCustomizationOrder(order.id)
+        }
         func projectKind(for batch: InventoryBatch) -> WorkshopProjectKind? {
             if let planned = batch.dispositionPlan.plannedProject { return planned }
             if batch.fault != .none { return .repair }
@@ -11631,6 +12743,88 @@ final class GameEngine: ObservableObject {
         completeTutorial()
     }
 
+#if DEBUG
+    /// 店員のそろった店、店長だけの店、誰もいない店を並べ、欠員と長期在庫も用意した3店舗。
+    private func prepareManagerDemo() {
+        cash = 12_000
+        for kind in [DistrictKind.highway, .station] {
+            guard let plot = plots.first(where: { $0.district == kind && isAvailable($0.occupant) && $0.development == nil }) else { continue }
+            _ = buildStore(on: plot, type: .small, mode: .lease, loanAmount: 20_000)
+        }
+        for index in stores.indices {
+            stores[index].openingMonthsRemaining = nil
+            if let kind = plot(id: stores[index].plotID)?.district, stores[index].inventory.isEmpty {
+                _ = buyInventory(category: recommendedCategories(for: kind)[0], count: 7, storeID: stores[index].id)
+            }
+            for unit in stores[index].inventory.indices {
+                stores[index].inventory[unit].acquiredTurn = [-14, -6, -13, -5][unit % 4]
+            }
+        }
+        guard stores.count > 1 else { return }
+        for role in [EmployeeAssignment.sales, .procurement] {
+            if let person = recruit(for: role, storeID: stores[0].id), hireEmployee(person.id, for: stores[0].id) {
+                _ = assignEmployee(person.id, at: stores[0].id, to: role)
+            }
+        }
+        for store in stores.prefix(2) {
+            guard let person = employeeCandidates(for: store.id).max(by: { $0.managementSkill < $1.managementSkill }) else { continue }
+            _ = appointManager(person.id, at: store.id)
+            delegateOperations(at: store.id)
+        }
+        setStaffingPlan(1, for: .research, at: stores[0].id)
+    }
+
+    /// 開店から数年たち、車検の時期を迎える固定客が大勢いる店。整備担当と整備工場はまだない。
+    private func prepareCustomerDemo() {
+        guard !stores.isEmpty else { return }
+        cash = 6_000
+        let models = VehicleCatalog.available(through: turn).filter { !$0.isRareClassic }
+        stores[0].customers = (0..<110).map { index in
+            let model = models[index * 37 % models.count]
+            return ServiceCustomer(
+                modelID: model.id, category: model.category, modelYear: year - 6, mileage: 52_000, quality: 0.82,
+                soldTurn: turn - 40 - index, inspectionTurn: turn + 1 + index * 7 % 95, inspections: index % 3
+            )
+        }
+        save()
+    }
+
+    /// 口コミと販売実績と設備がそろい、あと1件の改造で技術が認定に届くアウトドアの店。
+    private func prepareSpecialtyDemo() {
+        guard !stores.isEmpty else { return }
+        cash = 8_000
+        focusStore(stores[0].id, on: .outdoor)
+        applyPendingMarketPolicies()
+        stores[0].marketRepositioningWeeks = 0
+        stores[0].facilities.insert(.customWorkshop)
+        if var technician = technicianOutlook {
+            technician.assignment = .service
+            stores[0].employees.append(technician)
+        }
+        _ = buyInventory(category: .suv, count: 2, storeID: stores[0].id)
+        for index in stores[0].inventory.indices where stores[0].inventory[index].category == .suv {
+            stores[0].inventory[index].productState = .outdoor
+            stores[0].inventory[index].productGrade = .low
+        }
+        stores[0].expertise.add(project: .outdoorConversion, points: 18)
+        stores[0].completedProjects[.outdoorConversion] = 9
+        stores[0].lifetimeProductSales[.outdoor] = 7
+        if let district = plot(id: stores[0].plotID)?.district {
+            let key = MarketSegmentKey(district: district, category: .suv, purpose: .outdoor, productKind: .outdoor)
+            stores[0].segmentRecords[key] = [SegmentWeekRecord(turn: turn, playerSales: 7)]
+        }
+        for _ in 0..<12 {
+            recordCustomerReview(CustomerReview(
+                customerID: UUID(), createdTurn: turn, channel: .buyer, salesPriceScore: 88, vehicleScore: 90,
+                serviceScore: 88, overallScore: 88, comment: "遠出の相談に乗ってもらえました。"
+            ), storeIndex: 0)
+        }
+        stores[0].advertising = 300
+        generateWeeklyCustomerLeads()
+        save()
+    }
+#endif
+
     private func placeCompetitors() {
         let assignments: [(district: DistrictKind, competitorIndex: Int)] = [
             (.downtown, 0), (.station, 1), (.emerging, 2),
@@ -11866,7 +13060,6 @@ final class GameEngine: ObservableObject {
     ) {
         let key = MarketSegmentKey(district: district, category: category, purpose: purpose, productKind: productKind)
         let desiredGrade = requestedSpecialtyGrade(for: key, seed: seed + 263)
-        registerSegmentDemand(key)
         let preference: BuyerVehiclePreference = .category(category)
         let destination = assignedStore(
             in: district,
@@ -11878,6 +13071,7 @@ final class GameEngine: ObservableObject {
             seed: seed
         )
         guard case .player(let storeID) = destination else {
+            registerSegmentDemand(key)
             if case .deferred = destination {
                 registerSegmentUnmet(key)
             } else if !competitorHandlesBuyer(category: category, purpose: purpose, productKind: productKind, desiredGrade: desiredGrade, district: district, seed: seed) {
@@ -11885,13 +13079,20 @@ final class GameEngine: ObservableObject {
             }
             return
         }
-        buyerLeads.append(makeBuyerLead(
+        let lead = makeBuyerLead(
             storeID: storeID,
             preference: preference,
             purpose: purpose,
             productKind: productKind,
             grade: desiredGrade,
             seed: seed
+        )
+        buyerLeads.append(lead)
+        // 広域集客の客は、販売と同じく来店先の地区の需要として数える。
+        let marketDistrict = stores.first(where: { $0.id == storeID })
+            .flatMap { plot(id: $0.plotID)?.district } ?? district
+        registerSegmentDemand(MarketSegmentKey(
+            district: marketDistrict, category: category, purpose: purpose, productKind: productKind
         ))
         if let storeIndex = stores.firstIndex(where: { $0.id == storeID }) {
             stores[storeIndex].weeklyBuyerArrivals = stores[storeIndex].buyerArrivalsThisWeek + 1
@@ -12003,6 +13204,7 @@ final class GameEngine: ObservableObject {
         generateSpecialtyReferralPurchaseCases()
         generateCustomerCustomizationOrders()
         generateCertifiedSpecialtyDestinationLeads()
+        generateReplacementLeads()
 
         if let storeID = forceTutorialStoreID,
            let storeIndex = stores.firstIndex(where: { $0.id == storeID }),
@@ -12022,13 +13224,36 @@ final class GameEngine: ObservableObject {
         }
     }
 
+    /// 車検を通さずに買い替える固定客。今の車を下取りに出し、よその店とは見比べない。最初に応対する。
+    private func generateReplacementLeads() {
+        for index in stores.indices {
+            let store = stores[index]
+            guard let customers = replacementCustomers[store.id], let plot = plot(id: store.plotID) else { continue }
+            for (offset, customer) in customers.enumerated() {
+                let seed = turn * 31_013 + store.plotID * 547 + offset * 101
+                let category = marketRoll(seed: seed + 3) < 0.70
+                    ? customer.category
+                    : leadPreference(in: plot.district, seed: seed + 5).category ?? customer.category
+                var lead = makeBuyerLead(storeID: store.id, preference: .category(category), seed: seed)
+                lead.isReturning = true
+                lead.competitorOffer = nil
+                lead.tradeInVehicle = tradeInVehicle(of: customer, at: plot, storeID: store.id, seed: seed + 7)
+                buyerLeads.insert(lead, at: offset)
+                stores[index].weeklyBuyerArrivals += 1
+                registerSegmentDemand(segmentKey(for: lead))
+            }
+        }
+        replacementCustomers = [:]
+    }
+
     private func generateCertifiedSpecialtyDestinationLeads() {
         for storeIndex in stores.indices where stores[storeIndex].isOperational {
             let store = stores[storeIndex]
             guard let plot = plot(id: store.plotID) else { continue }
-            for productKind in [MarketProductKind.sportTuned, .collector] {
-                let tier = specialtyCertificationTier(for: store, productKind: productKind)
+            for shop in SpecialtyShop.allCases where !store.certifiedSpecialties.isDisjoint(with: shop.productKinds) {
+                let tier = specialtyProgress(for: store, shop: shop).tier
                 guard tier > 0 else { continue }
+                let productKind = specialtyProduct(of: shop, at: store)
                 let pool = referralModelPool(for: productKind, store: store)
                 guard !pool.isEmpty else { continue }
                 for offset in 0..<tier {
@@ -12038,9 +13263,11 @@ final class GameEngine: ObservableObject {
                         + (productKind == .collector ? 17 : 0)
                         + simulationSeed
                     let model = pool[abs(seed) % pool.count]
-                    let preference: BuyerVehiclePreference = productKind == .collector
-                        ? .exactModel(model.id)
-                        : detailedBuyerPreference(from: .category(.sports), seed: seed + 23)
+                    let preference: BuyerVehiclePreference = switch shop {
+                    case .classic: .exactModel(model.id)
+                    case .sports: detailedBuyerPreference(from: .category(.sports), seed: seed + 23)
+                    default: .category(model.category)
+                    }
                     let lead = makeBuyerLead(
                         storeID: store.id,
                         preference: preference,
@@ -12073,8 +13300,13 @@ final class GameEngine: ObservableObject {
         case .general, .family:
             let restorationExpertise = store.expertise.project(.refurbishment)
                 + companyExpertise.project(.refurbishment) * 0.25
-            return restorationExpertise >= 15 ? .collector : nil
+            return restorationExpertise >= Double(SpecialtyShop.classicOrderExpertise) ? .collector : nil
         }
+    }
+
+    /// 専門店がいま扱う商品。移動販売は景気でキッチンカーと入れ替わる。
+    private func specialtyProduct(of shop: SpecialtyShop, at store: Store) -> MarketProductKind {
+        specialtyReferralProduct(for: store).flatMap { shop.productKinds.contains($0) ? $0 : nil } ?? shop.productKinds[0]
     }
 
     private func referralProjectKind(for productKind: MarketProductKind, seed: Int) -> WorkshopProjectKind {
@@ -12152,7 +13384,9 @@ final class GameEngine: ObservableObject {
                 attempt += 1
                 guard store.marketPolicy.acceptedConditions.contains(sellerConditionBand(seed: seed)) else { continue }
                 let model = pool[abs(seed) % pool.count]
-                let project = referralProjectKind(for: productKind, seed: seed)
+                var project = referralProjectKind(for: productKind, seed: seed)
+                // コンパクトカーは車いす仕様にできない。
+                if project == .wheelchairConversion, model.category == .compact { project = .liftSeatConversion }
                 let key = MarketSegmentKey(
                     district: plot.district,
                     category: model.category,
@@ -12196,14 +13430,16 @@ final class GameEngine: ObservableObject {
         case .wheelchairConversion: (0.40, 8)
         case .mobileSalesConversion: (0.30, 6)
         case .kitchenCarConversion: (0.60, 10)
-        case .camperConversion: (1.80, 10)
+        case .camperConversion: (0.62, 10)
         case .workConversion: (0.22, 5)
         case .outdoorConversion: (0.18, 4)
-        case .refurbishment: (model.isRareClassic ? 0.52 : 0.28, 6)
+        case .refurbishment: (model.isRareClassic ? 0.32 : 0.28, 6)
         case .basicService: (0.06, 1)
         case .repair: (0.18, 3)
         }
-        let materialCost = max(20, Int(Double(model.referenceRetailPrice) * rateAndWork.0 * grade.costMultiplier))
+        // 旧車は相場の開きが大きいので、作業の見積もりは900万円の車を上限にする。
+        let quotedPrice = model.isRareClassic ? min(900, model.referenceRetailPrice) : model.referenceRetailPrice
+        let materialCost = max(20, Int(Double(quotedPrice) * rateAndWork.0 * grade.costMultiplier))
         let state = kind.productState ?? .stock
         let productKind = MarketProductKind.resolve(productState: state, isRareClassic: model.isRareClassic)
         let key = MarketSegmentKey(
@@ -12237,6 +13473,46 @@ final class GameEngine: ObservableObject {
         return (materialCost, work, revenue)
     }
 
+    /// 1週間に届く持ち込み改造の見込み件数。
+    private func expectedCustomizationOrders(
+        for productKind: MarketProductKind,
+        in district: DistrictKind,
+        weeklyBuyers: Double,
+        readiness: Double,
+        trend: Double,
+        tier: Int
+    ) -> Double {
+        let cap = productKind == .collector ? 4.0 : (productKind == .sportTuned ? 6.0 : 3.0)
+        return min(
+            cap,
+            0.35 + weeklyBuyers
+                * max(0.018, baseNicheDemandShare(for: productKind, in: district))
+                * readiness
+                * trend
+                * 0.75
+                * Double(tier + 1)
+        )
+    }
+
+    private func drawCustomizationOrder(
+        for productKind: MarketProductKind,
+        from pool: [VehicleCatalogEntry],
+        store: Store,
+        district: DistrictKind,
+        seed: Int
+    ) -> (model: VehicleCatalogEntry, kind: WorkshopProjectKind, grade: SpecialtyProductGrade, terms: (cost: Int, work: Int, revenue: Int)) {
+        let model = pool[abs(seed) % pool.count]
+        let kind = referralProjectKind(for: productKind, seed: seed)
+        let key = MarketSegmentKey(
+            district: district,
+            category: model.category,
+            purpose: productKind.customerPurpose,
+            productKind: productKind
+        )
+        let grade = requestedSpecialtyGrade(for: key, seed: seed + 809) ?? .low
+        return (model, kind, grade, customizationOrderTerms(kind: kind, grade: grade, model: model, store: store, district: district))
+    }
+
     private func generateCustomerCustomizationOrders() {
         for store in stores where store.isOperational
             && store.employees.contains(where: { $0.assignment == .service }) {
@@ -12246,8 +13522,6 @@ final class GameEngine: ObservableObject {
             guard store.facilities.contains(requiredFacility) else { continue }
             let readiness = specialtyReadiness(for: store, productKind: productKind)
             guard readiness >= 0.50 else { continue }
-            let certificationTier = specialtyCertificationTier(for: store, productKind: productKind)
-            let orderMultiplier = certificationTier > 0 ? certificationTier + 1 : 1
             let pool = referralModelPool(for: productKind, store: store)
             guard !pool.isEmpty else { continue }
             let representative = pool[abs(turn * 47 + store.plotID) % pool.count]
@@ -12257,32 +13531,23 @@ final class GameEngine: ObservableObject {
                 purpose: productKind.customerPurpose,
                 productKind: productKind
             )
-            let orderCap = productKind == .collector ? 4.0 : (productKind == .sportTuned ? 6.0 : 3.0)
-            let expected = min(
-                orderCap,
-                0.35 + Double(weeklyBuyerPool(in: plot.district))
-                    * max(0.018, baseNicheDemandShare(for: productKind, in: plot.district))
-                    * readiness
-                    * activeTrendMultiplier(for: key)
-                    * 0.75
-                    * Double(orderMultiplier)
+            let expected = expectedCustomizationOrders(
+                for: productKind,
+                in: plot.district,
+                weeklyBuyers: Double(weeklyBuyerPool(in: plot.district)),
+                readiness: readiness,
+                trend: activeTrendMultiplier(for: key),
+                tier: specialtyCertificationTier(for: store, productKind: productKind)
             )
             let whole = Int(expected.rounded(.down))
             let fractional = expected - Double(whole)
             let extra = transactionRoll(seed: turn * 23_021 + store.plotID * 419 + simulationSeed) < fractional ? 1 : 0
-            let count = min(Int(orderCap), whole + extra)
+            let count = whole + extra
             for offset in 0..<count {
                 let seed = turn * 23_123 + store.plotID * 431 + offset * 97 + simulationSeed
-                let model = pool[abs(seed) % pool.count]
-                let kind = referralProjectKind(for: productKind, seed: seed)
-                let gradeKey = MarketSegmentKey(
-                    district: plot.district,
-                    category: model.category,
-                    purpose: productKind.customerPurpose,
-                    productKind: productKind
+                let (model, kind, grade, terms) = drawCustomizationOrder(
+                    for: productKind, from: pool, store: store, district: plot.district, seed: seed
                 )
-                let grade = requestedSpecialtyGrade(for: gradeKey, seed: seed + 809) ?? .low
-                let terms = customizationOrderTerms(kind: kind, grade: grade, model: model, store: store, district: plot.district)
                 customerCustomizationOrders.append(CustomerCustomizationOrder(
                     id: UUID(),
                     storeID: store.id,
@@ -12321,10 +13586,12 @@ final class GameEngine: ObservableObject {
     ) -> VisitDestination {
         let forSeller = sellerCategory != nil
         var choices: [(destination: VisitDestination, weight: Double)] = []
-        for store in stores where store.isOperational && plot(id: store.plotID)?.district == kind {
-            guard let storePlot = plot(id: store.plotID) else { continue }
+        for store in stores where store.isOperational {
+            guard let entrant = marketEntrant(store) else { continue }
+            let storePlot = entrant.plot
             let weight: Double
             if forSeller {
+                guard storePlot.district == kind else { continue }
                 let freeCapacity = store.type.capacity - store.inventoryCount - incomingCount(for: store.id)
                 guard freeCapacity > 0 else { continue }
                 guard store.marketPolicy.acceptedConditions.contains(sellerConditionBand(seed: seed)) else { continue }
@@ -12338,6 +13605,8 @@ final class GameEngine: ObservableObject {
                         * sellerAttractionFactor(for: store, category: sellerCategory ?? .compact)
                 )
             } else {
+                let visit = visitWeight(of: entrant, in: kind)
+                guard visit > 0 else { continue }
                 let desiredCategory = buyerPreference?.category
                 let matchingInventory = store.inventory.reduce(0) { total, batch in
                     guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved,
@@ -12369,7 +13638,7 @@ final class GameEngine: ObservableObject {
                 )
                 let referral = regionalNicheLeaderKey(for: store) == desiredKey ? 1.10 : 1.0
                 let specialtyBrand = specialtyBrandAttractionMultiplier(for: store, key: desiredKey)
-                weight = storeMarketWeight(store, plot: storePlot)
+                weight = visit
                     * buyerAttractionFactor(for: store, category: desiredCategory, purpose: buyerPurpose)
                     * (store.marketPolicy.targetPurpose == buyerPurpose ? 1.18 : 0.92)
                     * nicheReadiness
@@ -12807,7 +14076,27 @@ final class GameEngine: ObservableObject {
         let category = sellerCategory(in: plot.district, seed: seed + 3)
         let model = vehicleModel(for: category, seed: seed + 5)
         let profile = usedVehicleProfile(for: model, seed: seed + 7, maximumAge: 14)
-        let quality = min(0.90, max(0.50, profile.quality - transactionRoll(seed: seed + 11) * 0.06))
+        return tradeInVehicle(
+            modelID: model.id, category: category, modelYear: profile.modelYear, mileage: profile.mileage,
+            quality: profile.quality, at: plot, storeID: storeID, seed: seed
+        )
+    }
+
+    /// 固定客が乗ってきた車。買ってから1年に8,000kmほど走り、状態も少しずつ下がる。
+    private func tradeInVehicle(of customer: ServiceCustomer, at plot: LandPlot, storeID: UUID, seed: Int) -> TradeInVehicle {
+        let years = Double(turn - customer.soldTurn) / 48
+        return tradeInVehicle(
+            modelID: customer.modelID, category: customer.category, modelYear: customer.modelYear,
+            mileage: customer.mileage + Int(years * 8_000), quality: customer.quality - years * 0.025,
+            at: plot, storeID: storeID, seed: seed
+        )
+    }
+
+    private func tradeInVehicle(
+        modelID: String, category: VehicleCategory, modelYear: Int, mileage: Int, quality: Double,
+        at plot: LandPlot, storeID: UUID, seed: Int
+    ) -> TradeInVehicle {
+        let quality = min(0.90, max(0.50, quality - transactionRoll(seed: seed + 11) * 0.06))
         let conditionScore = Int((quality * 100).rounded())
         let condition = VehicleConditionProfile(
             exterior: conditionScore,
@@ -12821,10 +14110,10 @@ final class GameEngine: ObservableObject {
             storeID: storeID
         ).finalCost
         let expectedRetail = vehicleRetailValue(
-            modelID: model.id,
+            modelID: modelID,
             category: category,
-            modelYear: profile.modelYear,
-            mileage: profile.mileage,
+            modelYear: modelYear,
+            mileage: mileage,
             quality: condition.restoredForRetail.quality,
             in: plot.district
         )
@@ -12836,10 +14125,10 @@ final class GameEngine: ObservableObject {
             - Int((Double(expectedRetail) * targetMargin).rounded())
         let allowance = max(20, targetAllowance)
         return TradeInVehicle(
-            modelID: model.id,
+            modelID: modelID,
             category: category,
-            modelYear: profile.modelYear,
-            mileage: profile.mileage,
+            modelYear: modelYear,
+            mileage: mileage,
             condition: condition,
             appraisedValue: allowance,
             repairCost: repairCost
@@ -12879,14 +14168,21 @@ final class GameEngine: ObservableObject {
         let askingFactor = askingPremium
             ?? (0.80 + marketRoll(seed: seed + 13) * 0.24)
         var asking = max(12, Int(Double(wholesale) * min(1.24, askingFactor) * faultDiscount))
-        let asIsExpectedSale = vehicleRetailValue(
+        let vehicle = InventoryBatch(
+            modelID: model.id, category: category, count: 1, averageCost: asking,
+            modelYear: profile.modelYear, mileage: profile.mileage, acquiredTurn: turn,
+            condition: conditionProfile, fault: fault
+        )
+        // 旧車は地区によって人気が違う。ほかの車では1になる。
+        let marketFactor = specialtyMarketFactor(for: vehicle, in: plot.district)
+        let asIsExpectedSale = Int(Double(vehicleRetailValue(
             modelID: model.id,
             category: category,
             modelYear: profile.modelYear,
             mileage: profile.mileage,
             quality: conditionProfile.quality,
             in: plot.district
-        )
+        )) * marketFactor)
         let standardRestoration = restorationQuote(
             category: category,
             fault: fault,
@@ -12894,57 +14190,15 @@ final class GameEngine: ObservableObject {
             storeID: storeID
         )
         let asIsRepair = 0
-        var repair = standardRestoration.finalCost
-        var expectedSale = vehicleRetailValue(
+        let repair = standardRestoration.finalCost
+        let expectedSale = Int(Double(vehicleRetailValue(
             modelID: model.id,
             category: category,
             modelYear: profile.modelYear,
             mileage: profile.mileage,
             quality: standardRestoration.targetCondition.quality,
             in: plot.district
-        )
-        if let suggestedProjectKind,
-           let store = stores.first(where: { $0.id == storeID }),
-           let targetState = suggestedProjectKind.productState {
-            let conversionRate: Double = switch suggestedProjectKind {
-            case .streetTuning: 0.22
-            case .driftTuning: 0.38
-            case .circuitTuning: 0.55
-            case .liftSeatConversion: 0.22
-            case .wheelchairConversion: 0.40
-            case .mobileSalesConversion: 0.30
-            case .kitchenCarConversion: 0.60
-            case .refurbishment: model.isRareClassic ? 0.52 : 0.28
-            case .camperConversion: 1.80
-            case .workConversion: 0.22
-            case .outdoorConversion: 0.18
-            case .basicService, .repair: 0
-            }
-            let conversionCost = max(20, Int(Double(model.referenceRetailPrice) * conversionRate))
-            repair += conversionCost
-            let productKind = MarketProductKind.resolve(productState: targetState, isRareClassic: model.isRareClassic)
-            let key = MarketSegmentKey(
-                district: plot.district,
-                category: category,
-                purpose: targetState.purpose ?? store.marketPolicy.targetPurpose,
-                productKind: productKind
-            )
-            let trendPrice = segmentWillingnessFactor(for: key, store: store, productState: targetState)
-            let priceCeilingFactor = specialtyPriceCeiling(for: productKind, productState: targetState)
-            let ceiling = Int(specialtyReferenceRetail(for: model) * priceCeilingFactor)
-            let trendProgress = min(1, max(0, activeTrendMultiplier(for: key) - 1) / 2.2)
-                * specialtyReadiness(for: store, productKind: productKind)
-            let specialtyReferenceValue = Int(specialtyReferenceRetail(for: model)
-                * (1 + (priceCeilingFactor - 1) * trendProgress))
-            expectedSale = min(
-                ceiling,
-                max(
-                    specialtyReferenceValue,
-                    expectedSale,
-                    Int(Double(expectedSale + conversionCost) * trendPrice)
-                )
-            )
-        }
+        )) * marketFactor)
         if !model.isRareClassic && origin == .walkIn {
             // 売主は店の整備原価を知らない。標準工賃を基準に、強気の希望額も混ぜる。
             let confidentSeller = marketRoll(seed: seed + 19) < 0.15

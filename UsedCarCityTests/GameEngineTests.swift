@@ -2731,6 +2731,74 @@ final class GameEngineTests: XCTestCase {
         XCTAssertNil(game.stores[0].pendingType)
     }
 
+    func testRenovationChargesTheQuotedCostAndMonthlyIncrease() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game)
+        let store = game.stores[0]
+        let quote = try XCTUnwrap(game.renovationQuote(for: store.id, to: .roadside))
+        XCTAssertNil(quote.obstacle)
+        XCTAssertFalse(quote.addedPlots.isEmpty)
+
+        game.cash = quote.cost - 1
+        XCTAssertFalse(game.renovateStore(store.id, to: .roadside))
+        game.cash = quote.cost
+        XCTAssertTrue(game.renovateStore(store.id, to: .roadside))
+        XCTAssertEqual(game.cash, 0)
+        XCTAssertEqual(Set(game.stores[0].plotIDs), Set(quote.footprint.map(\.id)))
+        XCTAssertEqual(game.renovationQuote(for: store.id, to: .roadside)?.obstacle, .underConstruction)
+    }
+
+    func testLargerDisplayedStockAttractsLocalAndDistantCustomers() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game)
+        let district = game.plot(id: game.stores[0].plotID)!.district
+        let distant = DistrictKind.allCases.first { $0 != district }!
+        func stock(_ count: Int) -> Store {
+            game.stores[0].inventory = [InventoryBatch(modelID: "", category: .compact, count: count, modelYear: 2023, mileage: 30_000, acquiredTurn: 0)]
+            return game.stores[0]
+        }
+
+        let small = game.marketShare(for: stock(10))
+        XCTAssertEqual(game.assortmentDraw(for: game.stores[0])?.localLift ?? -1, 0, accuracy: 0.0001)
+        XCTAssertEqual(game.visitShare(for: game.stores[0], in: distant), 0)
+        let medium = game.marketShare(for: stock(35))
+        let large = game.marketShare(for: stock(60))
+        XCTAssertGreaterThan(medium, small)
+        XCTAssertGreaterThan(large, medium)
+        XCTAssertLessThan(large - medium, medium - small)
+        XCTAssertGreaterThan(game.visitShare(for: game.stores[0], in: distant), 0)
+        XCTAssertGreaterThan(try XCTUnwrap(game.assortmentDraw(for: game.stores[0])).wideAreaVisitors, 0)
+    }
+
+    func testTransferKeepsVehicleConditionAndHiddenFault() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game)
+        game.cash = 100_000
+        let source = game.stores[0].id
+        let plot = try XCTUnwrap(game.plots.first {
+            if case .available = $0.occupant { return $0.district == .highway && $0.development == nil }
+            return false
+        })
+        XCTAssertTrue(game.buildStore(on: plot, type: .small, mode: .lease, loanAmount: 0))
+        let destination = try XCTUnwrap(game.store(at: plot.id)).id
+        let condition = VehicleConditionProfile(exterior: 82, interior: 74, mechanical: 41)
+        let vehicle = InventoryBatch(
+            modelID: "", category: .compact, count: 1, modelYear: 2019, mileage: 88_000, acquiredTurn: 0,
+            condition: condition, fault: .major, faultRevealed: false
+        )
+        game.stores[0].inventory = [vehicle]
+
+        XCTAssertTrue(game.transferInventory(inventoryID: vehicle.id, from: source, to: destination))
+        let moved = try XCTUnwrap(game.stores.first { $0.id == destination }?.inventory.first)
+        XCTAssertEqual(moved.condition, condition)
+        XCTAssertEqual(moved.fault, .major)
+        XCTAssertFalse(moved.faultRevealed)
+        XCTAssertTrue(game.stores[0].inventory.isEmpty)
+    }
+
     func testMapBuildingStateFollowsBuildRenovationAndClosure() {
         let game = GameEngine()
         game.resetGame()

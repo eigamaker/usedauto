@@ -3,15 +3,17 @@ import SwiftUI
 struct BuildStoreView: View {
     @EnvironmentObject private var game: GameEngine
     let plot: LandPlot
+    var type: StoreType = .small
+    var mode: AcquisitionMode = .lease
 
     var body: some View {
-        StorePlanEditor(plot: plot, plans: StorePlans(anchor: plot, plots: game.plots))
+        StorePlanEditor(plot: plot, plans: StorePlans(anchor: plot, plots: game.plots), type: type, mode: mode)
     }
 }
 
 // Local loan, facility and type changes only invalidate the editor. A new
 // game snapshot rebuilds the plans, and buildStore revalidates on purchase.
-private struct StorePlans {
+struct StorePlans {
     static let types: [StoreType] = [.small, .standard]
     private var footprints: [AcquisitionMode: [StoreType: [LandPlot]]] = [:]
 
@@ -37,8 +39,8 @@ private struct StorePlanEditor: View {
     @Environment(\.dismiss) private var dismiss
     let plot: LandPlot
     let plans: StorePlans
-    @State private var mode: AcquisitionMode = .lease
-    @State private var type: StoreType = .small
+    @State var type: StoreType
+    @State var mode: AcquisitionMode
     @State private var facilities: Set<StoreFacility> = []
     @State private var loan = 0
     @State private var completed = false
@@ -112,7 +114,6 @@ private struct StorePlanEditor: View {
                 }
             }
             .onAppear {
-                type = availableTypes.contains(.small) ? .small : (availableTypes.first ?? type)
                 ensureCompatibleStoreType()
             }
             .onChange(of: mode) { _, _ in

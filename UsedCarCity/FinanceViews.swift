@@ -68,6 +68,10 @@ private struct FourWeekForecastCard: View {
                 MetricView(title: "予想販売価値", value: forecast.estimatedInventoryMarketValue.currency)
                 MetricView(title: "4週後現金", value: "\(forecast.endingCashLow.currency)〜\(forecast.endingCashHigh.currency)", tint: forecast.endingCashLow >= 0 ? GameTheme.teal : GameTheme.orange)
             }
+            if forecast.serviceGrossProfit > 0 {
+                Text("営業利益には、固定客の車検・点検・修理の粗利 約\(forecast.serviceGrossProfit.currency)を含みます。")
+                    .font(.caption.bold()).foregroundStyle(GameTheme.navy)
+            }
             Label(forecast.bottleneck, systemImage: "arrow.triangle.branch")
                 .font(.caption.bold())
                 .foregroundStyle(forecast.bottleneck.contains("均衡") || forecast.bottleneck.contains("ありません") ? GameTheme.teal : GameTheme.orange)

@@ -210,18 +210,18 @@ struct BrandDashboardCard: View {
                     }
                     ProgressView(value: Double(recognition), total: 100)
                         .tint(recognition >= 60 ? GameTheme.teal : GameTheme.orange)
+                    ForEach(certifications(of: store), id: \.shop) { certification in
+                        CapsuleLabel(
+                            text: "\(certification.shop.name) \(certification.tier > 0 ? "認定Lv.\(certification.tier)" : "認定休止中")",
+                            color: certification.tier > 0 ? .purple : .gray,
+                            icon: "checkmark.seal.fill"
+                        )
+                    }
                     ForEach(profiles.prefix(3)) { profile in
                         HStack {
                             Label(profile.productKind.name, systemImage: brandIcon(profile.productKind))
                                 .font(.caption.bold())
                             Spacer()
-                            if store.certifiedSpecialties.contains(profile.productKind) {
-                                CapsuleLabel(
-                                    text: "認定Lv.\(game.specialtyCertificationTier(for: store, productKind: profile.productKind))",
-                                    color: profile.productKind == .collector ? GameTheme.orange : .purple,
-                                    icon: "checkmark.seal.fill"
-                                )
-                            }
                             Text("\(profile.tierName) \(profile.recognition)/100")
                                 .font(.caption2.bold().monospacedDigit())
                                 .foregroundStyle(profile.recognition >= 40 ? GameTheme.teal : .secondary)
@@ -239,10 +239,16 @@ struct BrandDashboardCard: View {
                 .background(GameTheme.navy.opacity(0.045))
                 .clipShape(RoundedRectangle(cornerRadius: 11))
             }
-            Text("スポーツ／クラシックは、設備・担当者・技術・実績・知名度の条件を満たすと認定専門店になります。認定後は地区外からの来店、買取、持ち込み改造が段階的に増えます。")
+            Text("改装の実績・整備担当・設備・技術・知名度をそろえると、7種類の専門店の認定を受けられます。認定後は地区外からの来店、買取、持ち込み改造が段階的に増えます。条件の進み具合は、各店の「店舗詳細」で確認できます。")
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .gameCard()
+    }
+
+    private func certifications(of store: Store) -> [SpecialtyProgress] {
+        SpecialtyShop.allCases
+            .filter { !store.certifiedSpecialties.isDisjoint(with: $0.productKinds) }
+            .map { game.specialtyProgress(for: store, shop: $0) }
     }
 
     private func brandIcon(_ productKind: MarketProductKind) -> String {
@@ -258,57 +264,6 @@ struct BrandDashboardCard: View {
         case .refurbished, .repaired: "wrench.and.screwdriver.fill"
         case .standard: "car.side.fill"
         }
-    }
-}
-
-struct StoreNetworkContent: View {
-    @EnvironmentObject private var game: GameEngine
-    @State private var message: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "店舗ネットワーク", subtitle: "在庫の融通と各店舗の社員運用状況を確認")
-            ForEach(game.stores) { store in
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(store.name).font(.subheadline.bold())
-                            Text("在庫\(store.inventoryCount)/\(store.type.capacity)台・入庫・出品枠\(game.incomingCount(for: store.id))台").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        let employeeOperated = [
-                            store.salesControlMode,
-                            store.researchControlMode,
-                            store.procurementControlMode,
-                            store.serviceControlMode
-                        ].filter { $0 == .employee }.count
-                        CapsuleLabel(
-                            text: employeeOperated == 0 ? "オーナー運用" : "社員運用 \(employeeOperated)/4",
-                            color: employeeOperated == 4 ? GameTheme.teal : GameTheme.navy,
-                            icon: employeeOperated == 0 ? "person.fill" : "person.3.fill"
-                        )
-                    }
-                    if game.stores.count > 1 {
-                        ForEach(store.inventory.filter { $0.count > 0 && !$0.isInWorkshop }) { batch in
-                            HStack {
-                                Label("\(batch.category.name) \(batch.count)台", systemImage: batch.category.icon).font(.caption)
-                                Spacer()
-                                Menu("1台移動") {
-                                    ForEach(game.stores.filter { $0.id != store.id }) { destination in
-                                        Button(destination.name) {
-                                            message = game.transferInventory(inventoryID: batch.id, from: store.id, to: destination.id) ? "\(destination.name)へ1台移動しました" : "移動先の展示枠が不足しています"
-                                        }
-                                    }
-                                }.font(.caption.bold())
-                            }
-                        }
-                    }
-                }
-                .padding(10).background(GameTheme.navy.opacity(0.045)).clipShape(RoundedRectangle(cornerRadius: 11))
-            }
-        }
-        .gameCard()
-        .alert("店舗間物流", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK") { message = nil } } message: { Text(message ?? "") }
     }
 }
 
@@ -915,61 +870,7 @@ private struct WorkshopContent: View {
                         Spacer()
                         Text("週\(store.weeklyWorkshopLabor)工数・稼働\(inHouseProjects)／整備\(store.serviceBays)・カスタム\(store.customizationBays)ベイ").font(.caption.bold())
                     }
-                    ForEach(customerOrders) { order in
-                        let orderProductKind = MarketProductKind.resolve(
-                            productState: order.kind.productState ?? .stock,
-                            isRareClassic: VehicleCatalog.entry(id: order.modelID)?.isRareClassic == true
-                        )
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack {
-                                Label("持ち込み：\(order.vehicleName)", systemImage: order.kind.icon)
-                                    .font(.caption.bold())
-                                Spacer()
-                                CapsuleLabel(
-                                    text: order.status == .active ? "作業中" : "受注待ち",
-                                    color: order.status == .active ? .purple : GameTheme.orange,
-                                    icon: order.status == .active ? "wrench.and.screwdriver.fill" : "person.crop.circle.badge.plus"
-                                )
-                            }
-                            Text("\(order.kind.name)・\(order.grade.name(for: orderProductKind))・売上\(order.quotedRevenue.currency)・材料\(order.materialCost.currency)・粗利\(order.expectedGrossProfit.currency)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            if order.status == .active {
-                                HStack {
-                                    ProgressView(
-                                        value: Double(order.requiredWork - order.remainingWork),
-                                        total: Double(order.requiredWork)
-                                    )
-                                    .tint(.purple)
-                                    Text("残り\(order.remainingWork)工数").font(.caption2.bold())
-                                    Button("優先") {
-                                        game.setCustomizationOrderPriority(order.id, priority: min(3, order.priority + 1))
-                                    }
-                                    .font(.caption2.bold())
-                                    .buttonStyle(.gameSecondary)
-                                }
-                            } else {
-                                HStack {
-                                    Button("受注する") {
-                                        message = game.acceptCustomizationOrder(order.id)
-                                            ? "\(order.kind.name) \(order.grade.name(for: orderProductKind))を受注し、材料を手配しました。"
-                                            : "材料費、担当者、対応ベイの空きを確認してください。"
-                                    }
-                                    .font(.caption2.bold())
-                                    .buttonStyle(.gamePrimary)
-                                    .tint(.purple)
-                                    Button("見送る", role: .destructive) {
-                                        game.declineCustomizationOrder(order.id)
-                                    }
-                                    .font(.caption2.bold())
-                                    .buttonStyle(.gameSecondary)
-                                }
-                            }
-                        }
-                        .padding(8)
-                        .background(Color.purple.opacity(0.06))
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
-                    }
+                    ForEach(customerOrders) { CustomerOrderRow(order: $0, message: $message) }
                     ForEach(store.inventory.filter { $0.count > 0 }.prefix(6)) { batch in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
