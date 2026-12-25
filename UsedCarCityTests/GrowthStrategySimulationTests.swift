@@ -39,7 +39,7 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertEqual(baseline.investments, [])
 
         let expansion = run(.expansion)
-        XCTAssertEqual(expansion.investments.map(\.title), ["\(StoreType.roadside.name)へ改装"])
+        XCTAssertEqual(expansion.investments.map(\.title), ["\(StoreType.standard.name)へ改装", "\(StoreType.roadside.name)へ改装"])
 
         let stores = run(.stores)
         XCTAssertEqual(stores.investments.map(\.title), ["2店目を出店", "3店目を出店"])
@@ -48,8 +48,10 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertNotNil(stores.managers.first?.profitAfter)
 
         let specialty = run(.specialty)
-        XCTAssertEqual(specialty.investments.count, 1)
-        XCTAssertNotNil(specialty.investments.first?.forecast?.weeksToCertification)
+        // カスタム工房は2区画の店にしか入らないので、先に標準店へ広げる。
+        XCTAssertEqual(specialty.investments.count, 2)
+        XCTAssertEqual(specialty.investments.first?.title, "\(StoreType.standard.name)へ改装")
+        XCTAssertNotNil(specialty.investments.last?.forecast?.weeksToCertification)
 
         let loyalty = run(.loyalty)
         XCTAssertEqual(loyalty.investments.count, 1)
@@ -70,6 +72,18 @@ final class GrowthStrategySimulationTests: XCTestCase {
             result.compare(with: baseline)
             XCTAssertNotNil(result.investments.first?.actualMonthlyGain, name)
         }
+
+        let runs = [baseline, expansion, stores, specialty, loyalty]
+        for run in runs {
+            let name = run.plan.displayName
+            XCTAssertEqual(run.yearly.map(\.weeks), [48, 12], name)
+            XCTAssertEqual(run.yearly[0].sales + run.yearly[0].consignedSales, run.checkpoints[0].cumulativeSales, name)
+            XCTAssertGreaterThanOrEqual(run.yearly[0].consigned, run.yearly[0].consignedSales, name)
+        }
+        // 担当者を置かない型では、凍結したネットオークションから仕入れない。
+        XCTAssertEqual(baseline.networkAuctionShare, 0)
+        let markdown = GrowthStrategyReport(generatedAt: "", seeds: [1], years: 1, elapsedSeconds: 0, runs: runs).markdown()
+        XCTAssertTrue(runs.allSatisfy { markdown.contains("| \($0.plan.displayName) | 1 | 1/1 | ") })
     }
 
     func testInvestmentIsRecoveredWhenTheGapReachesTheCostSoFar() {
@@ -78,7 +92,7 @@ final class GrowthStrategySimulationTests: XCTestCase {
                 seed: 1, plan: .stores, foundingDistrict: "", specialty: nil, requestedWeeks: 12, completedWeeks: 12,
                 bankrupt: false, minimumCash: 0, maximumDebt: 0, investments: investments, managers: [],
                 secondStoreTurn: nil, certifiedTurn: nil, customersCoverCostTurn: nil, networkAuctionShare: 0,
-                bestTwelveWeekProfit: nil, postponed: [:], checkpoints: [], weeklyBalance: balance, invariantViolations: []
+                bestTwelveWeekProfit: nil, postponed: [:], checkpoints: [], yearly: [], weeklyBalance: balance, invariantViolations: []
             )
         }
         func investment(turn: Int, cost: Int) -> GrowthInvestment {

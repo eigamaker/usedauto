@@ -61,6 +61,36 @@ struct GrowthCheckpoint: Codable, Equatable {
     var customers: Int
 }
 
+/// 1年ごとの内訳。赤字のとき、運営が下手なのか、ゲームが厳しいのかを見分けるために使う。全店の合計。
+struct GrowthYear: Codable, Equatable {
+    var year: Int
+    var weeks = 0
+    /// 週末ごとの台数の合計。平均は週数で割る。
+    var stockWeeks = 0
+    var targetStockWeeks = 0
+    var visitors = 0
+    /// 売れる車はあったのに、社長の工数が足りず対応できなかった客。
+    var waiting = 0
+    /// 店頭で売れた台数と粗利。業者オークションへの出品は含まない。
+    var sales = 0
+    var salesGross = 0
+    var purchases = 0
+    /// 家賃、店の維持費、広告費。
+    var fixedCosts = 0
+    var personnel = 0
+    var interest = 0
+    /// 売れ残って業者オークションに出した台数、成約した台数、その損益。
+    var consigned = 0
+    var consignedSales = 0
+    var consignedProfit = 0
+    var operatingProfit = 0
+
+    var closeRate: Double { visitors == 0 ? 0 : Double(sales) / Double(visitors) }
+    var grossPerSale: Double { sales == 0 ? 0 : Double(salesGross) / Double(sales) }
+    func monthly(_ total: Int) -> Double { weeks == 0 ? 0 : Double(total) * 4 / Double(weeks) }
+    func average(_ total: Int) -> Double { weeks == 0 ? 0 : Double(total) / Double(weeks) }
+}
+
 struct GrowthRun: Codable, Equatable {
     var seed: Int
     var plan: GrowthPlan
@@ -84,6 +114,7 @@ struct GrowthRun: Codable, Equatable {
     /// 投資を見送った月ごとの理由と回数。
     var postponed: [String: Int]
     var checkpoints: [GrowthCheckpoint]
+    var yearly: [GrowthYear]
     /// 週末ごとの営業の累計。現金−借入＋在庫と輸送中の車の仕入れ値＋これまでの投資額。
     var weeklyBalance: [Int]
     var invariantViolations: [String]
@@ -110,7 +141,10 @@ final class GrowthStrategyRunner {
     static let customersForWorkshop = 120
     static let specialtyDisplayTarget = 4
     static let maximumStores = 3
-    static let storeType = StoreType.standard
+    /// 創業店と、多店舗の型で増やす店。1段ずつ大きくできるように、いちばん小さい店から始める。
+    static let storeType = StoreType.small
+    /// 店を開いたときの初期設定。客層と車種を絞ると、合わない客が来にくくなる。
+    static let marketPolicy = StoreMarketPolicy()
 
     private typealias Shared = LongTermSimulationRunner
 
@@ -133,13 +167,15 @@ final class GrowthStrategyRunner {
     private var customersCoverCostTurn: Int?
     private var postponed: [String: Int] = [:]
     private var checkpoints: [GrowthCheckpoint] = []
-
+    private var years: [GrowthYear] = []
+    private let owner: OwnerOperations
     private let prepare: ((GameEngine) -> Void)?
 
     private init(seed: Int, plan: GrowthPlan, prepare: ((GameEngine) -> Void)?) {
         self.seed = seed
         self.plan = plan
         self.prepare = prepare
+        owner = OwnerOperations(game: game)
         // シード1から順に7種類を割り当てる。10シードで全種類を1回は試せる。
         let shops = SpecialtyShop.allCases
         shop = shops[((seed - 1) % shops.count + shops.count) % shops.count]
@@ -161,7 +197,8 @@ final class GrowthStrategyRunner {
         game.startNewGame(simulationSeed: seed)
         // 5つの型で同じ土地から始める。大型化できるように、隣に土地が空いている区画を選ぶ。
         let founded = Shared.bootstrap(
-            game: game, strategy: .adaptive, businessType: nil, state: &state,
+            game: game, strategy: .adaptive, businessType: nil, state: &state, storeType: Self.storeType,
+            marketPolicy: Self.marketPolicy, extraLoan: 0, hiresStaff: false,
             isEligible: { [game] in Self.canGrow(on: $0, game: game) }
         )
         foundingStoreID = game.stores.first?.id
@@ -175,16 +212,19 @@ final class GrowthStrategyRunner {
             Shared.handleEmergency(game: game, strategy: .adaptive, state: &state)
             stockNewStores()
             if game.turn.isMultiple(of: 4) { runMonthlyOperations() }
-            Shared.executeAdaptiveWeeklyOperations(game: game)
-            if plan == .specialty, !investments.isEmpty { runSpecialtyWorkshop() }
+            let visitors = game.buyerLeads.count
+            owner.runWeek()
+            if plan == .specialty { runSpecialtyWorkshop() }
 
             let previousTurn = game.turn
+            let consigned = game.auctionConsignments.count
             game.advanceWeek()
             guard game.turn == previousTurn + 1 else {
                 state.invariantViolations.append("週進行が turn \(previousTurn) で停止")
                 break
             }
             recordWeek()
+            recordYear(visitors: visitors, consigned: consigned)
             Shared.validate(game: game, state: &state)
         }
         if !founded { state.invariantViolations.append("通常の創業条件で店舗を開設できませんでした") }
@@ -192,19 +232,21 @@ final class GrowthStrategyRunner {
     }
 
     private static func canGrow(on plot: LandPlot, game: GameEngine) -> Bool {
-        CityAssetCatalog.definition(for: StoreType.roadside.cityAssetID).allowedDistricts.contains(plot.district)
+        [StoreType.standard, .roadside].allSatisfy {
+            CityAssetCatalog.definition(for: $0.cityAssetID).allowedDistricts.contains(plot.district)
+        }
             && game.footprintPlots(startingAt: plot, type: .roadside, mode: .lease).count
                 == StoreType.roadside.requiredGridCells
     }
 
     /// 全型共通の月次の運営。違うのは `pursueGrowth` と、戦略で増える担当だけ。
+    /// 売値は相場どおりのままにし、値引きは客ごとに `OwnerOperations` が決める。
     private func runMonthlyOperations() {
         for store in game.stores where store.isOperational {
             Shared.configureAutomation(storeID: store.id, game: game, strategy: .adaptive)
             for (role, count) in requiredStaff(at: store) {
                 Shared.fillRole(role, count: count, storeID: store.id, game: game)
             }
-            Shared.managePricing(storeID: store.id, game: game, strategy: .adaptive)
         }
         pursueGrowth()
         for store in game.stores where store.isOperational {
@@ -213,19 +255,28 @@ final class GrowthStrategyRunner {
     }
 
     private func requiredStaff(at store: Store) -> [(EmployeeAssignment, Int)] {
-        var staff: [(EmployeeAssignment, Int)] = [(.sales, 1), (.procurement, 1)]
-        guard store.id == foundingStoreID else { return staff }
-        // 展示が倍になる大型店では、1人の販売担当では客をさばけない。
-        if plan == .expansion, store.type == .roadside { staff[0].1 = 2 }
-        if [.specialty, .loyalty].contains(plan), !investments.isEmpty { staff.append((.service, 1)) }
+        // 創業店は社長が自分で回し、2店目からは担当者に任せる。
+        guard store.id == foundingStoreID else { return [(.sales, 1), (.procurement, 1)] }
+        var staff: [(EmployeeAssignment, Int)] = []
+        // 展示が倍になる大型店では、販売担当を1人置く。ほかの型でも、社長の手が足りなければ雇う。
+        if (plan == .expansion && store.type == .roadside) || needsSalesStaff(at: store) { staff.append((.sales, 1)) }
+        if [.specialty, .loyalty].contains(plan), !store.facilities.isEmpty { staff.append((.service, 1)) }
         return staff
+    }
+
+    /// 雇った後の3か月分の支出が手元にあるときだけ雇う。一度置いた担当は、欠員が出たら補う。
+    private func needsSalesStaff(at store: Store) -> Bool {
+        if store.staffingPlan[.sales, default: 0] > 0 { return true }
+        let monthlyCost = Shared.companyMonthlyCashCost(game) + salary(for: .sales)
+        return owner.needsSalesStaff && game.cash >= monthlyCost * Self.reserveMonths
     }
 
     /// 開店した店に、創業店と同じ最初の在庫と担当をそろえ、店長を置く。
     private func stockNewStores() {
         for store in game.stores where store.isOperational && !openedStores.contains(store.id) {
             openedStores.insert(store.id)
-            for category in store.marketPolicy.priorityCategories.sorted(by: { $0.rawValue < $1.rawValue }) {
+            guard let district = game.plot(id: store.plotID)?.district else { continue }
+            for category in Shared.openingCategories(for: district, game: game) {
                 _ = game.buyInventory(category: category, count: 2, storeID: store.id)
             }
             for role in [EmployeeAssignment.sales, .procurement] {
@@ -252,7 +303,7 @@ final class GrowthStrategyRunner {
         case .expansion:
             expand(store)
         case .stores:
-            openNextStore(like: store)
+            openNextStore()
         case .specialty:
             specialize(store)
         case .loyalty:
@@ -269,19 +320,24 @@ final class GrowthStrategyRunner {
         case .standard: next = .roadside
         case .roadside, .premium, .service: return
         }
+        renovate(store, to: next)
+    }
+
+    private func renovate(_ store: Store, to next: StoreType) {
         guard !store.isRenovating, let quote = game.renovationQuote(for: store.id, to: next) else { return }
         if let obstacle = quote.obstacle { return postpone("改装できない：\(obstacle.message)") }
+        let hiresSalesperson = next == .roadside
         let forecast = game.expansionForecast(
-            storeID: store.id, to: next, stock: targetStock(for: next), hiresSalesperson: true
+            storeID: store.id, to: next, stock: targetStock(for: next), hiresSalesperson: hiresSalesperson
         )
         invest(
             "\(next.name)へ改装", cost: quote.cost,
-            addedMonthlyCost: quote.monthlyCostIncrease + salary(for: .sales),
+            addedMonthlyCost: quote.monthlyCostIncrease + (hiresSalesperson ? salary(for: .sales) : 0),
             forecast: forecast.map { Self.summary(of: $0) }
         ) { game.renovateStore(store.id, to: next) }
     }
 
-    private func openNextStore(like reference: Store) {
+    private func openNextStore() {
         guard game.stores.count < Self.maximumStores else { return }
         guard game.stores.allSatisfy({ $0.isOperational && !$0.isRenovating }) else { return postpone("前の店が開店前") }
         let type = Self.storeType
@@ -289,11 +345,6 @@ final class GrowthStrategyRunner {
         guard isProfitable else { return postpone("直近12週が赤字") }
         guard let plot = bestPlot(for: type) else { return postpone("空き区画なし") }
         let footprint = game.footprintPlots(startingAt: plot, type: type, mode: .lease)
-        let policy = StoreMarketPolicy(
-            priorityCategories: Set(Shared.openingCategories(for: plot.district, game: game)),
-            targetPurpose: Shared.foundingPurpose(for: plot.district),
-            acceptedConditions: reference.marketPolicy.acceptedConditions
-        )
         let forecast = game.openingForecast(
             on: plot, type: type, mode: .lease, stock: targetStock(for: type),
             hiresSalesperson: true, hiresManager: true
@@ -304,30 +355,25 @@ final class GrowthStrategyRunner {
                 + salary(for: .sales) + salary(for: .procurement) + salary(for: .manager),
             forecast: forecast.map { Self.summary(of: $0) }
         ) {
-            game.buildStore(on: plot, type: type, mode: .lease, marketPolicy: policy, loanAmount: 0)
+            game.buildStore(on: plot, type: type, mode: .lease, marketPolicy: Self.marketPolicy, loanAmount: 0)
         }
         if opened, secondStoreTurn == nil { secondStoreTurn = game.turn }
     }
 
+    /// 不動産の画面の「おすすめ物件」と同じ、収益性予測の高い順で選ぶ。
     private func bestPlot(for type: StoreType) -> LandPlot? {
         game.plots.filter {
             guard $0.development == nil, case .available = $0.occupant else { return false }
             return game.footprintPlots(startingAt: $0, type: type, mode: .lease).count == type.requiredGridCells
-        }.map { plot in
-            let policy = StoreMarketPolicy(
-                priorityCategories: Set(Shared.openingCategories(for: plot.district, game: game)),
-                targetPurpose: Shared.foundingPurpose(for: plot.district)
-            )
-            return (plot: plot, sales: game.estimatedSales(for: plot, type: type, marketPolicy: policy).upperBound)
-        }.min {
-            ($0.sales, -$0.plot.monthlyRent, -$0.plot.id) > ($1.sales, -$1.plot.monthlyRent, -$1.plot.id)
-        }?.plot
+        }.map { (plot: $0, score: game.profitabilityScore(for: $0)) }
+            .min { ($1.score, $0.plot.id) < ($0.score, $1.plot.id) }?.plot
     }
 
     private func specialize(_ store: Store) {
-        guard investments.isEmpty else { return }
         let facility = shop.facility
         guard !store.isRenovating, !store.facilities.contains(facility) else { return }
+        // カスタム工房は2区画の店にしか入らないので、先に標準店へ広げる。
+        guard store.plotIDs.count >= facility.minimumGridCells else { return renovate(store, to: .standard) }
         let forecast = game.specialtyForecast(
             storeID: store.id, shop: shop, stock: Self.specialtyDisplayTarget, technicians: 1
         )
@@ -402,7 +448,7 @@ final class GrowthStrategyRunner {
     }
 
     private func targetStock(for type: StoreType) -> Int {
-        Int((Double(type.capacity) * SimulationStrategy.adaptive.inventoryRatio).rounded())
+        OwnerOperations.targetStock(for: type)
     }
 
     private func bestCandidate(for role: EmployeeAssignment, at storeID: UUID) -> StoreEmployee? {
@@ -432,6 +478,7 @@ final class GrowthStrategyRunner {
     private func runSpecialtyWorkshop() {
         guard let storeID = foundingStoreID,
               let store = game.stores.first(where: { $0.id == storeID }), store.isOperational,
+              store.facilities.contains(shop.facility),
               game.cash > Shared.reserveAmount(game: game, strategy: .adaptive) else { return }
         for order in game.customizationOrders(for: storeID)
             .filter({ $0.status == .pending && $0.expectedGrossProfit > 0 })
@@ -520,6 +567,41 @@ final class GrowthStrategyRunner {
         }
     }
 
+    private func recordYear(visitors: Int, consigned: Int) {
+        guard let report = game.lastReport else { return }
+        let year = (game.turn - 1) / 48 + 1
+        if years.last?.year != year { years.append(GrowthYear(year: year)) }
+        var entry = years.removeLast()
+        entry.weeks += 1
+        for store in game.stores where store.isOperational {
+            entry.stockWeeks += store.inventoryCount
+            entry.targetStockWeeks += OwnerOperations.targetStock(for: store.type)
+            entry.consigned += store.managerActivities.filter { $0.duty == .clearStock && $0.turn == game.turn }.count
+        }
+        entry.visitors += visitors
+        entry.waiting += owner.waitingCustomers.last ?? 0
+        entry.consigned += consigned
+        for transaction in report.vehicleTransactions {
+            switch transaction {
+            case .acquisition(_, _, _, _, _, _, _, let count, _):
+                entry.purchases += count
+            case .sale(_, _, _, _, _, _, _, _, let count, let detail):
+                if detail.channel == "AA出品" {
+                    entry.consignedSales += count
+                    entry.consignedProfit += detail.grossProfit * count
+                } else {
+                    entry.sales += count
+                    entry.salesGross += detail.grossProfit * count
+                }
+            }
+        }
+        entry.fixedCosts += report.rent + report.fixedCosts + report.advertising
+        entry.personnel += report.personnel
+        entry.interest += report.interest
+        entry.operatingProfit += report.operatingProfit
+        years.append(entry)
+    }
+
     private var isBankrupt: Bool { game.financialDistressWeeks >= 2 }
 
     private var stockValue: Int {
@@ -543,7 +625,7 @@ final class GrowthStrategyRunner {
                 : Double(ledger.acquisitionsBySource[ProcurementSource.networkAuction.rawValue] ?? 0) / Double(bought),
             bestTwelveWeekProfit: operatingProfits.count < 12 ? nil
                 : (12...operatingProfits.count).map { operatingProfits[($0 - 12)..<$0].reduce(0, +) }.max(),
-            postponed: postponed, checkpoints: checkpoints, weeklyBalance: balances,
+            postponed: postponed, checkpoints: checkpoints, yearly: years, weeklyBalance: balances,
             invariantViolations: state.invariantViolations
         )
     }
@@ -644,6 +726,39 @@ extension GrowthStrategyReport {
 
         lines += [
             "",
+            "## 年ごとの内訳",
+            "",
+            "赤字の原因が、運営の下手さか、ゲームの厳しさかを見分けるための数字。すべて1か月あたりの全店合計で、検証どうしの中央値。",
+            "途中で倒産した年も、続いた週数で1か月あたりに直して入れる。",
+            "",
+            "| 型 | 年 | 検証の数 | 平均在庫／目標 | 来店 | うち工数切れ | 成約 | 成約率 | 1台の粗利 | 仕入れ | 固定費 | 人件費 | 利息 | 出品→成約 | 出品の損益 | 営業利益 |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+        ]
+        for plan in plans {
+            let all = planRuns(plan)
+            for number in 1...self.years {
+                let entries = all.flatMap(\.yearly).filter { $0.year == number }
+                guard !entries.isEmpty else { continue }
+                func median(digits: Int = 1, _ value: (GrowthYear) -> Double) -> String {
+                    String(format: "%.\(digits)f", Self.median(entries.map(value)))
+                }
+                func monthly(_ total: KeyPath<GrowthYear, Int>, digits: Int = 1) -> String {
+                    median(digits: digits) { $0.monthly($0[keyPath: total]) }
+                }
+                let stock = median { $0.average($0.stockWeeks) } + "／" + median { $0.average($0.targetStockWeeks) }
+                let cells = [
+                    plan.displayName, "\(number)", "\(entries.count)/\(all.count)", stock,
+                    monthly(\.visitors), monthly(\.waiting), monthly(\.sales), median { $0.closeRate * 100 } + "%",
+                    median { $0.grossPerSale }, monthly(\.purchases), monthly(\.fixedCosts, digits: 0), monthly(\.personnel, digits: 0),
+                    monthly(\.interest, digits: 0), monthly(\.consigned) + "→" + monthly(\.consignedSales),
+                    monthly(\.consignedProfit, digits: 0), monthly(\.operatingProfit, digits: 0)
+                ]
+                lines.append("| " + cells.joined(separator: " | ") + " |")
+            }
+        }
+
+        lines += [
+            "",
             "## 投資の回収",
             "",
             "| 型 | 投資した回数 | 最初に投資した週 | 投資額の合計 | 回収できた割合 | 回収までの週数 | 終わりの時点の差し引き |",
@@ -733,9 +848,14 @@ extension GrowthStrategyReport {
     /// 中央値（最小〜最大）。
     private static func range(_ values: [Int]) -> String {
         guard let low = values.min(), let high = values.max() else { return "—" }
+        let median = Int(Self.median(values.map(Double.init)))
+        return low == high ? "\(median)" : "\(median)（\(low)〜\(high)）"
+    }
+
+    private static func median(_ values: [Double]) -> Double {
+        guard !values.isEmpty else { return 0 }
         let sorted = values.sorted()
         let middle = sorted.count / 2
-        let median = sorted.count.isMultiple(of: 2) ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle]
-        return low == high ? "\(median)" : "\(median)（\(low)〜\(high)）"
+        return sorted.count.isMultiple(of: 2) ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle]
     }
 }

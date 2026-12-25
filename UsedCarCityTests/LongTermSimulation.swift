@@ -617,10 +617,14 @@ final class LongTermSimulationRunner {
         strategy: SimulationStrategy,
         businessType: SimulationBusinessType?,
         state: inout RunState,
+        storeType: StoreType? = nil,
+        marketPolicy: StoreMarketPolicy? = nil,
+        extraLoan: Int? = nil,
+        hiresStaff: Bool = true,
         isEligible: (LandPlot) -> Bool = { _ in true }
     ) -> Bool {
         let candidates = ([game.recommendedFoundingPlot].compactMap { $0 } + game.foundingCandidatePlots)
-        let foundingStoreType = businessType?.storeType ?? .standard
+        let foundingStoreType = storeType ?? businessType?.storeType ?? .standard
         guard let plot = candidates.first(where: {
             game.footprintPlots(startingAt: $0, type: foundingStoreType, mode: .lease).count
                 == foundingStoreType.requiredGridCells && isEligible($0)
@@ -629,7 +633,7 @@ final class LongTermSimulationRunner {
         let categories = businessType?.categories.map {
             $0.sorted { $0.rawValue < $1.rawValue }
         } ?? openingCategories(for: plot.district, game: game)
-        let policy = StoreMarketPolicy(
+        let policy = marketPolicy ?? StoreMarketPolicy(
             priorityCategories: Set(categories),
             priorityOrigins: businessType?.priorityOrigins ?? [],
             targetPurpose: businessType?.purpose ?? foundingPurpose(for: plot.district),
@@ -650,7 +654,7 @@ final class LongTermSimulationRunner {
         case .growth: 2_000
         }
         let desiredLoan = roundedUpToThousand(max(0, buildCost + workingCapital - game.cash))
-        let loan = min(availableBorrowing, desiredLoan)
+        let loan = min(availableBorrowing, extraLoan ?? desiredLoan)
         guard game.cash + loan >= buildCost else { return false }
 
         game.selectFoundingPlot(plot.id)
@@ -667,8 +671,10 @@ final class LongTermSimulationRunner {
             _ = game.buyInventory(category: category, count: 2, storeID: storeID)
         }
         game.completeTutorial()
-        hireBestEmployee(for: .sales, storeID: storeID, game: game)
-        hireBestEmployee(for: .procurement, storeID: storeID, game: game)
+        if hiresStaff {
+            hireBestEmployee(for: .sales, storeID: storeID, game: game)
+            hireBestEmployee(for: .procurement, storeID: storeID, game: game)
+        }
         configureAutomation(storeID: storeID, game: game, strategy: strategy)
         state.foundingPolicies[storeID] = policy
         state.decisions.append(SimulationDecisionEvent(
