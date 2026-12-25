@@ -176,7 +176,7 @@ final class GrowthStrategyRunner {
         self.plan = plan
         self.prepare = prepare
         owner = OwnerOperations(game: game)
-        // シード1から順に7種類を割り当てる。10シードで全種類を1回は試せる。
+        // シードを7で割った余りで7種類を割り当てる。長期検証の既定の10シードで、全種類を1回は試せる。
         let shops = SpecialtyShop.allCases
         shop = shops[((seed - 1) % shops.count + shops.count) % shops.count]
     }

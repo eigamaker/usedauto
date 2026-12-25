@@ -5,12 +5,16 @@ import XCTest
 /// 成長戦略の長期検証。Tools/run-long-term-simulation.sh --report growth から実行する。
 @MainActor
 final class GrowthStrategySimulationTests: XCTestCase {
+    /// ゲームは「シード＋小さな番号」で乱数を引くので、近いシードは乱数を共有する。離すために1,000,003の倍数を使う。
+    /// 1〜3倍は自動プレイヤーの運営の調整に使ったので避ける。Tools/run-long-term-simulation.sh の既定値とそろえる。
+    private static let defaultSeeds = (4...13).map { $0 * 1_000_003 }
+
     func testGenerateGrowthStrategyReport() throws {
         let environment = ProcessInfo.processInfo.environment
         guard environment["RUN_LONG_TERM_TESTS"] == "1", environment["RUN_LONG_TERM_SIMULATION"] == "1" else {
             throw XCTSkip("Tools/run-long-term-simulation.sh --report growth から明示実行する分析テストです")
         }
-        let seeds = Self.seeds(environment["SIMULATION_SEEDS"]) ?? Array(1...10)
+        let seeds = Self.seeds(environment["SIMULATION_SEEDS"]) ?? Self.defaultSeeds
         let plans = (environment["SIMULATION_GROWTH_PLANS"] ?? "").split(separator: ",")
             .compactMap { GrowthPlan(rawValue: $0.trimmingCharacters(in: .whitespaces)) }
         let years = min(10, max(1, Int(environment["SIMULATION_YEARS"] ?? "") ?? 10))

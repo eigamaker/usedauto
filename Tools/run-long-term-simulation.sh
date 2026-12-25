@@ -7,6 +7,10 @@ SEEDS=""
 YEARS="10"
 BUSINESS_TYPES="general,sports,camper,imported,outdoor,commercial,welfare,mobileBusiness"
 GROWTH_PLANS="none,expansion,stores,specialty,loyalty"
+# Nearby seeds share dice (the game rolls on seed + a small number), so these are
+# far apart: 1,000,003 times 4 to 13. Times 1 to 3 were used to tune the auto player.
+# Keep in step with GrowthStrategySimulationTests.defaultSeeds.
+GROWTH_SEEDS="4000012,5000015,6000018,7000021,8000024,9000027,10000030,11000033,12000036,13000039"
 DESTINATION="${SIM_DESTINATION:-}"
 OUTPUT_DIR=""
 
@@ -14,7 +18,8 @@ usage() {
     cat <<USAGE
 Usage: $0 [options]
   --report business-types|growth   Which check to run (default: business-types)
-  --seeds 1...30|1,2,3             Default: 1...30, or 1...10 for growth
+  --seeds 1...30|1,2,3             Default: 1...30. For growth, ten seeds far apart:
+                                   $GROWTH_SEEDS
   --years 1...10                   Default: 10
   --business-types LIST            general,sports,camper,imported,outdoor,commercial,welfare,mobileBusiness
   --growth-plans LIST              none,expansion,stores,specialty,loyalty
@@ -73,7 +78,7 @@ case "$REPORT" in
         REPORT_NAME="business-type-report"
         ;;
     growth)
-        SEEDS="${SEEDS:-1...10}"
+        SEEDS="${SEEDS:-$GROWTH_SEEDS}"
         TEST_ID="GrowthStrategySimulationTests/testGenerateGrowthStrategyReport"
         REPORT_NAME="growth-strategy-report"
         ;;
