@@ -250,7 +250,11 @@ final class GrowthStrategyRunner {
         }
         pursueGrowth()
         for store in game.stores where store.isOperational {
-            Shared.manageProcurement(storeID: store.id, game: game, strategy: .adaptive)
+            // 店の方針では車種を絞らないので、仕入れ担当には、地区の需要に合う車種を頼む。
+            Shared.manageProcurement(
+                storeID: store.id, game: game, strategy: .adaptive,
+                categories: game.plot(id: store.plotID).map { Shared.openingCategories(for: $0.district, game: game) }
+            )
         }
     }
 
