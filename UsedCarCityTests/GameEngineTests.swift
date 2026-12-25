@@ -127,13 +127,12 @@ final class GameEngineTests: XCTestCase {
                 monthlySalary: 40, assignment: role
             )
         }
-        game.stores[0].autoSales = true
-        game.stores[0].autoProcurement = true
-        game.stores[0].autoMarketing = true
-        game.stores[0].autoService = true
+        game.stores[0].salesControlMode = .employee
+        game.stores[0].procurementControlMode = .employee
+        game.stores[0].researchControlMode = .employee
+        game.stores[0].serviceControlMode = .employee
         game.stores[0].storePurchasePolicy.weeklyBudget = 0
-        game.stores[0].salesPolicy = .balanced
-        game.stores[0].servicePolicy = .balanced
+        game.stores[0].automaticServiceTargetQuality = 80
 
         let stockingOrder = policy.priorityCategories.isEmpty
             ? VehicleCategory.allCases
@@ -659,7 +658,7 @@ final class GameEngineTests: XCTestCase {
             name: "自動仕入", salesSkill: 50, appraisalSkill: 85,
             procurementSkill: 90, monthlySalary: 45, assignment: .procurement
         )]
-        game.stores[0].autoProcurement = true
+        game.stores[0].procurementControlMode = .employee
         game.purchaseCases = []
         XCTAssertNotNil(game.createProcurementInstruction(
             storeID: storeID,
@@ -1826,7 +1825,7 @@ final class GameEngineTests: XCTestCase {
             monthlySalary: 50, assignment: .sales
         )
         game.stores[0].employees = [employee]
-        game.stores[0].autoSales = true
+        game.stores[0].salesControlMode = .employee
 
         XCTAssertGreaterThan(game.employeeSalesCloseAdjustment(for: storeID), 0.05)
         XCTAssertGreaterThanOrEqual(game.employeeAppraisalAccuracyBonus(employee), 10)
@@ -2202,9 +2201,8 @@ final class GameEngineTests: XCTestCase {
         let salesEmployee = StoreEmployee(name: "自動販売", salesSkill: 90, appraisalSkill: 50, monthlySalary: 45, assignment: .sales)
         let procurementEmployee = StoreEmployee(name: "自動仕入", salesSkill: 60, appraisalSkill: 90, procurementSkill: 90, monthlySalary: 45, assignment: .procurement)
         game.stores[0].employees = [salesEmployee, procurementEmployee]
-        game.stores[0].autoSales = true
-        game.stores[0].autoProcurement = true
-        game.stores[0].salesPolicy = .volume
+        game.stores[0].salesControlMode = .employee
+        game.stores[0].procurementControlMode = .employee
         _ = game.createProcurementInstruction(
             storeID: game.stores[0].id,
             totalBudget: 20_000,
@@ -2253,8 +2251,7 @@ final class GameEngineTests: XCTestCase {
         )
 
         game.stores[0].employees = [highSkill]
-        game.stores[0].autoSales = true
-        game.stores[0].salesPolicy = .volume
+        game.stores[0].salesControlMode = .employee
         game.buyerLeads = [lead]
         game.advanceWeek()
 
@@ -2273,14 +2270,13 @@ final class GameEngineTests: XCTestCase {
             marketResearchSkill: 95, monthlySalary: 40, assignment: .sales
         )
         game.stores[0].employees = [employee]
-        game.stores[0].autoSales = false
+        game.stores[0].salesControlMode = .owner
         game.buyerLeads = [BuyerLead(id: UUID(), storeID: storeID, preference: .category(category), budget: 10_000, minimumQuality: 0.5, priceSensitivity: 0.5, generatedTurn: game.turn)]
 
         game.advanceWeek()
         XCTAssertEqual(game.stores[0].employees[0].lastWeekPerformance.handled, 0)
 
-        game.stores[0].autoSales = true
-        game.stores[0].salesPolicy = .volume
+        game.stores[0].salesControlMode = .employee
         game.buyerLeads = (0..<2).map { offset in
             BuyerLead(id: UUID(), storeID: storeID, preference: .category(category), budget: 10_000 + offset, minimumQuality: 0.5, priceSensitivity: 0.5, generatedTurn: game.turn)
         }
@@ -2310,8 +2306,7 @@ final class GameEngineTests: XCTestCase {
             marketResearchSkill: 95, monthlySalary: 40, commissionRate: 8, assignment: .sales
         )
         game.stores[0].employees = [employee]
-        game.stores[0].autoSales = true
-        game.stores[0].salesPolicy = .volume
+        game.stores[0].salesControlMode = .employee
         game.buyerLeads = (0..<8).map { offset in
             BuyerLead(id: UUID(), storeID: storeID, preference: .category(category), budget: 10_000 + offset, minimumQuality: 0.4, priceSensitivity: 0.5, generatedTurn: game.turn)
         }
@@ -2337,7 +2332,7 @@ final class GameEngineTests: XCTestCase {
             monthlySalary: 28, assignment: .marketingResearch
         )
         game.stores[0].employees = [low]
-        game.stores[0].autoMarketing = true
+        game.stores[0].researchControlMode = .employee
         let lowError = game.marketForecastErrorRate(for: storeID)
         let lowEfficiency = game.employeeMarketingEfficiency(for: storeID, buyers: true)
 
@@ -2515,8 +2510,8 @@ final class GameEngineTests: XCTestCase {
         )
         game.stores[0].employees = [employee]
         game.stores[0].facilities.insert(.serviceWorkshop)
-        game.stores[0].autoService = true
-        game.stores[0].servicePolicy = .quality
+        game.stores[0].serviceControlMode = .employee
+        game.stores[0].automaticServiceTargetQuality = 90
 
         game.advanceWeek()
         XCTAssertEqual(game.stores[0].inventory.filter {
@@ -3458,8 +3453,7 @@ final class GameEngineTests: XCTestCase {
             monthlySalary: 60,
             assignment: .sales
         )]
-        game.stores[0].autoSales = true
-        game.stores[0].salesPolicy = .volume
+        game.stores[0].salesControlMode = .employee
         game.buyerLeads = (0..<12).map { _ in
             BuyerLead(
                 id: UUID(), storeID: storeID,
@@ -3631,28 +3625,68 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue((15_000.0...120_000.0).contains(game.nikkeiAverage))
     }
 
-    func testWarEventCreatesAVisibleMultiWeekMarketShock() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        game.activeMarketShocks = [ActiveMarketShock(kind: .war)]
-
-        let previousGasoline = game.gasolinePrice
-        let previousNikkei = game.nikkeiAverage
-        let previousDemand = game.marketDemandIndex
+    /// 経済イベントは開始時に決まる予定表どおりに起きる。指定した種類が単独で始まる週を実際に進める。
+    private func startEconomicEvent(
+        _ kind: EconomicEventKind,
+        persistenceEnabled: Bool = false
+    ) throws -> (game: GameEngine, event: ScheduledEconomicEvent, before: EconomicState) {
+        let game = GameEngine(persistenceEnabled: persistenceEnabled)
+        func scheduledEvent() -> ScheduledEconomicEvent? {
+            game.scheduledEconomicEvents.first { event in
+                event.kind == kind && game.scheduledEconomicEvents.filter { $0.startTurn == event.startTurn }.count == 1
+            }
+        }
+        let seed = try XCTUnwrap((1...200).first { seed in
+            game.resetGame(simulationSeed: seed)
+            return scheduledEvent() != nil
+        }, "\(kind.title)を含む予定表が見つかりません")
+        startPlayableGame(game, simulationSeed: seed)
+        let event = try XCTUnwrap(scheduledEvent())
+        game.turn = event.startTurn - 1
+        let before = game.economicState
         game.advanceWeek()
-
-        XCTAssertGreaterThan(game.gasolinePrice, previousGasoline + 2.5)
-        XCTAssertLessThan(game.nikkeiAverage, previousNikkei - 2_000)
-        XCTAssertLessThan(game.marketDemandIndex, previousDemand)
-        XCTAssertEqual(game.activeMarketShocks.first?.remainingWeeks, MarketShockKind.war.durationWeeks - 1)
+        return (game, event, before)
     }
 
-    func testOilEventsRepresentDemandGrowthAndProductionHalt() {
-        XCTAssertGreaterThan(MarketShockKind.oilDemandSurge.gasolineWeeklyChange, 0)
-        XCTAssertGreaterThan(MarketShockKind.oilProductionHalt.gasolineWeeklyChange, MarketShockKind.oilDemandSurge.gasolineWeeklyChange)
-        XCTAssertEqual(MarketShockKind.oilDemandSurge.eventKind, .fuelPrice)
-        XCTAssertEqual(MarketShockKind.oilProductionHalt.eventKind, .fuelPrice)
+    func testOilCrisisRaisesFuelAndCoolsDemandOverSeveralWeeks() throws {
+        let (game, event, before) = try startEconomicEvent(.geopoliticalOilCrisis)
+
+        XCTAssertGreaterThan(game.gasolinePrice, before.gasolinePrice + 10)
+        XCTAssertLessThan(game.economicState.consumerConfidenceIndex, before.consumerConfidenceIndex)
+        XCTAssertLessThan(game.marketDemandIndex, before.usedCarDemandIndex)
+        XCTAssertTrue(game.cityEvents.contains { $0.title == event.kind.title })
+        XCTAssertEqual(game.activeEconomicEvents.first { $0.id == event.id }?.remainingWeeks, event.durationWeeks - 1)
+
+        let firstWeekGasoline = game.gasolinePrice
+        game.advanceWeek()
+
+        XCTAssertGreaterThan(game.gasolinePrice, firstWeekGasoline)
+        XCTAssertEqual(game.activeEconomicEvents.first { $0.id == event.id }?.remainingWeeks, event.durationWeeks - 2)
+    }
+
+    func testOilCrisisMovesFuelMoreThanLogisticsDisruption() throws {
+        let crisis = try startEconomicEvent(.geopoliticalOilCrisis)
+        let disruption = try startEconomicEvent(.logisticsDisruption)
+        let crisisChange = crisis.game.gasolinePrice - crisis.before.gasolinePrice
+        let disruptionChange = disruption.game.gasolinePrice - disruption.before.gasolinePrice
+
+        XCTAssertGreaterThan(disruptionChange, 0)
+        XCTAssertGreaterThan(crisisChange, disruptionChange)
+        XCTAssertEqual(EconomicEventKind.geopoliticalOilCrisis.cityEventKind, .fuelPrice)
+        XCTAssertEqual(EconomicEventKind.logisticsDisruption.cityEventKind, .fuelPrice)
+    }
+
+    func testOngoingEconomicEventSurvivesSaveAndLoad() throws {
+        let (game, event, _) = try startEconomicEvent(.geopoliticalOilCrisis, persistenceEnabled: true)
+        game.returnToTitle()
+
+        let reloaded = GameEngine()
+        reloaded.loadGame()
+
+        XCTAssertEqual(reloaded.activeEconomicEvents.first { $0.id == event.id }?.remainingWeeks, event.durationWeeks - 1)
+        XCTAssertEqual(reloaded.activeEconomicEvents, game.activeEconomicEvents)
+        XCTAssertEqual(reloaded.scheduledEconomicEvents, game.scheduledEconomicEvents)
+        XCTAssertEqual(reloaded.economicState.gasolinePrice, game.economicState.gasolinePrice, accuracy: 0.001)
     }
 
     func testCatalogMarketInformationChangesReferencePricesByRegion() {
@@ -4095,7 +4129,7 @@ final class GameEngineTests: XCTestCase {
         game.resetGame(simulationSeed: 409)
         startPlayableGame(game, simulationSeed: 409)
         game.cash = 100_000
-        game.stores[0].autoSales = false
+        game.stores[0].salesControlMode = .owner
         game.stores[0].priceIndex = 1.0
         game.segmentTrends = []
         let storeID = game.stores[0].id
@@ -5327,7 +5361,6 @@ final class GameEngineTests: XCTestCase {
         game.cash = 6_123
         game.fuelPriceIndex = 1.27
         game.economicIndex = 1.15
-        game.activeMarketShocks = [ActiveMarketShock(kind: .oilProductionHalt, remainingWeeks: 5)]
         game.careerStatistics.totalSales = 123
         game.careerStatistics.completedMilestones.insert(.salesFoundation)
         game.priceWarChallenges = [PriceWarChallenge(
@@ -5344,9 +5377,8 @@ final class GameEngineTests: XCTestCase {
             monthlySalary: 44, commissionRate: 8, assignment: .sales,
             recentCommissions: [1, 2, 3]
         )]
-        game.stores[0].autoSales = true
-        game.stores[0].autoMarketing = true
-        game.stores[0].salesPolicy = .profit
+        game.stores[0].salesControlMode = .employee
+        game.stores[0].researchControlMode = .employee
         game.stores[0].storePurchasePolicy = StorePurchasePolicy(
             weeklyBudget: 1_200,
             spentBudget: 100,
@@ -5448,20 +5480,16 @@ final class GameEngineTests: XCTestCase {
 
         game.cash = 1
         game.economicIndex = 0.72
-        game.activeMarketShocks = []
         game.loadGame()
         XCTAssertTrue(game.hasStarted)
         XCTAssertEqual(game.cash, 6_123)
         XCTAssertEqual(game.fuelPriceIndex, 1.27, accuracy: 0.001)
         XCTAssertEqual(game.economicIndex, 1.15, accuracy: 0.001)
-        XCTAssertEqual(game.activeMarketShocks.first?.kind, .oilProductionHalt)
-        XCTAssertEqual(game.activeMarketShocks.first?.remainingWeeks, 5)
         XCTAssertEqual(game.careerStatistics.totalSales, 123)
         XCTAssertTrue(game.careerStatistics.completedMilestones.contains(.salesFoundation))
         XCTAssertEqual(game.priceWarChallenges.first?.response, .brandDefense)
-        XCTAssertTrue(game.stores[0].autoSales)
-        XCTAssertTrue(game.stores[0].autoMarketing)
-        XCTAssertEqual(game.stores[0].salesPolicy, .profit)
+        XCTAssertEqual(game.stores[0].salesControlMode, .employee)
+        XCTAssertEqual(game.stores[0].researchControlMode, .employee)
         XCTAssertEqual(game.stores[0].storePurchasePolicy.weeklyBudget, 1_200)
         XCTAssertEqual(game.stores[0].storePurchasePolicy.spentBudget, 100)
         XCTAssertEqual(game.stores[0].storePurchasePolicy.minimumGrossProfit, 45)
@@ -5573,7 +5601,7 @@ final class GameEngineTests: XCTestCase {
         game.cancelNetworkAuctionBid(listingID: listing.id)
         XCTAssertFalse(game.networkAuctionBidReservations.contains { $0.listingID == listing.id })
 
-        game.stores[0].autoProcurement = true
+        game.stores[0].procurementControlMode = .employee
         XCTAssertFalse(game.reserveNetworkAuctionBid(
             listingID: listing.id,
             storeID: storeID,
@@ -5601,7 +5629,7 @@ final class GameEngineTests: XCTestCase {
                 monthlySalary: 55, assignment: .service
             )
         ]
-        game.stores[0].autoProcurement = true
+        game.stores[0].procurementControlMode = .employee
         game.purchaseCases = []
         game.auctionListings = []
         let listing = try! XCTUnwrap(game.networkAuctionListings.first { listing in
@@ -5652,7 +5680,7 @@ final class GameEngineTests: XCTestCase {
             monthlySalary: 55,
             assignment: .procurement
         )]
-        game.stores[0].autoProcurement = true
+        game.stores[0].procurementControlMode = .employee
         game.purchaseCases = []
         game.networkAuctionListings = []
         let model = try! XCTUnwrap(VehicleCatalog.available(through: game.turn).first {
@@ -5764,7 +5792,7 @@ final class GameEngineTests: XCTestCase {
             monthlySalary: 55,
             assignment: .service
         )]
-        game.stores[0].autoService = false
+        game.stores[0].serviceControlMode = .owner
         game.inboundShipments = [InboundShipment(
             storeID: storeID,
             source: .networkAuction,
@@ -5788,7 +5816,7 @@ final class GameEngineTests: XCTestCase {
         })
         XCTAssertNil(waiting.workshopProject)
 
-        game.stores[0].autoService = true
+        game.stores[0].serviceControlMode = .employee
         game.advanceWeek()
 
         let repairing = try! XCTUnwrap(game.stores[0].inventory.first {
@@ -5906,7 +5934,7 @@ final class GameEngineTests: XCTestCase {
             monthlySalary: 70,
             assignment: .procurement
         )]
-        game.stores[0].autoProcurement = true
+        game.stores[0].procurementControlMode = .employee
         let id = try XCTUnwrap(game.createProcurementInstruction(
             storeID: storeID,
             totalBudget: 50_000,
@@ -5994,7 +6022,7 @@ final class GameEngineTests: XCTestCase {
             researchSkill: 60, serviceSkill: 40, monthlySalary: 50,
             assignment: .sales
         )]
-        game.stores[0].autoSales = true
+        game.stores[0].salesControlMode = .employee
         game.inboundShipments = [InboundShipment(
             storeID: storeID, source: .auction, modelID: model.id,
             category: model.category, count: 1, unitCost: 120, quality: 0.8,
@@ -6070,7 +6098,7 @@ final class GameEngineTests: XCTestCase {
         startPlayableGame(game, simulationSeed: 132)
         game.cash = 100_000
         game.stores[0].inventory = []
-        game.stores[0].autoProcurement = true
+        game.stores[0].procurementControlMode = .employee
         game.stores[0].storePurchasePolicy.weeklyBudget = 50_000
         game.stores[0].storePurchasePolicy.minimumGrossProfit = 0
         game.stores[0].storePurchasePolicy.spentBudget = 400
@@ -6088,7 +6116,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertFalse(originalCaseIDs.isSubset(of: Set(game.purchaseCases.map(\.id))))
         XCTAssertTrue(game.lastReport?.notes.contains { $0.contains("店舗買取") } == true)
 
-        game.stores[0].autoProcurement = false
+        game.stores[0].procurementControlMode = .owner
         game.stores[0].storePurchasePolicy.spentBudget = 400
         game.advanceWeek()
         XCTAssertEqual(game.stores[0].storePurchasePolicy.spentBudget, 0)
