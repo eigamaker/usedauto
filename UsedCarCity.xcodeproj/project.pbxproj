@@ -36,6 +36,7 @@
 		8A44259A134B8A795274F32D /* FacilityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D06844586C7FBAE280FD0BF3 /* FacilityViews.swift */; };
 		9040838EF619B02856AC5667 /* CityMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E28EC484C7566BDF62A0D40 /* CityMapView.swift */; };
 		915A34939801912EE62728E4 /* LongTermSimulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB73E465D918E8A8C86961F0 /* LongTermSimulation.swift */; };
+		93ED83682C8B38C24C1C2F8E /* WeeklyRecordTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC664609DEE7C096B07D4821 /* WeeklyRecordTests.swift */; };
 		EC3CC7FB5735F215DF8DB4E8 /* GrowthStrategySimulationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BFCE025887E8D8DFBD430B9 /* GrowthStrategySimulationTests.swift */; };
 		0584B7C21E2BF3EBAAD4942C /* GrowthStrategySimulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE3EA25D000E1D85965BDAA /* GrowthStrategySimulation.swift */; };
 		986C38B0EF96B2249A269A48 /* CityAssetCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5835EE83D490DDA8757F0AB /* CityAssetCatalog.swift */; };
@@ -102,6 +103,7 @@
 		BD0CBE620733417AC5C421EA /* CityBuildingAssets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CityBuildingAssets.swift; sourceTree = "<group>"; };
 		BD4CC3561EEB8A13D8261E08 /* Art.scnassets */ = {isa = PBXFileReference; lastKnownFileType = wrapper.scnassets; path = Art.scnassets; sourceTree = "<group>"; };
 		CB73E465D918E8A8C86961F0 /* LongTermSimulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongTermSimulation.swift; sourceTree = "<group>"; };
+		AC664609DEE7C096B07D4821 /* WeeklyRecordTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyRecordTests.swift; sourceTree = "<group>"; };
 		3BFCE025887E8D8DFBD430B9 /* GrowthStrategySimulationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrowthStrategySimulationTests.swift; sourceTree = "<group>"; };
 		FAE3EA25D000E1D85965BDAA /* GrowthStrategySimulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrowthStrategySimulation.swift; sourceTree = "<group>"; };
 		D06844586C7FBAE280FD0BF3 /* FacilityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FacilityViews.swift; sourceTree = "<group>"; };
@@ -119,6 +121,7 @@
 				1CBDC247994254299B87FD5B /* GameEngineTests.swift */,
 				927B65887C66F2E1A15FB150 /* GridMapTests.swift */,
 				CB73E465D918E8A8C86961F0 /* LongTermSimulation.swift */,
+				AC664609DEE7C096B07D4821 /* WeeklyRecordTests.swift */,
 				3BFCE025887E8D8DFBD430B9 /* GrowthStrategySimulationTests.swift */,
 				FAE3EA25D000E1D85965BDAA /* GrowthStrategySimulation.swift */,
 				B1BC34FACD26F52467A60837 /* LongTermSimulationTests.swift */,
@@ -282,6 +285,7 @@
 				D6A336DCFEE02987CA024ACC /* GameEngineTests.swift in Sources */,
 				2F050F3BFF7469D85AF5EC4D /* GridMapTests.swift in Sources */,
 				915A34939801912EE62728E4 /* LongTermSimulation.swift in Sources */,
+				93ED83682C8B38C24C1C2F8E /* WeeklyRecordTests.swift in Sources */,
 				EC3CC7FB5735F215DF8DB4E8 /* GrowthStrategySimulationTests.swift in Sources */,
 				0584B7C21E2BF3EBAAD4942C /* GrowthStrategySimulation.swift in Sources */,
 				C01DACAB305E7954E49CA4FA /* LongTermSimulationTests.swift in Sources */,
