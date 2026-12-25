@@ -1,0 +1,139 @@
+import Foundation
+import XCTest
+@testable import UsedCarCity
+
+/// 成長戦略の長期検証。Tools/run-long-term-simulation.sh --report growth から実行する。
+@MainActor
+final class GrowthStrategySimulationTests: XCTestCase {
+    func testGenerateGrowthStrategyReport() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["RUN_LONG_TERM_TESTS"] == "1", environment["RUN_LONG_TERM_SIMULATION"] == "1" else {
+            throw XCTSkip("Tools/run-long-term-simulation.sh --report growth から明示実行する分析テストです")
+        }
+        let seeds = Self.seeds(environment["SIMULATION_SEEDS"]) ?? Array(1...10)
+        let plans = (environment["SIMULATION_GROWTH_PLANS"] ?? "").split(separator: ",")
+            .compactMap { GrowthPlan(rawValue: $0.trimmingCharacters(in: .whitespaces)) }
+        let years = min(10, max(1, Int(environment["SIMULATION_YEARS"] ?? "") ?? 10))
+        let report = GrowthStrategyReport.make(
+            seeds: seeds, plans: plans.isEmpty ? GrowthPlan.allCases : plans, years: years
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        attach(try encoder.encode(report), name: "growth-strategy-report.json", type: "public.json")
+        attach(Data(report.markdown().utf8), name: "growth-strategy-report.md", type: "net.daringfireball.markdown")
+
+        for run in report.runs {
+            let name = "\(run.plan.displayName) シード\(run.seed)"
+            XCTAssertTrue(run.bankrupt || run.completedWeeks == years * 48, "\(name)が途中で止まった")
+            XCTAssertEqual(run.invariantViolations, [], name)
+        }
+    }
+
+    /// 資金と黒字がそろった会社では、どの型も決めた投資を行い、そのときの試算を記録する。
+    func testEachPlanInvestsOnceTheCompanyCanAffordIt() throws {
+        func run(_ plan: GrowthPlan, seed: Int = 1, weeks: Int = 60) -> GrowthRun {
+            GrowthStrategyRunner.run(seed: seed, plan: plan, horizonWeeks: weeks) { Self.makeHealthy($0) }.run
+        }
+        let baseline = run(.none)
+        XCTAssertEqual(baseline.investments, [])
+
+        let expansion = run(.expansion)
+        XCTAssertEqual(expansion.investments.map(\.title), ["\(StoreType.roadside.name)へ改装"])
+
+        let stores = run(.stores)
+        XCTAssertEqual(stores.investments.map(\.title), ["2店目を出店", "3店目を出店"])
+        XCTAssertEqual(stores.secondStoreTurn, stores.investments.first?.turn)
+        XCTAssertFalse(stores.managers.isEmpty)
+        XCTAssertNotNil(stores.managers.first?.profitAfter)
+
+        let specialty = run(.specialty)
+        XCTAssertEqual(specialty.investments.count, 1)
+        XCTAssertNotNil(specialty.investments.first?.forecast?.weeksToCertification)
+
+        let loyalty = run(.loyalty)
+        XCTAssertEqual(loyalty.investments.count, 1)
+
+        for var result in [expansion, stores, specialty, loyalty] {
+            let name = result.plan.displayName
+            XCTAssertEqual(result.completedWeeks, 60, name)
+            XCTAssertEqual(result.invariantViolations, [], name)
+            XCTAssertEqual(result.foundingDistrict, baseline.foundingDistrict, name)
+            XCTAssertTrue(result.investments.allSatisfy { $0.cost > 0 && $0.addedMonthlyCost > 0 && $0.forecast != nil }, name)
+            XCTAssertGreaterThanOrEqual(result.investments.first?.turn ?? 0, GrowthStrategyRunner.firstInvestmentTurn, name)
+            // 投資するまでは、「何も広げない型」と同じ道をたどる（固定客の型だけは案内の費用がかかる）。
+            if result.plan != .loyalty, let turn = result.investments.first?.turn {
+                XCTAssertEqual(
+                    Array(result.weeklyBalance.prefix(turn)), Array(baseline.weeklyBalance.prefix(turn)), name
+                )
+            }
+            result.compare(with: baseline)
+            XCTAssertNotNil(result.investments.first?.actualMonthlyGain, name)
+        }
+    }
+
+    func testInvestmentIsRecoveredWhenTheGapReachesTheCostSoFar() {
+        func run(_ balance: [Int], _ investments: [GrowthInvestment] = []) -> GrowthRun {
+            GrowthRun(
+                seed: 1, plan: .stores, foundingDistrict: "", specialty: nil, requestedWeeks: 12, completedWeeks: 12,
+                bankrupt: false, minimumCash: 0, maximumDebt: 0, investments: investments, managers: [],
+                secondStoreTurn: nil, certifiedTurn: nil, customersCoverCostTurn: nil, networkAuctionShare: 0,
+                bestTwelveWeekProfit: nil, postponed: [:], checkpoints: [], weeklyBalance: balance, invariantViolations: []
+            )
+        }
+        func investment(turn: Int, cost: Int) -> GrowthInvestment {
+            GrowthInvestment(
+                turn: turn, title: "", cost: cost, loan: 0, addedMonthlyCost: 0, forecast: nil,
+                actualMonthlyGain: nil, recoveredTurn: nil
+            )
+        }
+        // 差は4週目まで0、その後は毎週10ずつ開く。
+        let baseline = run(Array(repeating: 100, count: 12))
+        var result = run(
+            (1...12).map { 100 + max(0, $0 - 4) * 10 },
+            [investment(turn: 4, cost: 30), investment(turn: 8, cost: 40), investment(turn: 8, cost: 20)]
+        )
+        result.compare(with: baseline)
+        XCTAssertEqual(result.investments.map(\.recoveredTurn), [7, 11, nil])
+        XCTAssertEqual(result.investments.map(\.actualMonthlyGain), [40, nil, 40])
+        XCTAssertEqual(result.netGain(over: baseline), 80 - 90)
+    }
+
+    /// 現金、黒字、固定客がそろった会社にする。
+    private static func makeHealthy(_ game: GameEngine) {
+        game.cash = max(game.cash, 60_000)
+        if let report = game.reports.first, report.operatingProfit <= 0,
+           let data = try? JSONEncoder().encode(report),
+           var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            fields["operatingProfit"] = 100
+            if let changed = try? JSONSerialization.data(withJSONObject: fields),
+               let profitable = try? JSONDecoder().decode(MonthlyReport.self, from: changed) {
+                game.reports[0] = profitable
+            }
+        }
+        guard let store = game.stores.first, let model = VehicleCatalog.all.first,
+              store.customers.count <= GrowthStrategyRunner.customersForWorkshop else { return }
+        game.stores[0].customers += (0...GrowthStrategyRunner.customersForWorkshop).map { index in
+            ServiceCustomer(
+                modelID: model.id, category: model.category, modelYear: 2020, mileage: 40_000, quality: 0.8,
+                soldTurn: game.turn, inspectionTurn: game.turn + 24 + index % 72
+            )
+        }
+    }
+
+    private func attach(_ data: Data, name: String, type: String) {
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: type)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// 「1...10」か「1,2,3」。
+    private static func seeds(_ raw: String?) -> [Int]? {
+        guard let raw else { return nil }
+        let bounds = raw.components(separatedBy: "...").compactMap(Int.init)
+        if bounds.count == 2, bounds[0] <= bounds[1] { return Array(bounds[0]...bounds[1]) }
+        let values = raw.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        return values.isEmpty ? nil : values
+    }
+}
