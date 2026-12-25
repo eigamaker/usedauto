@@ -4830,7 +4830,7 @@ struct PurchaseCase: Identifiable, Codable, Hashable {
     let condition: VehicleConditionProfile
     let fault: MechanicalFaultSeverity
     var faultRevealed: Bool
-    let competitorOffer: CompetitorOfferBenchmark?
+    var competitorOffer: CompetitorOfferBenchmark?
     let origin: PurchaseCaseOrigin
     let suggestedProjectKind: WorkshopProjectKind?
 

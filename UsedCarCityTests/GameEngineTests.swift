@@ -1374,9 +1374,10 @@ final class GameEngineTests: XCTestCase {
     }
 
     func testDeclinedPurchaseMovesVehicleAndCashIntoCompetitorInventory() throws {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
+        let game = GameEngine(persistenceEnabled: false)
+        startPlayableGame(game, simulationSeed: 1)
+        stockCompetitors(game, vehiclesPerBranch: 8)
+        game.advanceWeek()
         let item = try XCTUnwrap(game.purchaseCases.first(where: { $0.competitorOffer != nil }))
         let offer = try XCTUnwrap(item.competitorOffer)
         let competitorIndex = try XCTUnwrap(game.competitors.firstIndex(where: { $0.id == offer.competitorID }))
@@ -1391,6 +1392,82 @@ final class GameEngineTests: XCTestCase {
             .filter { $0.category == item.category }.reduce(0) { $0 + $1.count }
         XCTAssertEqual(competitor.cash, cashBefore - offer.price * item.lotCount)
         XCTAssertEqual(stockAfter, stockBefore + item.lotCount)
+    }
+
+    func testEveryShownCompetitorPurchaseOfferIsHonoredWhenThePlayerDeclines() throws {
+        var honored = 0
+        for seed in 1...8 {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: seed * 1_000_003)
+            for week in 0..<6 {
+                // 前半は成り行きの在庫で確かめる。競合の店はほぼ毎週満車になり、提示は少ない。
+                // 後半は店を広げ、客を割り振る途中や断った後で満車になる場合を多く通す。
+                if week >= 3 {
+                    stockCompetitors(game, vehiclesPerBranch: 8)
+                    for index in game.competitors.indices {
+                        for branch in game.competitors[index].branches.indices {
+                            game.competitors[index].branches[branch].capacity = 24 + (seed + week) % 4 * 6
+                        }
+                    }
+                }
+                game.advanceWeek()
+                while let item = game.purchaseCases.first {
+                    let rivals = Dictionary(uniqueKeysWithValues: game.competitors.map {
+                        ($0.id, (cash: $0.cash, stock: $0.branches.reduce(0) { $0 + $1.inventoryCount }))
+                    })
+                    game.declinePurchaseCase(item.id)
+                    for competitor in game.competitors {
+                        let before = try XCTUnwrap(rivals[competitor.id])
+                        let bought = item.competitorOffer?.competitorID == competitor.id ? item.lotCount : 0
+                        XCTAssertEqual(competitor.cash, before.cash - bought * (item.competitorOffer?.price ?? 0), "seed \(seed)")
+                        XCTAssertEqual(competitor.branches.reduce(0) { $0 + $1.inventoryCount }, before.stock + bought, "seed \(seed)")
+                    }
+                    if item.competitorOffer != nil { honored += 1 }
+                }
+            }
+        }
+        XCTAssertGreaterThan(honored, 30, "提示のある客が少なく、確かめたことにならない")
+    }
+
+    /// 先の客の車で競合が満車になったら、待っている客の買取額は、買えるほかの競合の額に替わる。いなければ消える。
+    func testCompetitorOfferIsReplacedOrRemovedWhenItsBranchFillsUp() throws {
+        for hasAnotherBuyer in [true, false] {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: 1)
+            stockCompetitors(game, vehiclesPerBranch: 8)
+            game.advanceWeek()
+            let district = try XCTUnwrap(game.plot(id: game.stores[0].plotID)?.district)
+            let cases = game.purchaseCases.filter { $0.competitorOffer != nil }
+            let sold = try XCTUnwrap(cases.first)
+            let waiting = try XCTUnwrap(cases.dropFirst().first)
+            let offer = try XCTUnwrap(waiting.competitorOffer)
+            XCTAssertEqual(sold.competitorOffer?.competitorID, offer.competitorID)
+            let buyer = try XCTUnwrap(game.competitors.firstIndex { $0.id == offer.competitorID })
+            let branch = try XCTUnwrap(game.competitors[buyer].branches.firstIndex {
+                game.plot(id: $0.plotID)?.district == district
+            })
+            let other = try XCTUnwrap(game.competitors.indices.first { $0 != buyer })
+            if hasAnotherBuyer {
+                var opened = game.competitors[buyer].branches[branch]
+                opened.capacity += 20
+                game.competitors[other].branches.append(opened)
+            }
+            game.competitors[buyer].branches[branch].capacity
+                = game.competitors[buyer].branches[branch].inventoryCount + sold.lotCount
+
+            game.declinePurchaseCase(sold.id)
+
+            let current = try XCTUnwrap(game.purchaseCases.first { $0.id == waiting.id })
+            if hasAnotherBuyer {
+                let replaced = try XCTUnwrap(current.competitorOffer)
+                XCTAssertEqual(replaced.competitorID, game.competitors[other].id)
+                let cash = game.competitors[other].cash
+                game.declinePurchaseCase(waiting.id)
+                XCTAssertEqual(game.competitors[other].cash, cash - replaced.price * waiting.lotCount)
+            } else {
+                XCTAssertNil(current.competitorOffer, "満車の競合の買取額が残っている")
+            }
+        }
     }
 
     func testLostSaleConsumesCompetitorStockAndCreditsActualRevenue() throws {

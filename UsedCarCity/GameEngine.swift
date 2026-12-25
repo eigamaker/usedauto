@@ -614,24 +614,57 @@ final class GameEngine: ObservableObject {
         ))
     }
 
+    /// 競合が持ち込み車をその値段で買える店。同じ地区の店の空きと受け入れる状態、会社の現金で決まる。
+    /// 客に買取額を示すときと、断られた車を実際に買い取るときの両方で使う。
+    private func competitorPurchaseBranch(
+        of competitor: Competitor, lotCount: Int, condition: VehicleConditionProfile,
+        district: DistrictKind, unitPrice: (CompetitorBranch) -> Int
+    ) -> (index: Int, unitPrice: Int)? {
+        for (index, branch) in competitor.branches.enumerated()
+            where plot(id: branch.plotID)?.district == district
+                && branch.inventoryCount + lotCount <= branch.capacity
+                && branch.marketPolicy.acceptedConditions.contains(condition.band) {
+            let price = unitPrice(branch)
+            if competitor.cash >= price * lotCount { return (index, price) }
+        }
+        return nil
+    }
+
     private func bestCompetitorPurchaseOffer(
-        category: VehicleCategory, wholesale: Int, condition: VehicleConditionProfile,
+        category: VehicleCategory, lotCount: Int, wholesale: Int, condition: VehicleConditionProfile,
         fault: MechanicalFaultSeverity, district: DistrictKind
     ) -> CompetitorOfferBenchmark? {
         competitors.compactMap { competitor -> CompetitorOfferBenchmark? in
-            guard let branch = competitor.branches.first(where: {
-                plot(id: $0.plotID)?.district == district
-                    && $0.inventoryCount < $0.capacity
-                    && $0.marketPolicy.acceptedConditions.contains(condition.band)
-            }) else { return nil }
-            // 年式・走行距離・状態は車両ごとの卸相場に反映済み。
-            let faultFactor: Double = switch fault { case .none: 1; case .minor: 0.78; case .major: 0.48; case .immobile: 0.25 }
-            let specialty = branch.marketPolicy.priorityCategories.contains(category) ? 1.05 : 0.94
-            let skill = 0.88 + Double(competitor.procurementAbility) / 1_000
-            let price = max(10, Int(Double(wholesale) * faultFactor * specialty * skill))
-            guard competitor.cash >= price else { return nil }
-            return CompetitorOfferBenchmark(competitorID: competitor.id, price: price, quality: condition.quality, category: category, purpose: branch.marketPolicy.targetPurpose)
+            guard let (index, price) = competitorPurchaseBranch(
+                of: competitor, lotCount: lotCount, condition: condition, district: district,
+                unitPrice: { branch in
+                    // 年式・走行距離・状態は車両ごとの卸相場に反映済み。
+                    let faultFactor: Double = switch fault { case .none: 1; case .minor: 0.78; case .major: 0.48; case .immobile: 0.25 }
+                    let specialty = branch.marketPolicy.priorityCategories.contains(category) ? 1.05 : 0.94
+                    let skill = 0.88 + Double(competitor.procurementAbility) / 1_000
+                    return max(10, Int(Double(wholesale) * faultFactor * specialty * skill))
+                }
+            ) else { return nil }
+            return CompetitorOfferBenchmark(competitorID: competitor.id, price: price, quality: condition.quality, category: category, purpose: competitor.branches[index].marketPolicy.targetPurpose)
         }.max(by: { $0.price < $1.price })
+    }
+
+    /// 競合の在庫や現金が動いて買えなくなった買取額を、買えるほかの競合の額に替える。いなければ消す。
+    private func refreshCompetitorPurchaseOffers() {
+        for index in purchaseCases.indices {
+            let item = purchaseCases[index]
+            guard let offer = item.competitorOffer,
+                  let district = stores.first(where: { $0.id == item.storeID }).flatMap({ plot(id: $0.plotID)?.district }) else { continue }
+            if let competitor = competitors.first(where: { $0.id == offer.competitorID }),
+               competitorPurchaseBranch(
+                   of: competitor, lotCount: item.lotCount, condition: item.condition,
+                   district: district, unitPrice: { _ in offer.price }
+               ) != nil { continue }
+            purchaseCases[index].competitorOffer = bestCompetitorPurchaseOffer(
+                category: item.category, lotCount: item.lotCount, wholesale: item.appraisedPrice,
+                condition: item.condition, fault: item.fault, district: district
+            )
+        }
     }
 
     func priceWarResponseCost(_ response: PriceWarResponse, challengeID: UUID) -> Int {
@@ -6771,18 +6804,18 @@ final class GameEngine: ObservableObject {
         guard let offer = item.competitorOffer,
               let competitorIndex = competitors.firstIndex(where: { $0.id == offer.competitorID }),
               let district = stores.first(where: { $0.id == item.storeID }).flatMap({ plot(id: $0.plotID)?.district }),
-              let branchIndex = competitors[competitorIndex].branches.firstIndex(where: {
-                  plot(id: $0.plotID)?.district == district && $0.inventoryCount + item.lotCount <= $0.capacity
-              }) else { return }
-        let total = offer.price * item.lotCount
-        guard competitors[competitorIndex].cash >= total else { return }
-        competitors[competitorIndex].cash -= total
+              let branch = competitorPurchaseBranch(
+                  of: competitors[competitorIndex], lotCount: item.lotCount, condition: item.condition,
+                  district: district, unitPrice: { _ in offer.price }
+              ) else { return }
+        competitors[competitorIndex].cash -= offer.price * item.lotCount
         addCompetitorInventory(
-            competitorIndex: competitorIndex, branchIndex: branchIndex,
+            competitorIndex: competitorIndex, branchIndex: branch.index,
             category: item.category, purpose: offer.purpose, count: item.lotCount,
             unitCost: offer.price, quality: item.condition.quality, productState: .stock
         )
         competitors[competitorIndex].expertise.add(category: item.category, purpose: offer.purpose, source: .storePurchase, points: 1)
+        refreshCompetitorPurchaseOffers()
     }
 
     func borrow(_ amount: Int) {
@@ -11315,6 +11348,8 @@ final class GameEngine: ObservableObject {
 
     @discardableResult
     private func expireWeeklyCustomerLeads(notes: inout [String]) -> Int {
+        // 週の途中で、競合がオークションや法人の車を仕入れている。
+        refreshCompetitorPurchaseOffers()
         var totalMissedBuyers = 0
         for store in stores where store.isOperational {
             let missedBuyerLeads = buyerLeads.filter { $0.storeID == store.id }
@@ -11330,7 +11365,8 @@ final class GameEngine: ObservableObject {
             }
             for item in missedSellerCases {
                 recordUnattendedReview(customerID: item.id, storeID: store.id, channel: .seller)
-                competitorAcquiresPurchaseCase(item)
+                // 直前の客の車で競合の枠が埋まることがあるので、提示額は今のものを読み直す。
+                if let current = purchaseCases.first(where: { $0.id == item.id }) { competitorAcquiresPurchaseCase(current) }
             }
             if missedBuyers > 0 || missedSellers > 0 {
                 notes.append("\(store.name)：未対応・不一致で販売客\(missedBuyers)人、買取客\(missedSellers)人を見送り")
@@ -13223,6 +13259,8 @@ final class GameEngine: ObservableObject {
                 stores[storeIndex].weeklySellerArrivals = stores[storeIndex].sellerArrivalsThisWeek + 1
             }
         }
+        // 後から来た客の車を競合が買い、先の客に示した店が埋まっていることがある。
+        refreshCompetitorPurchaseOffers()
     }
 
     /// 車検を通さずに買い替える固定客。今の車を下取りに出し、よその店とは見比べない。最初に応対する。
@@ -14255,7 +14293,7 @@ final class GameEngine: ObservableObject {
             condition: conditionProfile,
             fault: fault,
             faultRevealed: faultRevealed,
-            competitorOffer: bestCompetitorPurchaseOffer(category: category, wholesale: wholesale, condition: conditionProfile, fault: fault, district: plot.district),
+            competitorOffer: bestCompetitorPurchaseOffer(category: category, lotCount: lotCount, wholesale: wholesale, condition: conditionProfile, fault: fault, district: plot.district),
             origin: origin,
             suggestedProjectKind: suggestedProjectKind
         )
