@@ -25,15 +25,7 @@ struct PlotDetailView: View {
                             LandOpportunityCard(plot: plot)
                             if let development = plot.development {
                                 DevelopmentDetailCard(project: development, plot: plot)
-                            } else if game.canPlanStore(on: plot) {
-                                Button { showBuild = true } label: {
-                                    Label(game.stores.isEmpty ? "ここで創業する（出店計画へ）" : "出店計画へ進む", systemImage: "hammer.fill")
-                                        .font(.headline).frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.gamePrimary)
-                                .controlSize(.large)
-                                .tint(GameTheme.go)
-                            } else {
+                            } else if !game.canPlanStore(on: plot) {
                                 Label("この区画には出店できません", systemImage: "location.slash")
                                     .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(15).background(.gray.opacity(0.1)).clipShape(RoundedRectangle(cornerRadius: 14))
                             }
@@ -43,6 +35,20 @@ struct PlotDetailView: View {
                         }
                     }
                     .padding(16)
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let plot = game.plot(id: plotID), case .available = plot.occupant,
+                   plot.development == nil, game.canPlanStore(on: plot) {
+                    Button { showBuild = true } label: {
+                        Label(game.stores.isEmpty ? "ここで創業する（出店計画へ）" : "出店計画へ進む", systemImage: "hammer.fill")
+                            .font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.gamePrimary)
+                    .controlSize(.large)
+                    .tint(GameTheme.go)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(GameTheme.panel)
                 }
             }
             .background(GameTheme.cream)
@@ -56,7 +62,7 @@ struct PlotDetailView: View {
     }
 }
 
-private struct PlotHero: View {
+struct PlotHero: View {
     @EnvironmentObject private var game: GameEngine
     let plot: LandPlot
 
@@ -233,11 +239,13 @@ private struct CompetitorDetailCard: View {
     }
 }
 
-private struct StoreDetailCard: View {
+struct StoreDetailCard: View {
     @EnvironmentObject private var game: GameEngine
     let store: Store
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            IllustratedBanner(asset: store.isOperational && !store.isRenovating ? store.type.storefront : "ShopBuilding")
+                .clipShape(RoundedRectangle(cornerRadius: 14))
             SectionTitle(title: store.name, subtitle: "\(store.type.name)・\(game.derivedBusinessName(for: store))")
             HStack {
                 MetricView(title: "販売台数", value: "\(store.lastSales)台")
@@ -263,26 +271,5 @@ private struct StoreDetailCard: View {
             }
         }
         .gameCard()
-    }
-}
-
-private struct ActionButton: View {
-    let title: String
-    let icon: String
-    let color: Color
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 7) {
-                Image(systemName: icon).font(.headline)
-                Text(title).font(.caption2.bold()).multilineTextAlignment(.center)
-            }
-            .foregroundStyle(color)
-            .frame(maxWidth: .infinity, minHeight: 68)
-            .background(color.opacity(0.10))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
     }
 }

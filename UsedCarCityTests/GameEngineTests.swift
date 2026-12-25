@@ -702,11 +702,15 @@ final class GameEngineTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(suvs.map(\.referenceRetailPrice).max() ?? 0, 600)
     }
 
-    func testVerifiedAuctionStartsWithProfitableUpsideAtPricePolicyOneHundred() throws {
+    func testVerifiedAuctionStartsWithProfitableUpsideWithServiceTechnician() throws {
         let game = GameEngine()
         game.resetGame()
         startPlayableGame(game, plan: .quality)
         let storeID = try XCTUnwrap(game.stores.first?.id)
+        game.stores[0].employees.append(StoreEmployee(
+            name: "整備担当", salesSkill: 40, procurementSkill: 40, researchSkill: 40,
+            serviceSkill: 80, monthlySalary: 50, assignment: .service
+        ))
         let normalListings = game.auctionListings.filter {
             VehicleCatalog.entry(id: $0.modelID)?.isRareClassic == false
         }
@@ -1643,20 +1647,45 @@ final class GameEngineTests: XCTestCase {
         XCTAssertLessThan(volume.profit, normal.profit)
     }
 
-    func testInventoryCanBeConsignedToAuction() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        let store = game.stores[0]
-        let category = store.inventory[0].category
-        let inventory = store.inventoryCount
-
-        XCTAssertTrue(game.consignInventory(storeID: store.id, category: category, count: 1))
-        XCTAssertEqual(game.stores[0].inventoryCount, inventory - 1)
-        game.advanceWeek()
-
-        XCTAssertTrue(game.auctionConsignments.isEmpty)
-        XCTAssertTrue(game.lastReport?.notes.contains(where: { $0.contains("出品車") && $0.contains("成約") }) == true)
+    func testConsignmentUsesMarketPriceAndSettlesOnceOrReturnsOriginalCar() throws {
+        var sold = false
+        var returned = false
+        for seed in 1...32 {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: seed)
+            let store = game.stores[0]
+            let car = try XCTUnwrap(store.inventory.first)
+            var expensive = car
+            expensive.averageCost += 500
+            XCTAssertEqual(game.consignmentQuote(for: car, store: store).proceeds,
+                           game.consignmentQuote(for: expensive, store: store).proceeds)
+            let assets = game.finance.inventoryAssets
+            XCTAssertTrue(game.consignInventory(storeID: store.id, category: car.category, count: 1))
+            XCTAssertEqual(game.stores[0].inventoryCount, store.inventoryCount - 1)
+            XCTAssertEqual(game.finance.inventoryAssets, assets)
+            XCTAssertEqual(game.incomingCount(for: store.id), 1)
+            game.advanceWeek()
+            let report = try XCTUnwrap(game.lastReport)
+            XCTAssertTrue(game.auctionConsignments.isEmpty)
+            XCTAssertEqual(report.salesSummary.sales, 0)
+            if report.sales == 1 {
+                sold = true
+                XCTAssertEqual(report.costOfSales, car.averageCost)
+                XCTAssertEqual(report.revenue, report.vehicleCashSummary.salesCashReceived)
+                XCTAssertEqual(report.storeResults.first?.revenue, report.revenue)
+                XCTAssertFalse(game.stores[0].inventory.contains { $0.id == car.id })
+                game.advanceWeek()
+                XCTAssertEqual(game.lastReport?.revenue, 0)
+            } else {
+                returned = true
+                XCTAssertEqual(report.sales, 0)
+                XCTAssertEqual(report.revenue, 0)
+                XCTAssertEqual(report.costOfSales, 0)
+                XCTAssertTrue(game.stores[0].inventory.contains(car))
+            }
+            if sold && returned { break }
+        }
+        XCTAssertTrue(sold && returned)
     }
 
     func testStaffCanBeHiredAndFired() {
@@ -2612,13 +2641,13 @@ final class GameEngineTests: XCTestCase {
         XCTAssertGreaterThan(outsourced.finalCost, outsourced.baseCost)
     }
 
-    func testGeneratedBuyerConditionExpectationsStayBetween80And90() {
+    func testGeneratedBuyerConditionExpectationsAllowUsedVehiclesAndPreserveNicheRequirements() {
         let game = GameEngine(persistenceEnabled: false)
         startPlayableGame(game)
 
         for _ in 0..<20 {
             for lead in game.buyerLeads {
-                XCTAssertGreaterThanOrEqual(lead.minimumQuality, 0.80)
+                XCTAssertGreaterThanOrEqual(lead.minimumQuality, lead.desiredProductKind == .standard ? 0.65 : 0.72)
                 XCTAssertLessThanOrEqual(lead.minimumQuality, 0.90)
             }
             game.advanceWeek()

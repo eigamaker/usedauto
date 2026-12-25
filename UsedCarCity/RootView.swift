@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var game: GameEngine
     @State private var isMapExpanded = false
+    @State private var showSettings = false
 
     var body: some View {
         Group {
@@ -31,10 +32,10 @@ struct RootView: View {
                     GameTheme.hudBottom.ignoresSafeArea()
                     VStack(spacing: 0) {
                         if !isMapExpanded {
-                            GameHeader()
+                            GameHeader(showSettings: $showSettings)
                                 .transition(.move(edge: .top).combined(with: .opacity))
                         }
-                        CityMapView(isExpanded: $isMapExpanded)
+                        CityMapView(isExpanded: $isMapExpanded, settingsPresented: showSettings)
                     }
                 }
                 .sheet(
@@ -64,14 +65,17 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.25), value: game.hasStarted)
         .animation(.easeInOut(duration: 0.22), value: isMapExpanded)
         .onChange(of: game.hasStarted) { _, hasStarted in
-            if !hasStarted { isMapExpanded = false }
+            if !hasStarted {
+                isMapExpanded = false
+                showSettings = false
+            }
         }
     }
 }
 
 private struct GameHeader: View {
     @EnvironmentObject private var game: GameEngine
-    @State private var showSettings = false
+    @Binding var showSettings: Bool
 
     var body: some View {
         HStack(spacing: 8) {

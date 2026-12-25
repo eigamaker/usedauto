@@ -976,10 +976,23 @@ enum GridStorePlacementAdapter {
         occupiedBy storeID: UUID? = nil,
         requiredExistingIDs: Set<Int> = []
     ) -> [LandPlot] {
+        let plotByID = Dictionary(uniqueKeysWithValues: plots.map { ($0.id, $0) })
+        return footprintPlots(startingAt: plot, type: type, plotByID: plotByID, map: map,
+                              acquisitionMode: acquisitionMode, occupiedBy: storeID,
+                              requiredExistingIDs: requiredExistingIDs)
+    }
+
+    static func footprintPlots(
+        startingAt plot: LandPlot,
+        type: StoreType,
+        plotByID: [Int: LandPlot],
+        map: GridCityMap,
+        acquisitionMode: AcquisitionMode?,
+        occupiedBy storeID: UUID? = nil,
+        requiredExistingIDs: Set<Int> = []
+    ) -> [LandPlot] {
         guard let anchor = map.parcel(legacyPlotID: plot.id),
               anchor.district == plot.district else { return [] }
-
-        let plotByID = Dictionary(uniqueKeysWithValues: plots.map { ($0.id, $0) })
         let patterns = offsetPatterns(cellCount: type.requiredGridCells)
         for pattern in patterns {
             let candidateParcels = pattern.compactMap { offset in

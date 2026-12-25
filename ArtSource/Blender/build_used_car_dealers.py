@@ -173,7 +173,7 @@ def box_mesh(name: str, dimensions: tuple[float, float, float]) -> bpy.types.Mes
         (4, 0, 3, 7),
     ]
     mesh = bpy.data.meshes.new(f"{name}_Mesh")
-    mesh.from_pydata(vertices, [], faces)
+    mesh.from_pydata(vertices, [], [tuple(reversed(face)) for face in faces])
     mesh.update()
     return mesh
 
@@ -289,7 +289,7 @@ def gable_roof(
         (3, 5, 4),
     ]
     mesh = bpy.data.meshes.new(f"{name}_Mesh")
-    mesh.from_pydata(vertices, [], faces)
+    mesh.from_pydata(vertices, [], [tuple(reversed(face)) for face in faces])
     mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     obj.location = location
@@ -485,11 +485,24 @@ def make_car(
         f"{name}_Hood",
         collection,
         (1.35, 2.08, 0.22),
-        (1.86, 0, 1.32),
+        (1.86, 0, 1.39 if not suv else 1.48),
         color,
         bevel=0.18,
         parent=car,
     )
+    roof_z = 2.24 if suv else 1.99
+    box(name + "_Roof", collection, (2.12, 1.74, 0.19), (-0.25, 0, roof_z), color, bevel=0.09, parent=car)
+    box(
+        name + "_Pillar",
+        collection,
+        (0.14, 1.96, cabin_height * 0.78),
+        (-0.52, 0, roof_z - cabin_height * 0.43),
+        color,
+        parent=car,
+    )
+    box(name + "_Grille", collection, (0.16, 1.04, 0.31), (2.62, 0, 0.81), MATERIALS["Tire"], parent=car)
+    for side in (-1, 1):
+        box(name + "_Tail", collection, (0.16, 0.48, 0.27), (-2.59, side * 0.66, 1.03), MATERIALS["Car_Red"], parent=car)
     for axle_x in (-1.65, 1.65):
         for side_y in (-1.10, 1.10):
             cylinder(
@@ -497,7 +510,7 @@ def make_car(
                 collection,
                 0.45,
                 0.34,
-                (axle_x, side_y, 0.58),
+                (axle_x, side_y, 0.45),
                 MATERIALS["Tire"],
                 vertices=16,
                 rotation=(math.radians(90), 0, 0),
@@ -508,7 +521,7 @@ def make_car(
                 collection,
                 0.24,
                 0.36,
-                (axle_x, side_y, 0.58),
+                (axle_x, side_y, 0.45),
                 MATERIALS["Wheel"],
                 vertices=12,
                 rotation=(math.radians(90), 0, 0),

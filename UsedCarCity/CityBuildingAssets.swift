@@ -180,12 +180,22 @@ final class CityBuildingFactory {
             if let geometry = source.geometry {
                 let node = SCNNode(geometry: geometry)
                 node.name = source.name
-                // Tiny facade trim and parked cars do not need an extra shadow pass.
-                node.castsShadow = layer == .main
+                node.castsShadow = layer != .near
                 node.transform = source.worldTransform
                 geometry.materials.forEach {
                     $0.lightingModel = .physicallyBased
                     $0.isDoubleSided = false
+                    if normalizedName.contains("glass") || normalizedName.contains("pool_tile") {
+                        $0.shaderModifiers = [.surface: CityDaylight.glazing]
+                        $0.roughness.contents = 0.22
+                        $0.metalness.contents = 0.08
+                    } else if normalizedName.contains("car_") {
+                        $0.roughness.contents = 0.30
+                        $0.metalness.contents = 0.13
+                    } else if normalizedName.contains("facade") || normalizedName.contains("roof")
+                                || normalizedName.contains("asphalt") || normalizedName.contains("concrete") {
+                        $0.shaderModifiers = [.surface: CityDaylight.masonry]
+                    }
                 }
                 switch layer {
                 case .main: built.addChildNode(node)
@@ -226,89 +236,35 @@ final class CityBuildingFactory {
             )
             props.addChildNode(vehicleMarker)
         }
-        addAuthoredContactShadow(to: built, id: id)
+        addAuthoredContactShadow(to: props, id: id)
         authoredTemplates[id] = built
         return built.clone()
     }
 
-    /// A cached, silhouette-shaped contact shadow grounds authored buildings
-    /// even when a device reduces dynamic shadow quality. The convex hull is
-    /// taken above the plinth, so lawns and parking pads do not become shadows.
-    private func addAuthoredContactShadow(to root: SCNNode, id: CityAssetID) {
-        let definition = CityAssetCatalog.definition(for: id)
-        guard definition.category != .parking else { return }
-        let width = Float(definition.footprint.width) * cellSize
-        let depth = Float(definition.footprint.depth) * cellSize
-        var points = Set<ShadowPoint>()
-        for node in root.childNodes {
-            guard let geometry = node.geometry,
-                  let source = geometry.sources(for: .vertex).first,
-                  source.usesFloatComponents, source.bytesPerComponent == 4,
-                  source.componentsPerVector >= 3 else { continue }
-            source.data.withUnsafeBytes { raw in
-                for index in 0..<source.vectorCount {
-                    let offset = source.dataOffset + index * source.dataStride
-                    let x = raw.loadUnaligned(fromByteOffset: offset, as: Float.self)
-                    let y = raw.loadUnaligned(fromByteOffset: offset + 4, as: Float.self)
-                    let z = raw.loadUnaligned(fromByteOffset: offset + 8, as: Float.self)
-                    let point = node.convertPosition(SCNVector3(x, y, z), to: root)
-                    guard point.y > 4 else { continue }
-                    points.insert(ShadowPoint(x: Int((point.x * 10).rounded()), z: Int((point.z * 10).rounded())))
-                }
-            }
-        }
-        let sorted = points.sorted { lhs, rhs in
-            if lhs.x == rhs.x { return lhs.z < rhs.z }
-            return lhs.x < rhs.x
-        }
-        guard sorted.count > 2 else { return }
-        func cross(_ a: ShadowPoint, _ b: ShadowPoint, _ c: ShadowPoint) -> Int {
-            (b.x-a.x) * (c.z-a.z) - (b.z-a.z) * (c.x-a.x)
-        }
-        var lower: [ShadowPoint] = [], upper: [ShadowPoint] = []
-        for point in sorted {
-            while lower.count >= 2 && cross(lower[lower.count-2], lower[lower.count-1], point) <= 0 { lower.removeLast() }
-            lower.append(point)
-        }
-        for point in sorted.reversed() {
-            while upper.count >= 2 && cross(upper[upper.count-2], upper[upper.count-1], point) <= 0 { upper.removeLast() }
-            upper.append(point)
-        }
-        let hull = Array(lower.dropLast()) + Array(upper.dropLast())
-        let size = CGSize(width: 256, height: 256)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = false
-        let texture = UIGraphicsImageRenderer(size: size, format: format).image { context in
-            let path = UIBezierPath()
-            for (index, point) in hull.enumerated() {
-                let pixel = CGPoint(x: (CGFloat(point.x) / 10 / CGFloat(width) + 0.5) * size.width,
-                                    y: (CGFloat(point.z) / 10 / CGFloat(depth) + 0.5) * size.height)
-                if index == 0 { path.move(to: pixel) } else { path.addLine(to: pixel) }
-            }
-            path.close()
-            let color = UIColor(red: 0.08, green: 0.16, blue: 0.18, alpha: 0.26)
-            context.cgContext.setShadow(offset: .zero, blur: 7, color: color.cgColor)
-            color.setFill()
-            path.fill()
-        }
+    /// Share the lot's baked contact layer across clones. It rotates with the
+    /// model and disappears at the same zoom as the parked cars.
+    private func addAuthoredContactShadow(to props: SCNNode, id: CityAssetID) {
+        let bundles = [Bundle.main, Bundle(for: CityAssetBundleToken.self)]
+        guard let url = bundles.lazy.compactMap({
+            $0.url(forResource: id.rawValue, withExtension: "png", subdirectory: "Art.scnassets/LotShadows")
+        }).first, let texture = UIImage(contentsOfFile: url.path) else { return }
+
+        let footprint = CityAssetCatalog.definition(for: id).footprint
+        let plane = SCNPlane(width: CGFloat(footprint.width) * CGFloat(cellSize),
+                             height: CGFloat(footprint.depth) * CGFloat(cellSize))
         let material = SCNMaterial()
         material.lightingModel = .constant
         material.diffuse.contents = texture
+        material.diffuse.mipFilter = .linear
         material.writesToDepthBuffer = false
-        let plane = SCNPlane(width: CGFloat(width - 0.4), height: CGFloat(depth - 0.4))
         plane.firstMaterial = material
         let shadow = SCNNode(geometry: plane)
         shadow.name = "authored-contact-shadow"
         shadow.eulerAngles.x = -.pi / 2
-        shadow.position.y = 0.56
+        shadow.position.y = 0.78
         shadow.castsShadow = false
-        root.addChildNode(shadow)
-    }
-
-    private struct ShadowPoint: Hashable {
-        let x: Int
-        let z: Int
+        shadow.renderingOrder = 1
+        props.addChildNode(shadow)
     }
 
     /// Lightweight decorative traffic, sharing the existing vehicle geometry.
@@ -325,9 +281,10 @@ final class CityBuildingFactory {
         category: CityAssetCategory,
         facing: CardinalDirection,
         width: Float,
-        depth: Float
+        depth: Float,
+        assetID: CityAssetID? = nil
     ) -> SCNNode {
-        let key = "\(category.rawValue)|\(facing.rawValue)|\(Int(width))x\(Int(depth))"
+        let key = "\(assetID?.rawValue ?? category.rawValue)|\(facing.rawValue)|\(Int(width))x\(Int(depth))"
         if let template = infillTemplates[key] { return template.clone() }
 
         let node = SCNNode()
@@ -336,14 +293,19 @@ final class CityBuildingFactory {
         near.name = Self.nearDetailNodeName
         let props = SCNNode()
         props.name = Self.propDetailNodeName
-        buildInfill(
-            category: category,
-            width: width,
-            depth: depth,
-            root: node,
-            near: near,
-            props: props
-        )
+        // Work in the model's south-facing coordinates before rotating the lot.
+        let turnsSideways = facing == .east || facing == .west
+        let localWidth = turnsSideways ? depth : width
+        let localDepth = turnsSideways ? width : depth
+        if let assetID, category == .playerFacility {
+            let footprint = CityAssetCatalog.definition(for: assetID).footprint
+            addStoreGarden(to: node, width: localWidth, depth: localDepth,
+                           storeWidth: Float(footprint.width) * cellSize,
+                           storeDepth: Float(footprint.depth) * cellSize)
+        } else {
+            buildInfill(category: category, width: localWidth, depth: localDepth,
+                        root: node, near: near, props: props)
+        }
         node.addChildNode(near)
         node.addChildNode(props)
         node.eulerAngles.y = Self.rotation(for: facing, from: .south)
@@ -1364,6 +1326,54 @@ final class CityBuildingFactory {
 
     // MARK: - Lot infill
 
+    /// Extend the forecourt only where there is space outside the authored model.
+    private func addStoreGarden(
+        to root: SCNNode, width: Float, depth: Float, storeWidth: Float, storeDepth: Float
+    ) {
+        let sideGap = (width - storeWidth) / 2
+        let frontGap = (depth - storeDepth) / 2
+        guard sideGap > 0 || frontGap > 0 else { return }
+
+        func roundedBed(_ w: Float, _ d: Float, _ h: Float, _ r: Float,
+                        _ paint: Paint, at position: SCNVector3) {
+            let key = "garden-\(w)-\(d)-\(h)-\(r)-\(paint.rawValue)"
+            let shape: SCNGeometry
+            if let cached = geometries[key] {
+                shape = cached
+            } else {
+                let rect = CGRect(x: -CGFloat(w)/2, y: -CGFloat(d)/2, width: CGFloat(w), height: CGFloat(d))
+                let path = UIBezierPath(roundedRect: rect, cornerRadius: CGFloat(r))
+                shape = SCNShape(path: path, extrusionDepth: CGFloat(h))
+                shape.firstMaterial = material(paint)
+                geometries[key] = shape
+            }
+            let bed = SCNNode(geometry: shape)
+            bed.eulerAngles.x = -.pi / 2
+            bed.position = position
+            bed.position.y -= shape.boundingBox.min.z
+            root.addChildNode(bed)
+        }
+
+        roundedBed(width - 2, depth - 2, 0.16, 6, .asphalt, at: .init(0, 0, 0))
+        if frontGap >= 4 {
+            roundedBed(5.4, frontGap - 1, 0.15, 1, .warmWhite, at: .init(0, 0.16, (storeDepth + frontGap - 1) / 2))
+        }
+        guard sideGap >= 8 else { return }
+        let strip = min(9, sideGap - 3)
+        for sign: Float in [-1, 1] {
+            let x = sign * (width / 2 - 2 - strip / 2)
+            roundedBed(strip, depth * 0.81, 0.85, strip / 2, .cream, at: .init(x, 0.16, 0))
+            roundedBed(strip - 1, depth * 0.81 - 1, 1.1, (strip - 1) / 2, .lawn, at: .init(x, 1, 0))
+            for z in [-depth * 0.31, depth * 0.31] {
+                let art = CityLandscape()
+                let base = SIMD3<Float>(x, 2.08, z)
+                art.tree(base, scale: strip * 0.13, seed: x > 0 ? 13 : 22)
+                art.flowerBed(base + SIMD3(0, 0, 3), scale: 0.9, seed: z > 0 ? 1 : 2)
+                art.attach(to: root, name: "garden-tree")
+            }
+        }
+    }
+
     private func buildInfill(
         category: CityAssetCategory,
         width: Float,
@@ -1538,14 +1548,9 @@ final class CityBuildingFactory {
     }
 
     private func addGardenTree(to parent: SCNNode, x: Float, z: Float, scale: Float) {
-        let trunk = SCNNode(geometry: cylinder(radius: 0.5, height: 2.4, paint: .doorWood))
-        trunk.position = SCNVector3(x, 1.2 * scale, z)
-        trunk.scale = SCNVector3(scale, scale, scale)
-        parent.addChildNode(trunk)
-        let canopy = SCNNode(geometry: sphere(radius: 3.0, paint: .treeGreen))
-        canopy.position = SCNVector3(x, 4.4 * scale, z)
-        canopy.scale = SCNVector3(scale, scale, scale)
-        parent.addChildNode(canopy)
+        let art = CityLandscape()
+        art.tree(SIMD3(x, 0, z), scale: scale * 0.87, seed: abs(Int(x * 23 + z * 67)))
+        art.attach(to: parent, name: "garden-tree")
     }
 
     private func addHedge(to parent: SCNNode, width: Float, x: Float, z: Float) {
@@ -2173,5 +2178,84 @@ enum CityFacadeArt {
         }
         cache[key] = image
         return image
+    }
+}
+
+/// Shared studio daylight for the orthographic map and store close-up.
+@MainActor
+enum CityDaylight {
+    // Anchor the highlights and grain to surfaces so the camera can move
+    // without dragging the texture. All positions below are in world units.
+    static let glazing = """
+    #pragma body
+    float3 p = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    float3 n = (scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz;
+    float sky = smoothstep(1.0, 19.0, p.y);
+    float band = abs(fract((p.x - p.z - p.y * 0.64) * 0.037) - 0.5);
+    float shimmer = (1.0 - smoothstep(0.06, 0.14, band)) * (1.0 - abs(n.y));
+    _surface.diffuse.rgb *= 0.78 + sky * 0.31;
+    _surface.emission.rgb += float3(0.11, 0.29, 0.40) * (0.06 + 0.18 * sky + 0.17 * shimmer);
+    """
+
+    static let masonry = """
+    #pragma body
+    float3 p = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    float3 q = fract(floor(p * 5.0) * float3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    float grain = fract((q.x + q.y) * q.z) - 0.5;
+    float fade = 1.0 - smoothstep(0.13, 0.6, length(dfdx(p)) + length(dfdy(p)));
+    _surface.diffuse.rgb *= 1.0 + grain * fade * 0.115;
+    """
+
+    static func install(in scene: SCNScene, sun: SCNNode) {
+        let ambient = SCNNode()
+        ambient.light = SCNLight()
+        ambient.light?.type = .ambient
+        ambient.light?.color = UIColor(red: 0.81, green: 0.89, blue: 1, alpha: 1)
+        ambient.light?.intensity = 440
+        scene.rootNode.addChildNode(ambient)
+
+        let key = SCNLight()
+        key.type = .directional
+        key.color = UIColor(red: 1, green: 0.95, blue: 0.85, alpha: 1)
+        key.intensity = 1_050
+        key.castsShadow = true
+        key.shadowMode = .forward
+        key.forcesBackFaceCasters = true
+        key.automaticallyAdjustsShadowProjection = false
+        key.maximumShadowDistance = 5_000
+        key.shadowMapSize = CGSize(width: 2048, height: 2048)
+        key.shadowSampleCount = 8
+        key.shadowRadius = 3
+        key.shadowBias = 0.15
+        key.shadowColor = UIColor(red: 0.045, green: 0.09, blue: 0.19, alpha: 0.7)
+        sun.light = key
+        scene.rootNode.addChildNode(sun)
+
+        let fill = SCNNode()
+        fill.light = SCNLight()
+        fill.light?.type = .directional
+        fill.light?.color = UIColor(red: 0.60, green: 0.78, blue: 1, alpha: 1)
+        fill.light?.intensity = 195
+        fill.position = SCNVector3(900, 480, -840)
+        fill.look(at: SCNVector3Zero)
+        scene.rootNode.addChildNode(fill)
+    }
+
+    static func focus(_ sun: SCNNode, at center: SCNVector3, scale: CGFloat) {
+        sun.position = SCNVector3(center.x - 1_400, 2_100, center.z + 980)
+        sun.look(at: center)
+        let extent = min(3_300, max(190, scale * 2.2))
+        let range = min(2_500, extent + 310)
+        sun.light?.zNear = 2_700 - range
+        sun.light?.zFar = 2_700 + range
+        sun.light?.orthographicScale = extent
+    }
+
+    static func configure(_ camera: SCNCamera) {
+        camera.screenSpaceAmbientOcclusionIntensity = 0.75
+        camera.screenSpaceAmbientOcclusionRadius = 4
+        camera.screenSpaceAmbientOcclusionBias = 0.045
+        camera.screenSpaceAmbientOcclusionDepthThreshold = 1.2
     }
 }

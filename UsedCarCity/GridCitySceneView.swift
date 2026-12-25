@@ -4,11 +4,13 @@ import UIKit
 
 struct GridCityMapSurface: View {
     @EnvironmentObject private var game: GameEngine
+    let suspended: Bool
     let layer: MapLayer
     let demandCategory: VehicleCategory
     @Binding var selectedPlot: LandPlot?
     @Binding var selectedFacility: MapFacility?
     let focusRequest: MapFocusRequest?
+    let controlFrames: [CGRect]
     let isExpanded: Bool
     let toggleExpanded: () -> Void
 
@@ -23,6 +25,7 @@ struct GridCityMapSurface: View {
             GridSceneRepresentable(
                 map: map,
                 game: game,
+                suspended: suspended,
                 layer: layer,
                 demandCategory: demandCategory,
                 selectedPlotID: selectedPlot?.id,
@@ -31,6 +34,7 @@ struct GridCityMapSurface: View {
                 zoomStep: zoomStep,
                 cameraCommand: cameraCommand,
                 showsGrid: showsGrid,
+                controlFrames: controlFrames,
                 onZoomStepChanged: { zoomStep = $0 },
                 onSelectPlot: select,
                 onSelectFacility: { selectedFacility = $0 }
@@ -64,6 +68,7 @@ struct GridCityMapSurface: View {
                             withAnimation(.easeInOut(duration: 0.22)) { toggleExpanded() }
                         }
                     }
+                    .reservesMapLabelSpace()
                 }
                 Spacer()
             }
@@ -180,6 +185,7 @@ private struct GridCameraCommand: Equatable {
 private struct GridSceneRepresentable: UIViewRepresentable {
     let map: GridCityMap
     let game: GameEngine
+    let suspended: Bool
     let layer: MapLayer
     let demandCategory: VehicleCategory
     let selectedPlotID: Int?
@@ -188,6 +194,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
     let zoomStep: Int
     let cameraCommand: GridCameraCommand
     let showsGrid: Bool
+    let controlFrames: [CGRect]
     let onZoomStepChanged: (Int) -> Void
     let onSelectPlot: (Int) -> Void
     let onSelectFacility: (MapFacility) -> Void
@@ -209,12 +216,14 @@ private struct GridSceneRepresentable: UIViewRepresentable {
             game: game,
             layer: layer,
             demandCategory: demandCategory,
-            selectedPlotID: selectedPlotID
+            selectedPlotID: selectedPlotID,
+            controlFrames: controlFrames
         )
         if let demoFocusPlotID = GridCameraZoom.demoFocusPlotID() {
             controller.focus(onLegacyPlotID: demoFocusPlotID, animated: false)
         }
         controller.setGridVisible(showsGrid)
+        controller.setSuspended(suspended, selectedPlotID: selectedPlotID)
         return sceneView
     }
 
@@ -223,6 +232,10 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         context.coordinator.onSelectPlot = onSelectPlot
         context.coordinator.onSelectFacility = onSelectFacility
         guard let controller = context.coordinator.controller else { return }
+        controller.setSuspended(suspended, selectedPlotID: selectedPlotID)
+        // Coalesce model changes behind a sheet. The first visible update
+        // uses the latest game state, pending focus and actual view size.
+        guard !suspended else { return }
         controller.updateLayout(viewSize: sceneView.bounds.size)
         controller.setZoomStep(zoomStep, animated: true)
         controller.setGridVisible(showsGrid)
@@ -230,7 +243,8 @@ private struct GridSceneRepresentable: UIViewRepresentable {
             game: game,
             layer: layer,
             demandCategory: demandCategory,
-            selectedPlotID: selectedPlotID
+            selectedPlotID: selectedPlotID,
+            controlFrames: controlFrames
         )
         if context.coordinator.lastCameraCommandID != cameraCommand.id {
             context.coordinator.lastCameraCommandID = cameraCommand.id
@@ -241,9 +255,20 @@ private struct GridSceneRepresentable: UIViewRepresentable {
             if let focusPlotID {
                 let focusedZoomStep = max(zoomStep, GridCameraZoom.defaultStep + 1)
                 controller.focus(onLegacyPlotID: focusPlotID, animated: true)
-                if focusedZoomStep != zoomStep { onZoomStepChanged(focusedZoomStep) }
+                if focusedZoomStep != zoomStep {
+                    // A pending dock selection can be applied on sheet dismissal.
+                    // Publish the zoom after SwiftUI finishes this update.
+                    let coordinator = context.coordinator
+                    DispatchQueue.main.async { [weak coordinator] in
+                        coordinator?.onZoomStepChanged(focusedZoomStep)
+                    }
+                }
             }
         }
+    }
+
+    static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {
+        coordinator.stopCameraUpdates()
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -254,6 +279,32 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         var lastCameraCommandID: UUID?
         var lastFocusRequestID: UUID?
         private var pinchStartFactor: CGFloat = 1
+        private var pendingPan: (translation: CGPoint, size: CGSize)?
+        private var pendingZoom: CGFloat?
+        private var displayLink: CADisplayLink?
+
+        // Gesture recognizers report absolute changes since .began. Only the
+        // latest sample of each is needed for the next rendered frame.
+        private func requestCameraUpdate(in view: SCNView) {
+            guard displayLink == nil else { return }
+            let link = CADisplayLink(target: self, selector: #selector(renderCameraInput))
+            link.preferredFramesPerSecond = view.preferredFramesPerSecond
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        }
+
+        @objc private func renderCameraInput() {
+            guard pendingPan != nil || pendingZoom != nil else { return }
+            controller?.moveCamera(pan: pendingPan, zoom: pendingZoom)
+            pendingPan = nil
+            pendingZoom = nil
+        }
+
+        func stopCameraUpdates() {
+            displayLink?.invalidate()
+            displayLink = nil
+            renderCameraInput()
+        }
 
         init(
             onZoomStepChanged: @escaping (Int) -> Void,
@@ -306,26 +357,36 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         }
 
         @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
-            guard let view = gesture.view else { return }
+            guard let view = gesture.view as? SCNView else { return }
             switch gesture.state {
             case .began:
+                renderCameraInput()
                 controller?.beginPan()
             case .changed:
-                controller?.pan(by: gesture.translation(in: view), viewSize: view.bounds.size)
+                pendingPan = (gesture.translation(in: view), view.bounds.size)
+                requestCameraUpdate(in: view)
             case .ended, .cancelled, .failed:
-                controller?.endPan()
+                if gesture.state == .ended {
+                    pendingPan = (gesture.translation(in: view), view.bounds.size)
+                }
+                stopCameraUpdates()
             default:
                 break
             }
         }
 
         @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+            guard let view = gesture.view as? SCNView else { return }
             switch gesture.state {
             case .began:
+                renderCameraInput()
                 pinchStartFactor = controller?.zoomFactor ?? 1
             case .changed:
-                controller?.setContinuousZoomFactor(pinchStartFactor / gesture.scale)
+                pendingZoom = pinchStartFactor / gesture.scale
+                requestCameraUpdate(in: view)
             case .ended, .cancelled, .failed:
+                if gesture.state == .ended { pendingZoom = pinchStartFactor / gesture.scale }
+                stopCameraUpdates()
                 let step = GridCameraZoom.nearestStep(to: controller?.zoomFactor ?? 1)
                 controller?.setZoomStep(step, animated: true)
                 onZoomStepChanged(step)
@@ -348,15 +409,26 @@ private final class GridCitySceneController {
     private weak var sceneView: SCNView?
     private let scene = SCNScene()
     private let cameraNode = SCNNode()
+    private let sunNode = SCNNode()
     private let gridNode = SCNNode()
     private var parcelNodes: [String: SCNNode] = [:]
     private var staticObjectNodes: [String: SCNNode] = [:]
     private var vacantMarkerNodes: [String: SCNNode] = [:]
-    private var runtimeStoreNodes: [UUID: SCNNode] = [:]
+    private var runtimeStoreNodes: [UUID: SCNNode] = [:] {
+        didSet { labelMode = nil }
+    }
     private var runtimeStoreSignatures: [UUID: String] = [:]
-    private var competitorLabelNodes: [Int: SCNNode] = [:]
+    private var competitorLabelNodes: [Int: SCNNode] = [:] {
+        didSet { labelMode = nil }
+    }
     private var interactionPlotIDs: [ObjectIdentifier: Int] = [:]
     private var interactionFacilities: [ObjectIdentifier: MapFacility] = [:]
+    private static let selectionMask = 1 << 5
+    private var visibleLabels: [SCNNode] = []
+    private var isSuspended = false
+    private lazy var contentBounds = map.cameraContentBounds
+    private lazy var parcelsByID = Dictionary(uniqueKeysWithValues: map.parcels.map { ($0.id, $0) })
+    private lazy var occupiedCells = Set(map.parcels.flatMap { $0.rect.cells })
     private var facilityNodes: [MapFacility: SCNNode] = [:]
     private var assetLODNodes: [ObjectIdentifier: (near: SCNNode, props: SCNNode)] = [:]
     private var appliedAssetLODVisibility: CityAssetLODVisibility?
@@ -370,6 +442,13 @@ private final class GridCitySceneController {
     private lazy var assetFactory = CityBuildingFactory(cellSize: map.metrics.cellSize)
 
     var zoomFactor: CGFloat { currentZoomFactor }
+
+    private var cameraScale: CGFloat {
+        // Ease in a small framing margin only between the two widest steps.
+        let levels = GridCameraZoom.scaleFactors
+        let progress = max(0, (currentZoomFactor - levels[1]) / (levels[0] - levels[1]))
+        return baseOrthographicScale * currentZoomFactor * (1 + 0.13 * progress)
+    }
 
     init(
         map: GridCityMap,
@@ -393,14 +472,12 @@ private final class GridCitySceneController {
     func updateLayout(viewSize: CGSize) {
         guard viewSize.width > 0, viewSize.height > 0, viewSize != lastViewSize else { return }
         lastViewSize = viewSize
-        let contentBounds = map.cameraContentBounds
         let projectedWidth = CGFloat(contentBounds.width + contentBounds.depth) / sqrt(2)
         let projectedHeight = CGFloat(contentBounds.width + contentBounds.depth) * 0.58 / sqrt(2)
         let aspect = max(0.25, viewSize.width / viewSize.height)
         // Keep the whole city readable while using most of a phone's narrow
         // viewport. The fixed camera may reveal a small margin for panning.
         baseOrthographicScale = max(projectedHeight * 1.08, projectedWidth / aspect * 0.58)
-        cameraNode.camera?.orthographicScale = baseOrthographicScale * currentZoomFactor
         applyCamera(animated: false)
     }
 
@@ -409,31 +486,16 @@ private final class GridCitySceneController {
         guard clamped != currentZoomStep || abs(currentZoomFactor - GridCameraZoom.scaleFactors[clamped]) > 0.001 else { return }
         currentZoomStep = clamped
         currentZoomFactor = GridCameraZoom.scaleFactors[clamped]
-        updateFacilityVisibility()
         updateAssetLODVisibility()
-        updateSemanticMapLabelScale()
         applyCamera(animated: animated)
     }
 
-    func setContinuousZoomFactor(_ factor: CGFloat) {
-        currentZoomFactor = min(
-            GridCameraZoom.scaleFactors.first ?? 1,
-            max(GridCameraZoom.scaleFactors.last ?? 0.0314286, factor)
-        )
-        updateFacilityVisibility()
-        updateAssetLODVisibility()
-        updateSemanticMapLabelScale()
-        applyCamera(animated: false)
-    }
-
     func resetCamera(animated: Bool) {
-        let cityCenter = map.cameraContentBounds.center
+        let cityCenter = contentBounds.center
         focusPoint = SCNVector3(cityCenter.x, 0, cityCenter.z)
         currentZoomStep = GridCameraZoom.defaultStep
         currentZoomFactor = GridCameraZoom.baselineFactor
-        updateFacilityVisibility()
         updateAssetLODVisibility()
-        updateSemanticMapLabelScale()
         applyCamera(animated: animated)
     }
 
@@ -446,9 +508,7 @@ private final class GridCitySceneController {
             currentZoomStep = focusStep
             currentZoomFactor = GridCameraZoom.scaleFactors[focusStep]
         }
-        updateFacilityVisibility()
         updateAssetLODVisibility()
-        updateSemanticMapLabelScale()
         applyCamera(animated: animated)
     }
 
@@ -456,35 +516,90 @@ private final class GridCitySceneController {
         panStartFocus = focusPoint
     }
 
-    func pan(by translation: CGPoint, viewSize: CGSize) {
-        guard viewSize.height > 0 else { return }
-        let worldPerPoint = Float(baseOrthographicScale * currentZoomFactor / viewSize.height)
+    func moveCamera(pan: (translation: CGPoint, size: CGSize)?, zoom: CGFloat?) {
+        let previousFocus = focusPoint
+        let previousZoom = currentZoomFactor
+        if let zoom {
+            currentZoomFactor = min(GridCameraZoom.scaleFactors.first ?? 1,
+                                    max(GridCameraZoom.scaleFactors.last ?? 0.0314286, zoom))
+            if previousZoom != currentZoomFactor { updateAssetLODVisibility() }
+        }
+        if let pan, pan.size.height > 0 {
+            updatePan(by: pan.translation, viewSize: pan.size)
+        }
+        guard previousZoom != currentZoomFactor || previousFocus.x != focusPoint.x || previousFocus.z != focusPoint.z else { return }
+        applyCamera(animated: false)
+    }
+
+    private func updatePan(by translation: CGPoint, viewSize: CGSize) {
+        // Invert the same orthographic projection used by layoutMapLabels.
+        // cameraScale is the half-height, and the ground is foreshortened.
+        let worldPerPoint = Float(2 * cameraScale / viewSize.height)
         let inverseRootTwo = Float(1 / sqrt(2.0))
         let horizontal = Float(translation.x) * worldPerPoint
-        let vertical = Float(translation.y) * worldPerPoint * 1.35
+        let vertical = Float(translation.y) * worldPerPoint * sqrt(3)
         focusPoint = SCNVector3(
             panStartFocus.x - horizontal * inverseRootTwo - vertical * inverseRootTwo,
             0,
             panStartFocus.z + horizontal * inverseRootTwo - vertical * inverseRootTwo
         )
-        applyCamera(animated: false)
     }
 
-    func endPan() {
-        clampFocus()
-        applyCamera(animated: false)
+    func setSuspended(_ suspended: Bool, selectedPlotID: Int?) {
+        guard suspended != isSuspended else { return }
+        isSuspended = suspended
+        // A half-height sheet leaves the selected lot visible. Paint just
+        // that lot before pausing, then restore all colours upon dismissal.
+        if suspended, let selectedPlotID, let parcel = map.parcel(legacyPlotID: selectedPlotID),
+           let surface = parcelNodes[parcel.id]?.geometry?.firstMaterial {
+            surface.diffuse.contents = Self.selectedColor
+            surface.emission.contents = Self.selectedEmission
+        }
+        scene.isPaused = suspended
+        sceneView?.rendersContinuously = !suspended
+        sceneView?.setNeedsDisplay()
     }
 
     func setGridVisible(_ isVisible: Bool) {
+        guard gridNode.isHidden == isVisible else { return }
         gridNode.isHidden = !isVisible
         sceneView?.setNeedsDisplay()
     }
 
+    // Labels are drawn over the scene without depth testing. Pick their
+    // visible rectangles first, including the actual animated pin position.
+    private func labelSelection(at point: CGPoint, in view: SCNView) -> GridSceneSelection? {
+        let displayedScale = cameraNode.presentation.camera?.orthographicScale ?? cameraScale
+        let pointsPerUnit = view.bounds.height / max(1, 2 * displayedScale)
+        var nearest: (distance: CGFloat, selection: GridSceneSelection)?
+        for label in visibleLabels {
+            guard let plane = label.geometry as? SCNPlane else { continue }
+            let target: GridSceneSelection
+            if let id = interactionPlotIDs[ObjectIdentifier(label)] { target = .plot(id) }
+            else if let facility = interactionFacilities[ObjectIdentifier(label)] { target = .facility(facility) }
+            else { continue }
+            let center = view.projectPoint(label.presentation.worldPosition)
+            let factor = pointsPerUnit * CGFloat(label.scale.x)
+            let dx = max(0, abs(point.x - CGFloat(center.x)) - plane.width * factor / 2)
+            let dy = max(0, abs(point.y - CGFloat(center.y)) - plane.height * factor / 2)
+            if dx == 0 && dy == 0 { return target }
+            // Expand small labels to a finger-sized target. An exact match
+            // always wins over padding from an adjacent label.
+            guard dx <= 4, dy <= max(3, (44 - plane.height * factor) / 2) else { continue }
+            let distance = dx * dx + dy * dy
+            if distance < (nearest?.distance ?? .infinity) { nearest = (distance, target) }
+        }
+        return nearest?.selection
+    }
+
     func selection(at point: CGPoint) -> GridSceneSelection? {
-        let hits = sceneView?.hitTest(point, options: [
-            SCNHitTestOption.searchMode: SCNHitTestSearchMode.all.rawValue,
+        guard let sceneView, !isSuspended else { return nil }
+        if let selection = labelSelection(at: point, in: sceneView) { return selection }
+        let hits = sceneView.hitTest(point, options: [
+            SCNHitTestOption.categoryBitMask: Self.selectionMask,
+            SCNHitTestOption.searchMode: SCNHitTestSearchMode.closest.rawValue,
             SCNHitTestOption.ignoreHiddenNodes: true
-        ]) ?? []
+        ])
         for hit in hits {
             var node: SCNNode? = hit.node
             while let current = node {
@@ -504,14 +619,19 @@ private final class GridCitySceneController {
         game: GameEngine,
         layer: MapLayer,
         demandCategory: VehicleCategory,
-        selectedPlotID: Int?
+        selectedPlotID: Int?,
+        controlFrames: [CGRect]
     ) {
-        let maximumPrice = max(1, game.plots.map(\.price).max() ?? 1)
+        self.controlFrames = controlFrames
+        // The marker list is also the highlight lookup. Never score the whole
+        // city again while colouring each individual parcel.
+        updateFoundingMarkers(game: game)
+        let plotByID = Dictionary(uniqueKeysWithValues: game.plots.map { ($0.id, $0) })
+        let maximumPrice = layer == .price ? max(1, game.plots.map(\.price).max() ?? 1) : 1
         for parcel in map.parcels {
-            guard let node = parcelNodes[parcel.id],
-                  let material = node.geometry?.firstMaterial else { continue }
-            let plot = parcel.legacyPlotID.flatMap(game.plot(id:))
-            material.diffuse.contents = parcelColor(
+            guard let node = parcelNodes[parcel.id] else { continue }
+            let plot = parcel.legacyPlotID.flatMap { plotByID[$0] }
+            let color = parcelColor(
                 parcel: parcel,
                 plot: plot,
                 game: game,
@@ -520,51 +640,56 @@ private final class GridCitySceneController {
                 maximumPrice: maximumPrice,
                 isSelected: parcel.legacyPlotID == selectedPlotID
             )
-            material.emission.contents = emissionColor(
-                plot: plot,
-                game: game,
-                isSelected: parcel.legacyPlotID == selectedPlotID
-            )
+            let emission = emissionColor(plot: plot, isSelected: parcel.legacyPlotID == selectedPlotID)
+            if let material = node.geometry?.firstMaterial {
+                if (material.diffuse.contents as? UIColor) != color { material.diffuse.contents = color }
+                if (material.emission.contents as? UIColor) != emission { material.emission.contents = emission }
+            }
             // In an analysis layer the coloured slab rises above the lot
             // surface so the heat map is not buried under the buildings.
-            node.position.y = layer != .normal && plot != nil ? 1.55 : 0.20
+            let elevation: Float = layer != .normal && plot != nil ? 1.55 : 0.20
+            if node.position.y != elevation { node.position.y = elevation }
 
-            if let marker = vacantMarkerNodes[parcel.id] {
-                marker.isHidden = plot?.currentUse.isVacant != true
+            let vacant = plot?.currentUse.isVacant == true
+            if vacant && vacantMarkerNodes[parcel.id] == nil {
+                buildVacantMarker(for: parcel)
+            }
+            if let marker = vacantMarkerNodes[parcel.id], marker.isHidden == vacant {
+                marker.isHidden = !vacant
             }
         }
 
         for object in map.objects {
             guard let node = staticObjectNodes[object.id],
-                  let parcel = map.parcel(id: object.parcelID),
+                  let parcel = parcelsByID[object.parcelID],
                   let plotID = parcel.legacyPlotID,
-                  let plot = game.plot(id: plotID) else {
+                  let plot = plotByID[plotID] else {
                 staticObjectNodes[object.id]?.isHidden = false
                 continue
             }
+            let hidden: Bool
             switch plot.currentUse {
             case .ambientBuilding(let assetID):
-                node.isHidden = object.kind != .building || object.assetID != assetID
+                hidden = object.kind != .building || object.assetID != assetID
             case .surfaceParking:
-                node.isHidden = object.kind != .parking
+                hidden = object.kind != .parking
             case .vacant, .construction, .playerFacility, .displayParking:
-                node.isHidden = true
+                hidden = true
             }
+            if node.isHidden != hidden { node.isHidden = hidden }
         }
-        updateStoreNodes(
-            stores: game.stores,
-            plotByID: Dictionary(uniqueKeysWithValues: game.plots.map { ($0.id, $0) })
-        )
+        updateStoreNodes(stores: game.stores, plotByID: plotByID)
         updateCompetitorLabels(game: game)
         applyAnalysisMode(layer != .normal)
-        updateFoundingMarkers(game: game)
+        isCompetitionLayer = layer == .competition
+        layoutMapLabels()
         sceneView?.setNeedsDisplay()
     }
 
     private func configureView(_ view: SCNView) {
         view.scene = scene
         view.backgroundColor = UIColor(red: 0.82, green: 0.91, blue: 0.91, alpha: 1)
-        view.antialiasingMode = .multisampling4X
+        view.antialiasingMode = .multisampling2X
         view.preferredFramesPerSecond = 30
         // SceneKit can drop the first on-demand frame while SwiftUI is still
         // resolving this view's size. A steady 30 fps also keeps pan and pinch
@@ -583,8 +708,8 @@ private final class GridCitySceneController {
         buildStreetscape()
         buildBridgeFurniture()
         buildStaticObjectNodes()
-        buildVacantMarkers()
         buildGreenery()
+        CityLandscape().buildOutskirts(of: map, in: scene.rootNode)
         buildMovingTraffic()
         buildCloudShadows()
         buildFacilityMarkers()
@@ -631,7 +756,7 @@ private final class GridCitySceneController {
     private func buildTerrainGround() {
         let bounds = map.metrics.worldBounds(of: map.size)
         let cell = map.metrics.cellSize
-        let apron = cell * 44
+        let apron = cell * 240
         var strips: [GroundKind: [(GridWorldPoint, GridLocalSurfaceRect)]] = [:]
 
         func appendStrip(kind: GroundKind, minX: Float, maxX: Float, minZ: Float, maxZ: Float) {
@@ -691,8 +816,8 @@ private final class GridCitySceneController {
         for kind in GroundKind.allCases {
             guard let rects = strips[kind], !rects.isEmpty else { continue }
             let uvScale: Float = switch kind {
-            case .grass, .park: 1 / (cell * 2)
-            case .water: 1 / (cell * 4)
+            case .grass, .park: 1 / (cell * 34)
+            case .water: 1 / (cell * 57)
             case .beach, .plaza: 1 / cell
             }
             let geometry = makeHorizontalGeometry(
@@ -712,11 +837,12 @@ private final class GridCitySceneController {
                 for (index, drift) in [(0, CGPoint(x: 1, y: 0.35)), (1, CGPoint(x: -0.6, y: 1))] {
                     let crestMaterial = SCNMaterial()
                     crestMaterial.diffuse.contents = CityGroundArt.waveCrestTexture()
+                    crestMaterial.diffuse.mipFilter = .linear
                     crestMaterial.diffuse.wrapS = .repeat
                     crestMaterial.diffuse.wrapT = .repeat
                     crestMaterial.lightingModel = .constant
                     crestMaterial.writesToDepthBuffer = false
-                    crestMaterial.transparency = index == 0 ? 0.55 : 0.30
+                    crestMaterial.transparency = index == 0 ? 0.18 : 0.09
                     let animation = CABasicAnimation(keyPath: "contentsTransform")
                     animation.fromValue = NSValue(scnMatrix4: SCNMatrix4Identity)
                     animation.toValue = NSValue(scnMatrix4: SCNMatrix4MakeTranslation(Float(drift.x), Float(drift.y), 0))
@@ -727,16 +853,18 @@ private final class GridCitySceneController {
                         rectangles: rects,
                         height: kind.surfaceHeight + 0.01 + Float(index) * 0.005,
                         material: crestMaterial,
-                        uvScale: 1 / (cell * (index == 0 ? 3 : 5))
+                        uvScale: 1 / (cell * (index == 0 ? 4 : 7))
                     ))
                     crests.name = "water-crests-\(index)"
                     crests.castsShadow = false
+                    waveCrests.append(crests)
                     scene.rootNode.addChildNode(crests)
                 }
             }
         }
 
         buildShoreline()
+        CityLandscape().waterfront(map, in: scene.rootNode)
     }
 
     /// Foam band along every water edge that touches land.
@@ -751,7 +879,7 @@ private final class GridCitySceneController {
                 let half = map.metrics.cellSize / 2
                 for direction in CardinalDirection.allCases {
                     let neighbor = coordinate.neighbor(in: direction)
-                    guard map.size.contains(neighbor), groundKind(at: neighbor) != .water else { continue }
+                    guard map.size.contains(neighbor), groundKind(at: neighbor) != .water, groundKind(at: neighbor) != .beach else { continue }
                     switch direction {
                     case .north:
                         rects.append((center, .init(centerX: 0, centerZ: -half + foamWidth / 2, width: map.metrics.cellSize, depth: foamWidth)))
@@ -790,7 +918,8 @@ private final class GridCitySceneController {
                 length: CGFloat(bounds.depth),
                 chamferRadius: 0.5
             )
-            geometry.firstMaterial = material(color: baseDistrictColor(parcel.district))
+            // Each parcel's highlight must be independent of its neighbours.
+            geometry.firstMaterial = material(color: baseDistrictColor(parcel.district)).copy() as? SCNMaterial
             let node = SCNNode(geometry: geometry)
             node.position = SCNVector3(bounds.center.x, 0.20, bounds.center.z)
             node.name = "parcel:\(parcel.id)"
@@ -812,134 +941,118 @@ private final class GridCitySceneController {
         scene.rootNode.addChildNode(makeLaneMarkingNode())
     }
 
-    /// Street furniture is merged by material: thousands of curb segments cost
-    /// a handful of draw calls, and never participate in parcel hit testing.
+    /// The lane classifier also handles paired carriageways, whose adjacent
+    /// cells otherwise look like a long series of four-way junctions.
     private func buildStreetscape() {
-        struct StreetBox {
-            let center: SCNVector3
-            let size: SCNVector3
-        }
-        var batches: [String: [StreetBox]] = [:]
-        let colors: [String: UIColor] = [
-            "curb": UIColor(red: 0.79, green: 0.78, blue: 0.67, alpha: 1),
-            "iron": UIColor(red: 0.19, green: 0.28, blue: 0.31, alpha: 1),
-            "light": UIColor(red: 1.0, green: 0.89, blue: 0.58, alpha: 1),
-            "timber": UIColor(red: 0.55, green: 0.32, blue: 0.17, alpha: 1),
-            "planter": UIColor(red: 0.33, green: 0.49, blue: 0.22, alpha: 1)
-        ]
-        func add(_ color: String, _ x: Float, _ y: Float, _ z: Float,
-                 _ width: Float, _ height: Float, _ depth: Float) {
-            batches[color, default: []].append(StreetBox(
-                center: SCNVector3(x, y, z), size: SCNVector3(width, height, depth)
-            ))
-        }
+        typealias V = CityLandscape.V
         let cell = map.metrics.cellSize
-        let greenery = SCNNode()
-        greenery.name = "boulevard-planters"
-        let traffic = SCNNode()
-        let near = SCNNode()
-        near.name = CityBuildingFactory.nearDetailNodeName
-        let vehicles = SCNNode()
-        vehicles.name = CityBuildingFactory.propDetailNodeName
-        traffic.addChildNode(near)
-        traffic.addChildNode(vehicles)
-        for road in map.roads.values.sorted(by: { $0.coordinate < $1.coordinate }) {
-            guard road.roadClass != .expressway,
-                  groundKind(at: road.coordinate) != .water else { continue }
-            let ns = road.connections.contains(.north) && road.connections.contains(.south)
-            let ew = road.connections.contains(.east) && road.connections.contains(.west)
-            guard ns != ew, road.connections.directions.count == 2 else { continue }
-            let center = map.metrics.worldCenter(of: road.coordinate, mapSize: map.size)
-            let edge = road.roadClass.pavementWidth(cellSize: cell) / 2 + 0.22
+        let up = V(0, 1, 0)
+        let furniture = CityLandscape(), paving = CityLandscape()
+        // Compact mesh bounds let SceneKit cull streets outside the camera.
+        let tiles = Dictionary(grouping: map.roads.values) { CityLandscape.tile(for: $0.coordinate) }
+        let roads = tiles.keys.sorted().flatMap { key in
+            (tiles[key] ?? []).sorted { $0.coordinate < $1.coordinate }
+        }
+        var lastTile: GridCoordinate?
+        func flush() {
+            furniture.attach(to: scene.rootNode, name: "street-furniture")
+            paving.attach(to: scene.rootNode, name: "street-masonry", shadow: false)
+        }
+        for road in roads {
+            let coord = road.coordinate
+            guard let lane = roadLanes[coord], road.roadClass != .expressway,
+                  map.terrain[coord] != .water else { continue }
+            let tile = CityLandscape.tile(for: coord)
+            if tile != lastTile {
+                flush()
+                lastTile = tile
+            }
+            let center = map.metrics.worldCenter(of: coord, mapSize: map.size)
+            let p = V(center.x, GridSceneElevation.pavementSurface, center.z)
+            let half = road.roadClass.pavementWidth(cellSize: cell) / 2
+            let local = road.roadClass == .local
+            let index = coord.column * 31 + coord.row * 17
+            if lane.axis == .junction {
+                if local {
+                    for x: Float in [-1, 1] {
+                        for z: Float in [-1, 1] {
+                            let corner = p+V(x*8,0,z*8)
+                            paving.box(corner, V(4,0.35,4), 0xd8cab0)
+                            paving.box(corner+up*0.21, V(1.75,0.1,1.75), 0xefaf46)
+                            if x == z && index % 3 != 0 {
+                                furniture.signal(corner, inward: V(-x,0,0), travel: V(0,0,-z))
+                            } else if x != z && index % 3 == 0 {
+                                furniture.signal(corner, inward: V(0,0,-z), travel: V(-x,0,0))
+                            }
+                        }
+                    }
+                }
+                continue
+            }
+            guard lane.axis != .stub else { continue }
+            let ns = lane.axis == .vertical
+            let along = ns ? V(0,0,1) : V(1,0,0)
+            let across = ns ? V(1,0,0) : V(0,0,1)
+            func size(_ length: Float, _ height: Float, _ width: Float) -> V {
+                along*length + up*height + across*width
+            }
             for side: Float in [-1, 1] {
-                add("curb", center.x + (ns ? side * edge : 0), 0.69,
-                    center.z + (ns ? 0 : side * edge), ns ? 0.48 : cell, 0.40, ns ? cell : 0.48)
-                // Expansion joints subtly break up the long pavement edge.
-                for offset: Float in [-6, 0, 6] {
-                    add("iron", center.x + (ns ? side * edge : offset), 0.899,
-                        center.z + (ns ? offset : side * edge), ns ? 0.48 : 0.1, 0.02, ns ? 0.1 : 0.48)
+                let out = across*side
+                let edge = p + out*half
+                let median = lane.flow != 0 && side == Float(ns ? -lane.flow : lane.flow)
+                paving.box(edge+out*0.27+up*0.12, size(cell,0.38,0.54), 0xe3decc)
+                paving.box(edge-out*0.27, size(cell,0.017,0.54), 0x46505b)
+                if median {
+                    if side > 0 {
+                        paving.box(edge+out, size(cell,0.85,1.15), 0xa99d83)
+                        for j: Float in [-6.6,0,6.6] {
+                            furniture.crown(edge+out+along*j+up*0.95, size(3.8,1.06,0.92), 0x69a537)
+                        }
+                    }
+                    continue
+                }
+                if index.isMultiple(of: 2) {
+                    paving.drain(edge-out*0.64+along*4+up*0.035, along: along)
+                }
+                let foot = edge+out*(local ? 2.11 : 0.6)
+                let tag = index + (side < 0 ? 5 : 0)
+                if tag.isMultiple(of: 6) {
+                    furniture.lamp(foot, inward: -out)
+                } else if local && tag % 4 == 1 {
+                    paving.box(foot, size(7.8,0.88,3.1), 0xd6b799)
+                    paving.box(foot+up*0.45, size(7.1,0.14,2.6), 0x68523c)
+                    furniture.tree(foot+up*0.51, scale: 1.07 + Float(tag % 7) * 0.035, seed: tag / 4)
+                    for offset: Float in [-2.35,2.35] {
+                        furniture.flowerBed(foot+up*0.5+along*offset, scale: 0.52, seed: tag)
+                    }
+                } else if local && tag % 5 == 2 {
+                    for offset: Float in [-5,5] {
+                        let post = foot + along*offset
+                        furniture.rod(post, post+up*1.72, 0.29, 0.25, 0x39566a)
+                        furniture.rod(post+up*1.24, post+up*1.53, 0.28, 0.28, 0xffcd54)
+                    }
+                }
+                if !local {
+                    let next = coord.neighbor(in: ns ? (side > 0 ? .south : .north) : (side > 0 ? .east : .west))
+                    if roadLanes[next]?.axis == .junction {
+                        furniture.signal(foot+along*side*7, inward: -out, travel: along*side)
+                    }
                 }
             }
-            let index = road.coordinate.column + road.coordinate.row
-            // Lamps stand entirely on the sidewalk; the local streets have
-            // room for wider tree pits, while arterial footways remain clear.
-            if index.isMultiple(of: 5) {
-                let side: Float = (index / 5).isMultiple(of: 2) ? 1 : -1
-                let offset = min(cell / 2 - 0.42, edge + 0.95)
-                let x = center.x + (ns ? side * offset : 0)
-                let z = center.z + (ns ? 0 : side * offset)
-                add("iron", x, 4.9, z, 0.40, 8.7, 0.40)
-                add("curb", x, 0.9, z, 0.85, 0.8, 0.85)
-                add("iron", x - (ns ? side * 0.8 : 0), 9.2,
-                    z - (ns ? 0 : side * 0.8), ns ? 2.1 : 0.6, 0.4, ns ? 0.6 : 2.1)
-                add("light", x - (ns ? side * 1.4 : 0), 8.95,
-                    z - (ns ? 0 : side * 1.4), 0.8, 0.12, 0.8)
-            }
-            if road.roadClass == .local, index.isMultiple(of: 7) {
-                let side: Float = (index / 7).isMultiple(of: 2) ? -1 : 1
-                let offset = edge + 0.9
-                let x = center.x + (ns ? side * offset : 0)
-                let z = center.z + (ns ? 0 : side * offset)
-                add("curb", x, 0.82, z, 1.8, 0.55, 1.8)
-                add("planter", x, 1.18, z, 1.45, 0.2, 1.45)
-                let tree = makeTreeNode(broadleaf: true, scale: 1.1)
-                tree.position = SCNVector3(x, 0.7, z)
-                greenery.addChildNode(tree)
-            }
-        }
-        // Small civic gardens give the plazas a human scale between towers.
-        for (coordinate, terrain) in map.terrain.sorted(by: { $0.key < $1.key }) {
-            guard terrain == .plaza, (coordinate.column + coordinate.row).isMultiple(of: 3),
-                  map.roads[coordinate] == nil, map.parcel(at: coordinate) == nil else { continue }
-            let center = map.metrics.worldCenter(of: coordinate, mapSize: map.size)
-            add("curb", center.x, 0.9, center.z, 6.8, 1.0, 3.8)
-            add("planter", center.x, 1.8, center.z, 6.2, 1.3, 3.2)
-            add("timber", center.x, 1.5, center.z + 4.3, 5.0, 0.45, 1.8)
-            add("timber", center.x, 2.3, center.z + 5.1, 5.0, 1.4, 0.30)
-            for dx: Float in [-1.8, 1.8] {
-                add("iron", center.x + dx, 0.95, center.z + 4.3, 0.35, 1.1, 1.5)
-            }
-        }
-        let faces: [([Int], SCNVector3)] = [
-            ([0, 3, 2, 1], SCNVector3(0, 0, -1)),
-            ([4, 5, 6, 7], SCNVector3(0, 0, 1)),
-            ([0, 4, 7, 3], SCNVector3(-1, 0, 0)),
-            ([1, 2, 6, 5], SCNVector3(1, 0, 0)),
-            ([3, 7, 6, 2], SCNVector3(0, 1, 0)),
-            ([0, 1, 5, 4], SCNVector3(0, -1, 0))
-        ]
-        for key in batches.keys.sorted() {
-            var vertices: [SCNVector3] = []
-            var normals: [SCNVector3] = []
-            var indices: [UInt32] = []
-            for box in batches[key, default: []] {
-                let c = box.center, w = box.size.x / 2, h = box.size.y / 2, d = box.size.z / 2
-                let corners = [
-                    SCNVector3(c.x-w,c.y-h,c.z-d), SCNVector3(c.x+w,c.y-h,c.z-d),
-                    SCNVector3(c.x+w,c.y+h,c.z-d), SCNVector3(c.x-w,c.y+h,c.z-d),
-                    SCNVector3(c.x-w,c.y-h,c.z+d), SCNVector3(c.x+w,c.y-h,c.z+d),
-                    SCNVector3(c.x+w,c.y+h,c.z+d), SCNVector3(c.x-w,c.y+h,c.z+d)
-                ]
-                for (face, normal) in faces {
-                    let start = UInt32(vertices.count)
-                    vertices.append(contentsOf: face.map { corners[$0] })
-                    normals.append(contentsOf: Array(repeating: normal, count: 4))
-                    indices.append(contentsOf: [start, start+1, start+2, start, start+2, start+3])
+            if !local && lane.flow != 0 && index.isMultiple(of: 3) {
+                for side: Float in [-1,1] {
+                    paving.arrow(p+across*(side*half*0.5)+up*0.042, travel: along*Float(lane.flow))
                 }
             }
-            let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices), SCNGeometrySource(normals: normals)],
-                                       elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
-            geometry.firstMaterial = material(color: colors[key] ?? .white)
-            let node = SCNNode(geometry: geometry)
-            node.name = "streetscape-\(key)"
-            node.castsShadow = false
-            scene.rootNode.addChildNode(node)
+            if local && index % 6 == 1 {
+                let drain = p + across*3.2
+                paving.rod(drain, drain+up*0.06, 1.02, 1.02, 0x36414a, sides: 12)
+                paving.rod(drain+up*0.06, drain+up*0.09, 0.8,0.8,0x61717a,sides: 12)
+            }
         }
-        scene.rootNode.addChildNode(greenery)
-        traffic.name = "street-traffic"
-        scene.rootNode.addChildNode(traffic)
-        registerAssetLODNodes(for: traffic)
+        flush()
     }
+
 
     private func makeSidewalkNode() -> SCNNode {
         var rectangles: [(GridWorldPoint, GridLocalSurfaceRect)] = []
@@ -947,10 +1060,8 @@ private final class GridCitySceneController {
         where road.roadClass != .expressway {
             let center = map.metrics.worldCenter(of: road.coordinate, mapSize: map.size)
             for piece in GridRoadSurfaceLayout.pieces(
-                for: road,
-                in: map.roads,
-                cellSize: map.metrics.cellSize,
-                isSidewalk: true
+                connections: road.connections, cellSize: map.metrics.cellSize,
+                surfaceWidth: map.metrics.cellSize * (road.roadClass == .local ? 0.98 : 1)
             ) {
                 rectangles.append((center, piece))
             }
@@ -982,8 +1093,8 @@ private final class GridCitySceneController {
             }
         }
         let image: UIImage = switch roadClass {
-        case .local: CityGroundArt.asphaltTexture(brightness: 0.40)
-        case .arterial: CityGroundArt.asphaltTexture(brightness: 0.36)
+        case .local: CityGroundArt.asphaltTexture(brightness: 0.435)
+        case .arterial: CityGroundArt.asphaltTexture(brightness: 0.38)
         case .expressway: CityGroundArt.asphaltTexture(brightness: 0.32)
         }
         let geometry = makeHorizontalGeometry(
@@ -1302,245 +1413,81 @@ private final class GridCitySceneController {
 
     /// Rails and causeway bases for every road segment that crosses water.
     private func buildBridgeFurniture() {
+        typealias V = CityLandscape.V
+        let art = CityLandscape()
         let cell = map.metrics.cellSize
-        let container = SCNNode()
-        container.name = "bridge-furniture"
-        let railMaterial = material(color: UIColor(red: 0.88, green: 0.89, blue: 0.90, alpha: 1))
-        let baseMaterial = material(color: UIColor(red: 0.47, green: 0.50, blue: 0.53, alpha: 1))
-
         for road in map.roads.values where map.terrain[road.coordinate] == .water {
             let center = map.metrics.worldCenter(of: road.coordinate, mapSize: map.size)
-            let pavementWidth = road.roadClass.pavementWidth(cellSize: cell)
-            let isEastWest = road.connections.contains(.east) || road.connections.contains(.west)
-
-            // Causeway base fills the water gap below the deck.
-            let base = SCNBox(
-                width: CGFloat(isEastWest ? cell : pavementWidth + 1.6),
-                height: CGFloat(GridSceneElevation.pavementSurface - 0.02),
-                length: CGFloat(isEastWest ? pavementWidth + 1.6 : cell),
-                chamferRadius: 0
-            )
-            base.firstMaterial = baseMaterial
-            let baseNode = SCNNode(geometry: base)
-            baseNode.position = SCNVector3(center.x, GridSceneElevation.pavementSurface / 2 - 0.01, center.z)
-            container.addChildNode(baseNode)
-
-            let railHeight: Float = 1.5
-            let railThickness: Float = 0.5
-            let offset = pavementWidth / 2 + railThickness / 2 + 0.15
-            let rail = SCNBox(
-                width: CGFloat(isEastWest ? cell : railThickness),
-                height: CGFloat(railHeight),
-                length: CGFloat(isEastWest ? railThickness : cell),
-                chamferRadius: 0.1
-            )
-            rail.firstMaterial = railMaterial
-            for side in [-offset, offset] {
-                let railNode = SCNNode(geometry: rail)
-                railNode.position = SCNVector3(
-                    center.x + (isEastWest ? 0 : side),
-                    GridSceneElevation.pavementSurface + railHeight / 2,
-                    center.z + (isEastWest ? side : 0)
-                )
-                container.addChildNode(railNode)
+            guard let lane = roadLanes[road.coordinate] else { continue }
+            let ns = lane.axis == .vertical
+            let along = ns ? V(0,0,1) : V(1,0,0)
+            let across = ns ? V(1,0,0) : V(0,0,1)
+            let up = V(0,1,0)
+            let p = V(center.x,0,center.z)
+            art.box(p+up*0.2, along*cell+up*0.42+across*cell, 0x5b7684)
+            for side: Float in [-1,1] {
+                if side == Float(ns ? -lane.flow : lane.flow) { continue }
+                let edge = p+across*side*(cell/2-0.4)
+                art.box(edge+up*0.69, along*cell+up*0.64+across*0.92, 0xeee4c9)
+                art.box(edge+up*2.53, along*cell+up*0.42+across*0.58, 0x296e79)
+                for offset: Float in [-8,-4,0,4,8] {
+                    art.box(edge+along*offset+up*1.65, V(0.52,1.64,0.52),0x428896)
+                }
+                if (road.coordinate.column+road.coordinate.row).isMultiple(of: 3) {
+                    art.lamp(edge+up*0.7, inward: -across*side)
+                }
             }
         }
-        scene.rootNode.addChildNode(container.flattenedClone())
+        art.attach(to: scene.rootNode, name: "bridge-furniture")
+        art.cableBridge(in: scene.rootNode)
+        art.bay(in: scene.rootNode)
     }
+
 
     // MARK: - Greenery
 
-    /// Deterministic street and park trees, flattened into a handful of draw
-    /// calls.
     private func buildGreenery() {
-        let container = SCNNode()
-        container.name = "city-greenery"
-        let cell = map.metrics.cellSize
-
-        func seededUnit(_ column: Int, _ row: Int, _ salt: Int) -> Float {
-            var value = UInt64(bitPattern: Int64(column * 73_856_093 ^ row * 19_349_663 ^ salt * 83_492_791))
-            value = (value ^ (value >> 33)) &* 0xFF51_AFD7_ED55_8CCD
-            value = (value ^ (value >> 33)) &* 0xC4CE_B9FE_1A85_EC53
-            return Float((value ^ (value >> 33)) % 1_000) / 1_000
-        }
-
-        for row in 0..<map.size.rows {
-            for column in 0..<map.size.columns {
-                let coordinate = GridCoordinate(column: column, row: row)
-                let center = map.metrics.worldCenter(of: coordinate, mapSize: map.size)
-                switch map.terrain[coordinate] {
-                case .park:
-                    let roll = seededUnit(column, row, 1)
-                    guard roll > 0.16 else { continue }
-                    let count = roll > 0.60 ? 2 : 1
-                    for index in 0..<count {
-                        let dx = (seededUnit(column, row, 2 + index) - 0.5) * cell * 0.66
-                        let dz = (seededUnit(column, row, 4 + index) - 0.5) * cell * 0.66
-                        let scale = 1.7 + seededUnit(column, row, 6 + index) * 1.1
-                        let tree = makeTreeNode(
-                            broadleaf: seededUnit(column, row, 8 + index) > 0.30,
-                            scale: scale
-                        )
-                        tree.position = SCNVector3(center.x + dx, GroundKind.park.surfaceHeight, center.z + dz)
-                        container.addChildNode(tree)
+        let art = CityLandscape()
+        typealias V = CityLandscape.V
+        CityLandscape.forEachTile(rows: 0..<map.size.rows, columns: 0..<map.size.columns) { rows, columns in
+            for row in rows {
+                for column in columns {
+                    let coord = GridCoordinate(column: column, row: row)
+                    guard map.roads[coord] == nil, !occupiedCells.contains(coord) else { continue }
+                    let point = map.metrics.worldCenter(of: coord, mapSize: map.size)
+                    if row < 2 && CityLandscape.trailEntrance(at: point.x) { continue }
+                    let seed = column*953 + row*307
+                    let origin = V(point.x, groundKind(at: coord).surfaceHeight, point.z)
+                    func rand(_ salt: Int) -> Float { CityLandscape.seed(column, row, salt) }
+                    switch map.terrain[coord] {
+                    case .park, nil:
+                        let park = map.terrain[coord] == .park
+                        let verge = CardinalDirection.allCases.contains { map.roads[coord.neighbor(in: $0)] != nil }
+                        guard rand(1) < (park ? 0.87 : (verge ? 0.43 : 0.31)) else { continue }
+                        let offset = V(rand(2)-0.5,0,rand(3)-0.5)*8
+                        let p = origin + offset
+                        art.tree(p, scale: 1.45+rand(4)*0.97, seed: seed, pine: rand(5) < 0.22)
+                        if rand(6) < 0.55 {
+                            art.flowerBed(p+V(3,0,2), scale: 1.15, seed: seed)
+                            art.crown(p+V(-3,1,1), V(2.6,2.3,2.4), 0x6daa40)
+                        }
+                    case .plaza:
+                        guard seed % 3 == 0 else { continue }
+                        art.box(origin+V(0,0.48,0), V(8.5,1,4.5), 0xd4b788)
+                        for dx: Float in [-2,2] {
+                            art.flowerBed(origin+V(dx,1,0), scale: 0.83, seed: seed)
+                            art.box(origin+V(dx,0.7,4.5), V(0.42,1.4,1.6), 0x364957)
+                        }
+                        for i in 0...2 {
+                            art.box(origin+V(0,1.54,4+Float(i)*0.6), V(5.65,0.26,0.53), 0xb96935)
+                        }
+                        art.box(origin+V(0,2.2,3.8), V(5.65,1.45,0.3), 0xa8542e)
+                    default: break
                     }
-                case nil:
-                    // Street trees line green verges next to arterials.
-                    guard (column + row).isMultiple(of: 2) else { continue }
-                    let touchesArterial = CardinalDirection.allCases.contains { direction in
-                        map.roads[coordinate.neighbor(in: direction)]?.roadClass == .arterial
-                    }
-                    let isOpenGrass = map.parcel(at: coordinate) == nil
-                    guard touchesArterial, isOpenGrass, seededUnit(column, row, 11) > 0.28 else { continue }
-                    let tree = makeTreeNode(
-                        broadleaf: true,
-                        scale: 1.5 + seededUnit(column, row, 12) * 0.6
-                    )
-                    tree.position = SCNVector3(center.x, GroundKind.grass.surfaceHeight, center.z)
-                    container.addChildNode(tree)
-                default:
-                    break
                 }
             }
+            art.attach(to: scene.rootNode, name: "city-greenery")
         }
-
-        // A loose forest ring on the apron frames the city and hides the
-        // hard map boundary. Only land-edge cells grow trees.
-        let bounds = map.metrics.worldBounds(of: map.size)
-        for ring in 1...22 {
-            let step = ring < 5 ? 2 : (ring < 12 ? 3 : 4)
-            for column in Swift.stride(from: -ring, through: map.size.columns - 1 + ring, by: step) {
-                for row in [-ring, map.size.rows - 1 + ring] {
-                    let clampedColumn = min(max(column, 0), map.size.columns - 1)
-                    let clampedRow = min(max(row, 0), map.size.rows - 1)
-                    guard groundKind(at: GridCoordinate(column: clampedColumn, row: clampedRow)) != .water,
-                          seededUnit(column, row, 21) > (ring < 5 ? 0.26 : 0.42) else { continue }
-                    let x = bounds.minX + (Float(column) + 0.5) * cell
-                        + (seededUnit(column, row, 22) - 0.5) * cell * 1.6
-                    let z = bounds.minZ + (Float(row) + 0.5) * cell
-                        + (seededUnit(column, row, 23) - 0.5) * cell * 1.6
-                    let tree = makeTreeNode(
-                        broadleaf: seededUnit(column, row, 24) > 0.42,
-                        scale: 1.8 + seededUnit(column, row, 25) * 1.3
-                    )
-                    tree.position = SCNVector3(x, GroundKind.grass.surfaceHeight, z)
-                    container.addChildNode(tree)
-                }
-            }
-            for row in Swift.stride(from: -ring, through: map.size.rows - 1 + ring, by: step) {
-                for column in [-ring, map.size.columns - 1 + ring] {
-                    let clampedColumn = min(max(column, 0), map.size.columns - 1)
-                    let clampedRow = min(max(row, 0), map.size.rows - 1)
-                    guard groundKind(at: GridCoordinate(column: clampedColumn, row: clampedRow)) != .water,
-                          seededUnit(column, row, 26) > (ring < 5 ? 0.26 : 0.42) else { continue }
-                    let x = bounds.minX + (Float(column) + 0.5) * cell
-                        + (seededUnit(column, row, 27) - 0.5) * cell * 1.6
-                    let z = bounds.minZ + (Float(row) + 0.5) * cell
-                        + (seededUnit(column, row, 28) - 0.5) * cell * 1.6
-                    let tree = makeTreeNode(
-                        broadleaf: seededUnit(column, row, 29) > 0.42,
-                        scale: 1.8 + seededUnit(column, row, 30) * 1.3
-                    )
-                    tree.position = SCNVector3(x, GroundKind.grass.surfaceHeight, z)
-                    container.addChildNode(tree)
-                }
-            }
-        }
-        // flattenedClone() proved unreliable for these subtrees (it returned
-        // empty geometry), so trees share cached geometries and are added
-        // directly; the scene renders on demand, not continuously.
-        container.castsShadow = true
-        scene.rootNode.addChildNode(container)
-    }
-
-    private var treeGeometryCache: [String: SCNGeometry] = [:]
-
-    private func treeGeometry(_ key: String, build: () -> SCNGeometry) -> SCNGeometry {
-        if let cached = treeGeometryCache[key] { return cached }
-        let geometry = build()
-        treeGeometryCache[key] = geometry
-        return geometry
-    }
-
-    private func makeTreeNode(broadleaf: Bool, scale rawScale: Float) -> SCNNode {
-        // Quantized scale keeps the shared-geometry cache tiny while still
-        // varying silhouettes across the map.
-        let scale = (rawScale * 4).rounded() / 4
-        let tree = SCNNode()
-
-        let blobGeometry = treeGeometry("blob-\(scale)") {
-            let plane = SCNPlane(width: CGFloat(6.4 * scale), height: CGFloat(6.4 * scale))
-            let material = SCNMaterial()
-            material.diffuse.contents = CityGroundArt.blobShadowTexture()
-            material.lightingModel = .constant
-            material.blendMode = .alpha
-            material.writesToDepthBuffer = false
-            plane.firstMaterial = material
-            return plane
-        }
-        let blob = SCNNode(geometry: blobGeometry)
-        blob.eulerAngles.x = -.pi / 2
-        blob.position = SCNVector3(0.9 * scale, 0.16, 0.9 * scale)
-        tree.addChildNode(blob)
-
-        let trunkGeometry = treeGeometry("trunk-\(scale)") {
-            let trunk = SCNCylinder(radius: CGFloat(0.55 * scale), height: CGFloat(2.6 * scale))
-            trunk.radialSegmentCount = 6
-            trunk.firstMaterial = self.material(color: UIColor(red: 0.42, green: 0.31, blue: 0.22, alpha: 1))
-            return trunk
-        }
-        let trunkNode = SCNNode(geometry: trunkGeometry)
-        trunkNode.position.y = 1.3 * scale
-        tree.addChildNode(trunkNode)
-
-        if broadleaf {
-            let lowerGeometry = treeGeometry("canopyA-\(scale)") {
-                let sphere = SCNSphere(radius: CGFloat(2.9 * scale))
-                sphere.segmentCount = 10
-                sphere.firstMaterial = self.material(color: UIColor(red: 0.24, green: 0.45, blue: 0.22, alpha: 1))
-                return sphere
-            }
-            let lowerNode = SCNNode(geometry: lowerGeometry)
-            lowerNode.position.y = 4.3 * scale
-            tree.addChildNode(lowerNode)
-            let topGeometry = treeGeometry("canopyB-\(scale)") {
-                let sphere = SCNSphere(radius: CGFloat(2.0 * scale))
-                sphere.segmentCount = 8
-                sphere.firstMaterial = self.material(color: UIColor(red: 0.32, green: 0.55, blue: 0.27, alpha: 1))
-                return sphere
-            }
-            let topNode = SCNNode(geometry: topGeometry)
-            topNode.position = SCNVector3(0.7 * scale, 6.0 * scale, -0.5 * scale)
-            tree.addChildNode(topNode)
-        } else {
-            let lowerGeometry = treeGeometry("coneA-\(scale)") {
-                let cone = SCNCone(
-                    topRadius: CGFloat(0.3 * scale),
-                    bottomRadius: CGFloat(2.3 * scale),
-                    height: CGFloat(3.4 * scale)
-                )
-                cone.radialSegmentCount = 7
-                cone.firstMaterial = self.material(color: UIColor(red: 0.16, green: 0.38, blue: 0.24, alpha: 1))
-                return cone
-            }
-            let lowerNode = SCNNode(geometry: lowerGeometry)
-            lowerNode.position.y = 3.6 * scale
-            tree.addChildNode(lowerNode)
-            let upperGeometry = treeGeometry("coneB-\(scale)") {
-                let cone = SCNCone(
-                    topRadius: 0.05,
-                    bottomRadius: CGFloat(1.6 * scale),
-                    height: CGFloat(2.6 * scale)
-                )
-                cone.radialSegmentCount = 7
-                cone.firstMaterial = self.material(color: UIColor(red: 0.16, green: 0.38, blue: 0.24, alpha: 1))
-                return cone
-            }
-            let upperNode = SCNNode(geometry: upperGeometry)
-            upperNode.position.y = 5.6 * scale
-            tree.addChildNode(upperNode)
-        }
-        return tree
     }
 
 
@@ -1595,7 +1542,7 @@ private final class GridCitySceneController {
 
     private func buildStaticObjectNodes() {
         for object in map.objects {
-            guard let parcel = map.parcel(id: object.parcelID) else { continue }
+            guard let parcel = parcelsByID[object.parcelID] else { continue }
             let node = makeObjectNode(object, parcel: parcel)
             staticObjectNodes[object.id] = node
             scene.rootNode.addChildNode(node)
@@ -1617,7 +1564,7 @@ private final class GridCitySceneController {
         // metadata to it would make taps outside the lot appear selectable.
 
         let definition = CityAssetCatalog.definition(for: object.assetID)
-        if object.kind == .building {
+        if object.kind == .building && object.rect != parcel.rect {
             container.addChildNode(assetFactory.makeLotInfill(
                 category: definition.category,
                 facing: object.facing,
@@ -1719,79 +1666,75 @@ private final class GridCitySceneController {
         return root
     }
 
-    private func buildVacantMarkers() {
-        // Every gameplay parcel receives a hidden reusable marker. Runtime
-        // state decides which marker is visible, so demolishing a building can
-        // reveal true vacant ground without rebuilding the SceneKit scene.
-        for parcel in map.parcels where parcel.legacyPlotID != nil {
-            let bounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
-            let node = SCNNode()
-            node.position = SCNVector3(
-                bounds.center.x,
-                GridSceneElevation.parcelSurface,
-                bounds.center.z
-            )
-            node.name = "vacant:\(parcel.id)"
-            setInteractionMetadata(on: node, parcel: parcel)
+    // Create the pad, fencing and sign only when the lot first becomes vacant.
+    private func buildVacantMarker(for parcel: GridParcel) {
+        let bounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
+        let node = SCNNode()
+        node.position = SCNVector3(
+            bounds.center.x,
+            GridSceneElevation.parcelSurface,
+            bounds.center.z
+        )
+        node.name = "vacant:\(parcel.id)"
+        // A prepared construction pad: graded earth, corner posts, a low
+        // rope fence and a for-sale board facing the camera.
+        let padHeight: Float = 0.20
+        let pad = SCNBox(
+            width: CGFloat(bounds.width - 6),
+            height: CGFloat(padHeight),
+            length: CGFloat(bounds.depth - 6),
+            chamferRadius: 0.8
+        )
+        pad.firstMaterial = texturedMaterial(
+            named: "vacant-pad",
+            image: CityGroundArt.gravelTexture(),
+            lighting: .lambert
+        )
+        let padNode = SCNNode(geometry: pad)
+        padNode.position.y = padHeight / 2
+        node.addChildNode(padNode)
 
-            // A prepared construction pad: graded earth, corner posts, a low
-            // rope fence and a for-sale board facing the camera.
-            let padHeight: Float = 0.20
-            let pad = SCNBox(
-                width: CGFloat(bounds.width - 6),
-                height: CGFloat(padHeight),
-                length: CGFloat(bounds.depth - 6),
-                chamferRadius: 0.8
-            )
-            pad.firstMaterial = texturedMaterial(
-                named: "vacant-pad",
-                image: CityGroundArt.gravelTexture(),
-                lighting: .lambert
-            )
-            let padNode = SCNNode(geometry: pad)
-            padNode.position.y = padHeight / 2
-            node.addChildNode(padNode)
-
-            let postInsetX = bounds.width / 2 - 4.5
-            let postInsetZ = bounds.depth / 2 - 4.5
-            let postMaterial = material(color: UIColor(white: 0.94, alpha: 1))
-            for (x, z) in [(-postInsetX, -postInsetZ), (postInsetX, -postInsetZ),
-                           (-postInsetX, postInsetZ), (postInsetX, postInsetZ)] {
-                let post = SCNBox(width: 0.9, height: 3.0, length: 0.9, chamferRadius: 0.16)
-                post.firstMaterial = postMaterial
-                let postNode = SCNNode(geometry: post)
-                postNode.position = SCNVector3(x, padHeight + 1.5, z)
-                node.addChildNode(postNode)
-            }
-            let ropeMaterial = material(color: UIColor(red: 0.93, green: 0.60, blue: 0.20, alpha: 1))
-            for (width, depth, x, z) in [
-                (postInsetX * 2, Float(0.3), Float(0), -postInsetZ),
-                (postInsetX * 2, 0.3, 0, postInsetZ),
-                (0.3, postInsetZ * 2, -postInsetX, 0),
-                (0.3, postInsetZ * 2, postInsetX, 0)
-            ] {
-                let rope = SCNBox(width: CGFloat(width), height: 0.3, length: CGFloat(depth), chamferRadius: 0.1)
-                rope.firstMaterial = ropeMaterial
-                let ropeNode = SCNNode(geometry: rope)
-                ropeNode.position = SCNVector3(x, padHeight + 2.6, z)
-                node.addChildNode(ropeNode)
-            }
-
-            let sign = SCNBox(width: 8.4, height: 5.2, length: 0.5, chamferRadius: 0.2)
-            let signMaterial = SCNMaterial()
-            signMaterial.diffuse.contents = CityGroundArt.forSaleSignTexture()
-            signMaterial.lightingModel = .lambert
-            let signEdge = material(color: UIColor(white: 0.93, alpha: 1))
-            sign.materials = [signMaterial, signEdge, signMaterial, signEdge, signEdge, signEdge]
-            let signNode = SCNNode(geometry: sign)
-            signNode.position = SCNVector3(0, padHeight + 3.4, bounds.depth / 2 - 7)
-            signNode.eulerAngles.y = -.pi / 4
-            node.addChildNode(signNode)
-
-            vacantMarkerNodes[parcel.id] = node
-            node.isHidden = true
-            scene.rootNode.addChildNode(node)
+        let postInsetX = bounds.width / 2 - 4.5
+        let postInsetZ = bounds.depth / 2 - 4.5
+        let postMaterial = material(color: UIColor(white: 0.94, alpha: 1))
+        for (x, z) in [(-postInsetX, -postInsetZ), (postInsetX, -postInsetZ),
+                       (-postInsetX, postInsetZ), (postInsetX, postInsetZ)] {
+            let post = SCNBox(width: 0.9, height: 3.0, length: 0.9, chamferRadius: 0.16)
+            post.firstMaterial = postMaterial
+            let postNode = SCNNode(geometry: post)
+            postNode.position = SCNVector3(x, padHeight + 1.5, z)
+            node.addChildNode(postNode)
         }
+        let ropeMaterial = material(color: UIColor(red: 0.93, green: 0.60, blue: 0.20, alpha: 1))
+        for (width, depth, x, z) in [
+            (postInsetX * 2, Float(0.3), Float(0), -postInsetZ),
+            (postInsetX * 2, 0.3, 0, postInsetZ),
+            (0.3, postInsetZ * 2, -postInsetX, 0),
+            (0.3, postInsetZ * 2, postInsetX, 0)
+        ] {
+            let rope = SCNBox(width: CGFloat(width), height: 0.3, length: CGFloat(depth), chamferRadius: 0.1)
+            rope.firstMaterial = ropeMaterial
+            let ropeNode = SCNNode(geometry: rope)
+            ropeNode.position = SCNVector3(x, padHeight + 2.6, z)
+            node.addChildNode(ropeNode)
+        }
+
+        let sign = SCNBox(width: 8.4, height: 5.2, length: 0.5, chamferRadius: 0.2)
+        let signMaterial = SCNMaterial()
+        signMaterial.diffuse.contents = CityGroundArt.forSaleSignTexture()
+        signMaterial.lightingModel = .lambert
+        let signEdge = material(color: UIColor(white: 0.93, alpha: 1))
+        sign.materials = [signMaterial, signEdge, signMaterial, signEdge, signEdge, signEdge]
+        let signNode = SCNNode(geometry: sign)
+        signNode.position = SCNVector3(0, padHeight + 3.4, bounds.depth / 2 - 7)
+        signNode.eulerAngles.y = -.pi / 4
+        node.addChildNode(signNode)
+
+        setInteractionMetadata(on: node, parcel: parcel)
+        vacantMarkerNodes[parcel.id] = node
+        node.opacity = isAnalysisModeApplied ? 0.2 : 1
+        node.isHidden = true
+        scene.rootNode.addChildNode(node)
     }
 
     private func buildFacilityMarkers() {
@@ -1835,10 +1778,10 @@ private final class GridCitySceneController {
             interactionFacilities[ObjectIdentifier(label)] = facility
             root.addChildNode(label)
 
+            for part in [plinth, pole, badge] { part.categoryBitMask |= Self.selectionMask }
             facilityNodes[facility] = root
             scene.rootNode.addChildNode(root)
         }
-        updateFacilityVisibility()
     }
 
     private func buildGridNode() {
@@ -1870,50 +1813,9 @@ private final class GridCitySceneController {
     }
 
     private func buildLighting() {
-        let ambientLight = SCNLight()
-        ambientLight.type = .ambient
-        // A restrained cool ambient fill; the warm key light carries the
-        // modelling and the soft shadow pass gives the town its depth.
-        ambientLight.intensity = 380
-        ambientLight.color = UIColor(red: 0.74, green: 0.84, blue: 0.94, alpha: 1)
-        let ambient = SCNNode()
-        ambient.light = ambientLight
-        scene.rootNode.addChildNode(ambient)
-
-        let directionalLight = SCNLight()
-        directionalLight.type = .directional
-        directionalLight.intensity = 1_050
-        directionalLight.color = UIColor(red: 1, green: 0.94, blue: 0.82, alpha: 1)
-        // The camera is ~1,560 world units from the street, well beyond
-        // SceneKit's default 100-unit shadow range. Fit cascades to the city.
-        directionalLight.castsShadow = true
-        directionalLight.shadowMode = .forward
-        directionalLight.shadowMapSize = CGSize(width: 2048, height: 2048)
-        directionalLight.shadowCascadeCount = 2
-        directionalLight.maximumShadowDistance = 3_500
-        directionalLight.shadowSampleCount = 8
-        directionalLight.shadowRadius = 3
-        directionalLight.shadowBias = 2
-        directionalLight.forcesBackFaceCasters = true
-        directionalLight.shadowColor = UIColor(red: 0.10, green: 0.16, blue: 0.30, alpha: 0.42)
-        let directional = SCNNode()
-        directional.light = directionalLight
-        let mapCenter = map.metrics.worldBounds(of: map.size).center
-        directional.position = SCNVector3(mapCenter.x - 1_050, 1_250, mapCenter.z + 560)
-        directional.look(at: SCNVector3(mapCenter.x, 0, mapCenter.z))
-        scene.rootNode.addChildNode(directional)
-
-        // A weaker opposite fill separates navy roofs and tree silhouettes
-        // from their shaded walls without flattening the warm key light.
-        let fillLight = SCNLight()
-        fillLight.type = .directional
-        fillLight.intensity = 160
-        fillLight.color = UIColor(red: 0.54, green: 0.73, blue: 1.00, alpha: 1)
-        let fill = SCNNode()
-        fill.light = fillLight
-        fill.position = SCNVector3(mapCenter.x + 900, 720, mapCenter.z - 1_050)
-        fill.look(at: SCNVector3(mapCenter.x, 0, mapCenter.z))
-        scene.rootNode.addChildNode(fill)
+        CityDaylight.install(in: scene, sun: sunNode)
+        sunNode.light?.shadowMapSize = CGSize(width: 1536, height: 1536)
+        sunNode.light?.shadowSampleCount = 4
     }
 
     private func buildCamera() {
@@ -1921,12 +1823,10 @@ private final class GridCitySceneController {
         camera.usesOrthographicProjection = true
         camera.orthographicScale = baseOrthographicScale
         camera.zNear = 1
-        camera.zFar = 5_000
+        camera.zFar = 10_000
         camera.wantsHDR = false
         camera.wantsExposureAdaptation = false
-        camera.screenSpaceAmbientOcclusionIntensity = 0.65
-        camera.screenSpaceAmbientOcclusionRadius = 5.5
-        camera.screenSpaceAmbientOcclusionBias = 0.15
+        CityDaylight.configure(camera)
         cameraNode.camera = camera
         cameraNode.name = "fixed-orthographic-camera"
         scene.rootNode.addChildNode(cameraNode)
@@ -1969,11 +1869,14 @@ private final class GridCitySceneController {
         for placement in GridStorePlacementAdapter.visualPlacements(for: store, map: map) {
             guard let parcel = map.parcel(id: placement.parcelID) else { continue }
             let parcelBounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
+            let underConstruction = placement.role == .primaryBuilding
+                && plotByID[placement.plotID]?.currentUse.isUnderConstruction == true
             let infill = assetFactory.makeLotInfill(
                 category: .playerFacility,
                 facing: placement.facing,
                 width: parcelBounds.width,
-                depth: parcelBounds.depth
+                depth: parcelBounds.depth,
+                assetID: underConstruction ? nil : placement.assetID
             )
             infill.position = SCNVector3(
                 parcelBounds.center.x,
@@ -1988,8 +1891,7 @@ private final class GridCitySceneController {
             // Store placements are always the parcel's centered rect, and an
             // integer rect cannot center an odd-difference footprint exactly,
             // so the grid-native building sits on the true parcel center.
-            if placement.role == .primaryBuilding,
-               plotByID[placement.plotID]?.currentUse.isUnderConstruction == true {
+            if underConstruction {
                 node = makeConstructionSiteNode(
                     width: parcelBounds.width,
                     depth: parcelBounds.depth
@@ -2014,19 +1916,22 @@ private final class GridCitySceneController {
         }
         if let parcel = map.parcel(legacyPlotID: store.plotID) {
             let bounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
-            let label = makeSemanticMapLabel(
-                text: "自店舗｜\(store.name)",
-                iconName: "star.fill",
-                color: UIColor(red: 0.06, green: 0.58, blue: 0.55, alpha: 1)
-            )
-            label.renderingOrder = 160
             let storeDefinition = CityAssetCatalog.definition(for: store.type.cityAssetID)
             let labelHeight = store.type.cityAssetHeight
                 * CityAssetScale.heightMultiplier(for: storeDefinition.category)
                 + 14
-            label.position = SCNVector3(bounds.center.x, labelHeight, bounds.center.z)
-            setInteractionMetadata(on: label, parcel: parcel)
-            root.addChildNode(label)
+            for compact in [true, false] {
+                let label = makeSemanticMapLabel(
+                    text: compact ? "自店舗" : "自店舗｜\(store.name)",
+                    iconName: "star.fill",
+                    color: UIColor(red: 0.06, green: 0.58, blue: 0.55, alpha: 1)
+                )
+                if compact { label.name = "compact-store-label" }
+                label.renderingOrder = 160
+                label.position = SCNVector3(bounds.center.x, labelHeight, bounds.center.z)
+                setInteractionMetadata(on: label, parcel: parcel)
+                root.addChildNode(label)
+            }
         }
         return root
     }
@@ -2151,7 +2056,9 @@ private final class GridCitySceneController {
     // MARK: - Analysis layers and founding candidates
 
     private var isAnalysisModeApplied = false
-    private var foundingMarkerNodes: [Int: SCNNode] = [:]
+    private var foundingMarkerNodes: [Int: SCNNode] = [:] {
+        didSet { labelMode = nil }
+    }
     private var foundingMarkerSignature = ""
     private var districtLabelNodes: [SCNNode] = []
 
@@ -2169,7 +2076,7 @@ private final class GridCitySceneController {
         }
         // Store nodes are rebuilt at runtime; their labels stay fully opaque.
         for root in runtimeStoreNodes.values {
-            for child in root.childNodes where child.name != "semantic-map-label" {
+            for child in root.childNodes where child.name != "semantic-map-label" && child.name != "compact-store-label" {
                 child.opacity = opacity
             }
         }
@@ -2193,8 +2100,8 @@ private final class GridCitySceneController {
         for node in foundingMarkerNodes.values { removeFoundingMarker(node) }
         foundingMarkerNodes = [:]
 
-        let candidates = game.foundingCandidatePlots
-        let recommendedID = game.recommendedFoundingPlot?.id
+        let (candidates, recommended) = game.foundingSelection
+        let recommendedID = recommended?.id
         for plot in candidates {
             guard let parcel = map.parcel(legacyPlotID: plot.id) else { continue }
             let bounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
@@ -2249,21 +2156,129 @@ private final class GridCitySceneController {
         }
     }
 
-    private func updateFacilityVisibility() {
-        let isOverview = currentZoomFactor > GridCameraZoom.scaleFactors[GridCameraZoom.clamped(GridCameraZoom.defaultStep + 1)] + 0.001
-        districtLabelNodes.forEach { $0.isHidden = !isOverview }
-        // In a wide overview, reserve label space for the player's store,
-        // competitors and the auction route that drives procurement. Other
-        // service locations return at 75% and closer zoom levels.
-        let showsSecondaryServices = currentZoomFactor < GridCameraZoom.scaleFactors[2] + 0.001
-        for (facility, node) in facilityNodes {
-            node.isHidden = !facility.isPrimary && !showsSecondaryServices
+    private var controlFrames: [CGRect] = []
+    private var waveCrests: [SCNNode] = []
+    private var isCompetitionLayer = false
+
+    private struct LabelMode: Equatable {
+        let wide: Bool
+        let overview: Bool
+        let competition: Bool
+    }
+    private var labelMode: LabelMode?
+    private var orderedLabels: [(label: SCNNode, priority: Int)] = []
+
+    private func rebuildLabelOrder(wide: Bool, overview: Bool) {
+        var candidates: [(label: SCNNode, priority: Int)] = []
+        func include(_ root: SCNNode, visible: Bool = true, priority: Int? = nil) {
+            guard let label = root.childNode(withName: "semantic-map-label", recursively: false) else { return }
+            if !visible && !label.isHidden { label.isHidden = true }
+            if visible { candidates.append((label, priority ?? label.renderingOrder)) }
+        }
+        for root in runtimeStoreNodes.values {
+            include(root, visible: !wide)
+            if let compact = root.childNode(withName: "compact-store-label", recursively: false) {
+                if !wide && !compact.isHidden { compact.isHidden = true }
+                if wide { candidates.append((compact, compact.renderingOrder)) }
+            }
+        }
+        for root in foundingMarkerNodes.values { include(root) }
+        for (facility, root) in facilityNodes {
+            root.isHidden = wide && !facility.isPrimary
+            include(root, visible: !root.isHidden)
+        }
+        for root in competitorLabelNodes.values {
+            include(root, visible: !wide || isCompetitionLayer, priority: isCompetitionLayer ? 155 : 110)
+        }
+        for label in districtLabelNodes {
+            if !overview && !label.isHidden { label.isHidden = true }
+            if overview { candidates.append((label, 100)) }
+        }
+
+        // Break ties geographically so dictionary ordering never causes flicker.
+        candidates.sort {
+            if $0.priority != $1.priority { return $0.priority > $1.priority }
+            let a = $0.label.worldPosition, b = $1.label.worldPosition
+            return a.x == b.x ? a.z < b.z : a.x < b.x
+        }
+        orderedLabels = candidates
+    }
+
+    /// Project the billboard centres onto the two axes of the fixed isometric
+    /// camera. Working in world units keeps the layout independent of display
+    /// density and avoids reading a stale camera during animated zooms.
+    private func layoutMapLabels() {
+        visibleLabels.removeAll(keepingCapacity: true)
+        let overview = currentZoomFactor > GridCameraZoom.scaleFactors[GridCameraZoom.defaultStep + 1] + 0.001
+        let wide = currentZoomFactor > GridCameraZoom.scaleFactors[2] + 0.001
+        let scale = cameraScale / (baseOrthographicScale * GridCameraZoom.baselineFactor) * (wide ? 0.82 : 0.93)
+        let halfHeight = cameraScale
+        let halfWidth = halfHeight * lastViewSize.width / max(1, lastViewSize.height)
+        let mode = LabelMode(wide: wide, overview: overview, competition: isCompetitionLayer)
+        if labelMode != mode {
+            labelMode = mode
+            rebuildLabelOrder(wide: wide, overview: overview)
+        }
+        let unitsPerPoint = 2 * halfHeight / max(1, lastViewSize.height)
+        var occupied = controlFrames.map { frame in
+            CGRect(x: frame.minX * unitsPerPoint - halfWidth,
+                   y: frame.minY * unitsPerPoint - halfHeight,
+                   width: frame.width * unitsPerPoint, height: frame.height * unitsPerPoint)
+        }
+        for (label, priority) in orderedLabels {
+            guard let plane = label.geometry as? SCNPlane else { continue }
+            let district = priority == 100
+            if district {
+                let height: Float = wide ? 48 : 95
+                if label.position.y != height { label.position.y = height }
+            }
+            let position = label.worldPosition
+            let dx = CGFloat(position.x - focusPoint.x), dz = CGFloat(position.z - focusPoint.z)
+            let x = (dx - dz) / sqrt(2.0)
+            let y = (dx + dz - 2 * CGFloat(position.y)) / sqrt(6.0)
+            let w = plane.width * scale, h = plane.height * scale
+            let bob: CGFloat = priority == 130 || priority == 170 ? 5 : 0
+            if label.scale.x != Float(scale) {
+                label.scale = SCNVector3(Float(scale), Float(scale), Float(scale))
+            }
+            var accepted = false
+            // District names may float above their area. Tappable labels stay
+            // anchored to the actual store, parcel or service.
+            let offsets: [CGPoint] = district ? [
+                .zero, CGPoint(x: w * 0.36, y: 0), CGPoint(x: -w * 0.36, y: 0),
+                CGPoint(x: 0, y: -h * 1.3), CGPoint(x: w * 0.49, y: 0),
+                CGPoint(x: w * 0.39, y: h * 1.3), CGPoint(x: 0, y: h * 1.3),
+                CGPoint(x: 0, y: -h * 2.6)
+            ] : [.zero]
+            for offset in offsets {
+                let rect = CGRect(x: x + offset.x - w / 2, y: y + offset.y - h / 2, width: w, height: h)
+                    .insetBy(dx: -h * 0.12, dy: -h * 0.10 - bob)
+                guard abs(rect.midX) + rect.width / 2 <= halfWidth,
+                      abs(rect.midY) + rect.height / 2 <= halfHeight,
+                      !occupied.contains(where: { $0.intersects(rect) }) else { continue }
+                if district {
+                    let tx = Float(-offset.x / scale), ty = Float(offset.y / scale)
+                    if label.pivot.m41 != tx || label.pivot.m42 != ty {
+                        label.pivot = SCNMatrix4MakeTranslation(tx, ty, 0)
+                    }
+                }
+                occupied.append(rect)
+                accepted = true
+                if !district { visibleLabels.append(label) }
+                break
+            }
+            if label.isHidden == accepted { label.isHidden = !accepted }
         }
     }
 
     private func makeSemanticMapLabel(text: String, iconName: String, color: UIColor) -> SCNNode {
-        let imageSize = CGSize(width: 900, height: 200)
-        let renderer = UIGraphicsImageRenderer(size: imageSize)
+        let baseFont = UIFont.systemFont(ofSize: 100, weight: .heavy)
+        let font = baseFont.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: 100) } ?? baseFont
+        let textWidth = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        let imageSize = CGSize(width: min(1680, textWidth + 230), height: 200)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: imageSize, format: format)
         let image = renderer.image { context in
             // A solid game banner: coloured body with a dark lower lip, white
             // inner keyline and an icon medallion.
@@ -2322,9 +2337,7 @@ private final class GridCitySceneController {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
             paragraph.alignment = .left
-            let baseFont = UIFont.systemFont(ofSize: 100, weight: .heavy)
-            let font = baseFont.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: 100) } ?? baseFont
-            let textRect = CGRect(x: 184, y: 28, width: 680, height: 130)
+            let textRect = CGRect(x: 184, y: 28, width: imageSize.width - 220, height: 130)
             (text as NSString).draw(
                 in: textRect.offsetBy(dx: 0, dy: 5),
                 withAttributes: [.font: font, .foregroundColor: dark, .paragraphStyle: paragraph]
@@ -2335,9 +2348,10 @@ private final class GridCitySceneController {
             )
         }
 
-        let plane = SCNPlane(width: 174, height: 38.4)
+        let plane = SCNPlane(width: imageSize.width * 0.192, height: 38.4)
         let labelMaterial = SCNMaterial()
         labelMaterial.diffuse.contents = image
+        labelMaterial.diffuse.mipFilter = .linear
         labelMaterial.lightingModel = .constant
         labelMaterial.isDoubleSided = true
         labelMaterial.transparencyMode = .aOne
@@ -2347,24 +2361,18 @@ private final class GridCitySceneController {
 
         let node = SCNNode(geometry: plane)
         node.name = "semantic-map-label"
+        node.castsShadow = false
         node.renderingOrder = 120
         let billboard = SCNBillboardConstraint()
         billboard.influenceFactor = 1
         node.constraints = [billboard]
-        let scale = Float(currentZoomFactor / GridCameraZoom.baselineFactor)
-        node.scale = SCNVector3(scale, scale, scale)
         return node
     }
 
-    private func updateSemanticMapLabelScale() {
-        let scale = Float(currentZoomFactor / GridCameraZoom.baselineFactor)
-        scene.rootNode.enumerateChildNodes { node, _ in
-            guard node.name == "semantic-map-label" else { return }
-            node.scale = SCNVector3(scale, scale, scale)
-        }
-    }
-
     private func updateAssetLODVisibility() {
+        // Fade subpixel wave detail before it turns into a repeating pattern.
+        let crestOpacity = min(1, max(0, (0.44 - currentZoomFactor) / 0.26))
+        for node in waveCrests where node.opacity != crestOpacity { node.opacity = crestOpacity }
         let visibility = CityAssetLODPolicy.visibility(zoomFactor: currentZoomFactor)
         guard visibility != appliedAssetLODVisibility else { return }
         appliedAssetLODVisibility = visibility
@@ -2421,10 +2429,12 @@ private final class GridCitySceneController {
     private func applyCamera(animated: Bool) {
         clampFocus()
         let cameraOffset = GridOrthographicCameraSpec.foundation.cameraOffset(
-            groundDistance: 900 * sqrt(2)
+            groundDistance: max(900, Float(cameraScale)) * sqrt(2)
         )
         let changes = {
-            self.cameraNode.camera?.orthographicScale = self.baseOrthographicScale * self.currentZoomFactor
+            let scale = self.cameraScale
+            self.cameraNode.camera?.orthographicScale = scale
+            CityDaylight.focus(self.sunNode, at: self.focusPoint, scale: scale)
             self.cameraNode.position = SCNVector3(
                 self.focusPoint.x + cameraOffset.x,
                 cameraOffset.y,
@@ -2437,14 +2447,14 @@ private final class GridCitySceneController {
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         changes()
         SCNTransaction.commit()
+        layoutMapLabels()
         sceneView?.setNeedsDisplay()
     }
 
     private func clampFocus() {
-        let bounds = map.cameraContentBounds
         let clamped = GridCameraFocusPolicy.clampedFocus(
             GridWorldPoint(x: focusPoint.x, z: focusPoint.z),
-            in: bounds,
+            in: contentBounds,
             zoomFactor: Float(currentZoomFactor)
         )
         focusPoint.x = clamped.x
@@ -2455,6 +2465,13 @@ private final class GridCitySceneController {
     private func setInteractionMetadata(on node: SCNNode, parcel: GridParcel) {
         if let plotID = parcel.legacyPlotID {
             interactionPlotIDs[ObjectIdentifier(node)] = plotID
+            guard !(node.geometry is SCNPlane) else { return }
+            node.categoryBitMask |= Self.selectionMask
+            node.enumerateChildNodes { child, _ in
+                if child.geometry != nil && !(child.geometry is SCNPlane) {
+                    child.categoryBitMask |= Self.selectionMask
+                }
+            }
         }
     }
 
@@ -2513,7 +2530,9 @@ private final class GridCitySceneController {
         case .plaza:
             return texturedMaterial(named: "ground-plaza", image: CityGroundArt.plazaTexture(), lighting: .lambert)
         case .water:
-            return texturedMaterial(named: "ground-water", image: CityGroundArt.waterTexture(), lighting: .lambert)
+            let water = texturedMaterial(named: "ground-water", image: CityGroundArt.waterTexture(), lighting: .lambert)
+            water.shaderModifiers = [.surface: CityLandscape.shallows]
+            return water
         }
     }
 
@@ -2542,6 +2561,9 @@ private final class GridCitySceneController {
         }
     }
 
+    private static let selectedColor = UIColor(red: 0.92, green: 0.80, blue: 0.28, alpha: 1)
+    private static let selectedEmission = UIColor(red: 0.20, green: 0.15, blue: 0.02, alpha: 1)
+
     private func parcelColor(
         parcel: GridParcel,
         plot: LandPlot?,
@@ -2551,7 +2573,7 @@ private final class GridCitySceneController {
         maximumPrice: Int,
         isSelected: Bool
     ) -> UIColor {
-        if isSelected { return UIColor(red: 0.92, green: 0.80, blue: 0.28, alpha: 1) }
+        if isSelected { return Self.selectedColor }
         if let plot {
             switch plot.occupant {
             case .player:
@@ -2585,12 +2607,10 @@ private final class GridCitySceneController {
         return UIColor.heatMap(min(1, max(0, value)))
     }
 
-    private func emissionColor(plot: LandPlot?, game: GameEngine, isSelected: Bool) -> UIColor {
-        if isSelected { return UIColor(red: 0.20, green: 0.15, blue: 0.02, alpha: 1) }
+    private func emissionColor(plot: LandPlot?, isSelected: Bool) -> UIColor {
+        if isSelected { return Self.selectedEmission }
         // 創業前だけ、候補区画をほのかに光らせます。
-        guard let plot,
-              game.stores.isEmpty,
-              game.isFoundingCandidate(plot) else { return .black }
+        guard let plot, foundingMarkerNodes[plot.id] != nil else { return .black }
         return UIColor(red: 0.13, green: 0.17, blue: 0.02, alpha: 1)
     }
 }

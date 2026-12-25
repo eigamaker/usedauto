@@ -1,8 +1,29 @@
 import SwiftUI
 
+private struct MapControlFrames: PreferenceKey {
+    static let defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+extension View {
+    /// Reserve the actual SwiftUI control bounds for SceneKit label layout.
+    func reservesMapLabelSpace() -> some View {
+        background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: MapControlFrames.self, value: [proxy.frame(in: .named("city-map"))])
+            }
+        }
+    }
+}
+
 struct CityMapView: View {
+    @State private var controlFrames: [CGRect] = []
     @EnvironmentObject private var game: GameEngine
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var isExpanded: Bool
+    var settingsPresented = false
     @State private var layer: MapLayer = CommandLine.arguments.contains("-demo-competition") ? .competition : (CommandLine.arguments.contains("-demo-vehicle-demand") ? .vehicleDemand : .normal)
     @State private var demandCategory: VehicleCategory = .kei
     @State private var selectedPlot: LandPlot?
@@ -15,16 +36,24 @@ struct CityMapView: View {
     @State private var didOpenDemoFacility = false
     @State private var showGuideProfitLoss = false
 
+    private var suspendMap: Bool {
+        scenePhase != .active || selectedPlot != nil || selectedFacility != nil ||
+        showSearch || showNationalMap || showCompanyDashboard || showMarketNewspaper ||
+        showGuideProfitLoss || settingsPresented || game.weeklyPresentationStage != nil || game.gameOver
+    }
+
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
                 ZStack {
                     GridCityMapSurface(
+                        suspended: suspendMap,
                         layer: layer,
                         demandCategory: demandCategory,
                         selectedPlot: $selectedPlot,
                         selectedFacility: $selectedFacility,
                         focusRequest: focusRequest,
+                        controlFrames: controlFrames,
                         isExpanded: isExpanded,
                         toggleExpanded: { isExpanded.toggle() }
                     )
@@ -71,6 +100,7 @@ struct CityMapView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.top, 8)
+                        .reservesMapLabelSpace()
                         Spacer()
                         // レイヤーの説明は下端に置き、上部の案内カードに隠れないようにします。
                         HStack(alignment: .bottom, spacing: 8) {
@@ -79,10 +109,11 @@ struct CityMapView: View {
                                     withAnimation(.easeInOut(duration: 0.25)) { layer = .normal }
                                 }
                                 .padding(.bottom, 3)
+                                .reservesMapLabelSpace()
                             } else {
                                 Spacer()
                             }
-                            AdvanceWeekButton()
+                            AdvanceWeekButton().reservesMapLabelSpace()
                         }
                         .padding(.horizontal, 10)
                         .padding(.bottom, 10)
@@ -98,6 +129,7 @@ struct CityMapView: View {
                                 openNewspaper: { showMarketNewspaper = true },
                                 openNational: { showNationalMap = true }
                             )
+                            .reservesMapLabelSpace()
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
@@ -106,11 +138,15 @@ struct CityMapView: View {
                         GuideFloatingPanel(bounds: proxy.size, perform: handleGuideAction)
                     }
                 }
+                .coordinateSpace(name: "city-map")
+                .onPreferenceChange(MapControlFrames.self) { controlFrames = $0 }
             }
             .background(Color(red: 0.24, green: 0.62, blue: 0.80))
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $selectedPlot) { plot in
-                PlotDetailView(plotID: plot.id).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                PlotDetailView(plotID: plot.id)
+                    .presentationDetents(game.store(at: plot.id) == nil ? [.medium, .large] : [.large])
+                    .presentationDragIndicator(.visible)
             }
             .sheet(item: $selectedFacility) { facility in
                 FacilityHubSheet(facility: facility) { plot in
@@ -307,7 +343,18 @@ private struct MapDock: View {
                     Menu {
                         ForEach(game.stores) { store in
                             Button { openStore(store) } label: {
-                                Label(store.name, systemImage: "storefront.fill")
+                                let buyers = game.buyerLeads(for: store.id).count
+                                let sellers = game.purchaseCases.filter { $0.storeID == store.id }.count
+                                Label {
+                                    Text(store.name)
+                                    if let weeks = store.openingMonthsRemaining {
+                                        Text("開店まであと\(weeks)週")
+                                    } else {
+                                        Text("販売 \(buyers)組・買取 \(sellers)件・在庫 \(store.inventoryCount)台")
+                                    }
+                                } icon: {
+                                    Image(systemName: store.isOperational ? "storefront.fill" : "hammer.fill")
+                                }
                             }
                         }
                     } label: { storeTile }
@@ -341,7 +388,8 @@ private struct MapDock: View {
             }
             slot {
                 Button(action: openNewspaper) {
-                    tile("新聞", "newspaper.fill", Color(red: 0.55, green: 0.44, blue: 0.30))
+                    let breaking = game.newspaperIssues.first?.isBreaking == true
+                    tile(breaking ? "号外" : "ニュース", "newspaper.fill", breaking ? GameTheme.danger : Color(red: 0.55, green: 0.39, blue: 0.24))
                 }
                 .buttonStyle(.gamePress)
             }
@@ -517,11 +565,11 @@ struct NationalExpansionView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("地域広告 \(operation.advertisingBudget.currency)/月").font(.caption.bold())
-                    Slider(value: Binding(
-                        get: { Double(game.regionalOperation(for: city.id)?.advertisingBudget ?? 0) },
-                        set: { game.updateRegionalAdvertising(cityID: city.id, budget: Int($0)) }
-                    ), in: 0...600, step: 20).tint(GameTheme.orange)
+                    PolicySlider(value: Double(operation.advertisingBudget), range: 0...600, step: 20, tint: GameTheme.orange,
+                                 commit: { game.updateRegionalAdvertising(cityID: city.id, budget: Int($0)) }) { budget in
+                        Text("地域広告 \(Int(budget).currency)/月").font(.caption.bold())
+                    }
+                    .id(city.id)
                 }
             } else {
                 Divider()

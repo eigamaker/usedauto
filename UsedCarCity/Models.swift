@@ -345,8 +345,21 @@ enum VehicleCatalog {
 
     static let all: [VehicleCatalogEntry] = coreModels + makeAnnualModels()
 
-    static func entry(id: String) -> VehicleCatalogEntry? {
-        return all.first(where: { $0.id == id })
+    private static let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    private static let byCategory = Dictionary(grouping: all, by: \.category)
+    private static let launchesByCategory = byCategory.mapValues { entries in
+        Dictionary(grouping: entries, by: \.maker).mapValues { $0.map(\.launchTurn).sorted() }
+    }
+
+    static func entry(id: String) -> VehicleCatalogEntry? { byID[id] }
+
+    static func laterLaunches(for model: VehicleCatalogEntry) -> ArraySlice<Int> {
+        let launches = launchesByCategory[model.category]?[model.maker] ?? []
+        return launches.drop(while: { $0 <= model.launchTurn })
+    }
+
+    static func newerGenerationCount(for model: VehicleCatalogEntry, through turn: Int) -> Int {
+        laterLaunches(for: model).prefix(while: { $0 <= turn }).count
     }
 
     static func releasedNewCars(through turn: Int) -> [VehicleCatalogEntry] {
@@ -362,8 +375,8 @@ enum VehicleCatalog {
         origin: VehicleOrigin? = nil,
         through turn: Int
     ) -> [VehicleCatalogEntry] {
-        available(through: turn).filter {
-            $0.category == category
+        (byCategory[category] ?? []).filter {
+            $0.usedMarketTurn <= turn
                 && !$0.isRareClassic
                 && (origin == nil || $0.origin == origin)
         }
@@ -376,7 +389,7 @@ enum VehicleCatalog {
         Set(available(category: category, through: turn).map(\.origin))
     }
 
-    static var rareClassics: [VehicleCatalogEntry] { all.filter(\.isRareClassic) }
+    static let rareClassics = all.filter(\.isRareClassic)
 
     private struct AnnualLine {
         let makerID: String
@@ -476,9 +489,9 @@ enum SaleNegotiationStrategy: String, CaseIterable, Identifiable {
     }
     var baseCloseChance: Double {
         switch self {
-        case .holdPrice: 0.32
-        case .smallDiscount: 0.56
-        case .closeDeal: 0.76
+        case .holdPrice: 0.30
+        case .smallDiscount: 0.43
+        case .closeDeal: 0.55
         }
     }
 }
@@ -2342,7 +2355,15 @@ enum InventoryDispositionPlan: Codable, Hashable {
 }
 
 struct InventoryBatch: Identifiable, Codable, Hashable {
-    let id: UUID
+    private(set) var id: UUID
+
+    // 複数台の一部を別管理するときだけ、新しい車両IDを振る。
+    func singleUnit() -> InventoryBatch {
+        var unit = self
+        if count > 1 { unit.id = UUID() }
+        unit.count = 1
+        return unit
+    }
     var modelID: String
     var category: VehicleCategory
     var count: Int
@@ -2567,7 +2588,7 @@ enum ProcurementSource: String, Codable, Hashable, CaseIterable, Identifiable {
     }
     var baselineGrossMarginLabel: String {
         switch self {
-        case .storePurchase: "12〜28%"
+        case .storePurchase: "8〜24%中心"
         case .tradeIn: "8〜20%"
         case .auction: "-5〜25%"
         case .corporateLot: "5〜10%"
@@ -3038,18 +3059,9 @@ struct AuctionConsignment: Identifiable, Codable, Hashable {
     let id: UUID
     let storeID: UUID
     let lane: AuctionLane
-    let modelID: String?
-    let category: VehicleCategory
-    let count: Int
-    let unitBookCost: Int
-    let productState: VehicleProductState
-    let expectedUnitPrice: Int
-    var monthsRemaining: Int
-
-    var vehicleName: String {
-        guard let modelID else { return category.name }
-        return VehicleCatalog.entry(id: modelID)?.fullName ?? modelID
-    }
+    let vehicle: InventoryBatch
+    let expectedProceeds: Int
+    var vehicleName: String { vehicle.vehicleName }
 }
 
 enum EmployeeTrainingFocus: String, Codable, CaseIterable, Identifiable {
@@ -4189,7 +4201,7 @@ enum WeeklyReportCategory: String, CaseIterable, Identifiable {
     }
 
     static func category(for note: String) -> WeeklyReportCategory {
-        let procurementTerms = ["仕入", "入庫", "落札", "入札", "業者間", "AA", "ネット市場", "下取り車"]
+        let procurementTerms = ["仕入", "店舗買取", "入庫", "落札", "入札", "業者間", "AA", "ネット市場", "下取り車"]
         if procurementTerms.contains(where: note.contains) { return .procurement }
 
         let salesTerms = ["販売", "商談", "成約", "出品車", "受注", "クレーム", "販売客"]

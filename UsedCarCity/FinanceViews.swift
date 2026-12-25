@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FinanceView: View {
     @EnvironmentObject private var game: GameEngine
+    @Environment(\.dismiss) private var dismiss
     @State private var statement = 0
 
     var body: some View {
@@ -15,13 +16,28 @@ struct FinanceView: View {
                     }
                     .gameCard()
                     FourWeekForecastCard()
-                    Picker("財務諸表", selection: $statement) {
-                        Text("PL").tag(0); Text("BS").tag(1); Text("CF").tag(2)
+                    if game.unlockedFeatures.contains("財務") {
+                        Picker("財務諸表", selection: $statement) {
+                            Text("損益").tag(0)
+                            Text("資産・負債").tag(1)
+                            Text("資金繰り").tag(2)
+                        }
+                        .pickerStyle(.segmented)
+                        switch statement {
+                        case 0: ProfitLossCard()
+                        case 1: BalanceSheetCard()
+                        default: CashFlowCard()
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 9) {
+                            SectionTitle(title: "全社の状況")
+                            FinanceRow(title: "直近週の売上高", value: game.finance.revenue)
+                            FinanceRow(title: "直近週の営業利益", value: game.finance.operatingProfit, negative: game.finance.operatingProfit < 0)
+                            FinanceRow(title: "土地・建物", value: game.finance.landAssets + game.finance.buildingAssets)
+                            Label("3週目の締め後に詳しい財務諸表を確認できます。", systemImage: "lock.fill")
+                                .font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
+                        }.gameCard()
                     }
-                    .pickerStyle(.segmented)
-                    if statement == 0 { ProfitLossCard() }
-                    if statement == 1 { BalanceSheetCard() }
-                    if statement == 2 { CashFlowCard() }
                     FinancingCard()
                     StorePLComparison()
                 }
@@ -29,6 +45,7 @@ struct FinanceView: View {
             }
             .background(GameTheme.cream)
             .navigationTitle("財務")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -119,17 +136,77 @@ private struct BalanceSheetCard: View {
     }
 }
 
+/// The reserved amounts are ceilings including fees. No cash leaves the
+/// account when displaying this scenario.
+struct BidExposure: View {
+    @EnvironmentObject private var game: GameEngine
+
+    var body: some View {
+        let venue = game.bidReservations.reduce(0) { $0 + $1.committedCost }
+        let online = game.networkAuctionBidReservations.reduce(0) { $0 + $1.committedCost }
+        let reserved = venue + online
+        let free = game.cash - reserved
+        VStack(alignment: .leading, spacing: 11) {
+            SectionTitle(title: "入札と手元資金", subtitle: "予約中の車をすべて上限額で落札した場合")
+            HStack {
+                MetricView(title: "現在の現金", value: game.cash.currency)
+                MetricView(title: "入札上限合計", value: reserved.currency)
+                MetricView(title: "支払後の現金", value: free.currency, tint: free < 0 ? GameTheme.danger : profitInk)
+            }
+            if reserved > 0 {
+                ProgressView(value: Double(reserved), total: Double(max(game.cash, reserved)))
+                    .tint(free < 0 ? GameTheme.danger : GameTheme.orange)
+                    .accessibilityLabel("手元資金に対する入札額")
+                Text("会場 \(venue.currency) ・ ネット \(online.currency)")
+                    .font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
+            }
+            if free < 0 {
+                Label("現金が\(abs(free).currency)不足します。入札上限と融資余力を確認しましょう。", systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.bold()).foregroundStyle(GameTheme.danger)
+            }
+            Text("手数料・輸送費を含む入札予約だけを差し引いた目安です。販売入金と他の支出は含みません。")
+                .font(.caption).foregroundStyle(.secondary)
+        }.gameCard(padding: 14)
+    }
+}
+
 private struct CashFlowCard: View {
     @EnvironmentObject private var game: GameEngine
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title: "キャッシュフロー計算書", subtitle: "現金がどこから入り、どこへ出たか")
-            FinanceRow(title: "営業CF", value: game.finance.operatingCF, negative: game.finance.operatingCF < 0)
-            FinanceRow(title: "投資CF", value: game.finance.investingCF, negative: game.finance.investingCF < 0)
-            FinanceRow(title: "財務CF", value: game.finance.financingCF, negative: game.finance.financingCF < 0)
-            FinanceRow(title: "現金増減", value: game.finance.operatingCF + game.finance.investingCF + game.finance.financingCF, total: true, negative: game.finance.operatingCF + game.finance.investingCF + game.finance.financingCF < 0)
+        // Use observed balances for changes in cash. Trading profit and the
+        // week-close adjustment alone omit midweek purchases and withdrawals.
+        if let last = game.monthlyReports.first {
+            let delta = game.cash - last.endingCash
+            let borrowing = game.debt - last.debt
+            VStack(alignment: .leading, spacing: 9) {
+                SectionTitle(title: "前月末からの現金の動き", subtitle: "\(String(last.year))年\(last.month)月の決算後から現在まで")
+                FinanceRow(title: "前月末の現金", value: last.endingCash)
+                FinanceRow(title: "借入残高の増減", value: borrowing, negative: borrowing < 0)
+                FinanceRow(title: "その他の入出金", value: delta - borrowing, negative: delta < borrowing)
+                FinanceRow(title: "現金の増減", value: delta, total: true, negative: delta < 0)
+                FinanceRow(title: "現在の現金", value: game.cash, total: true, negative: game.cash < 0)
+                Text("その他の入出金は、現金の増減から借入残高の増減を差し引いた額です。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.gameCard()
         }
-        .gameCard()
+        let weeks = game.reports.prefix(4)
+        if !weeks.isEmpty {
+            let receipts = weeks.reduce(0) { $0 + $1.vehicleCashSummary.salesCashReceived }
+            let payments = weeks.reduce(0) { $0 + $1.vehicleCashSummary.acquisitionCashPaid }
+            let peak = max(abs(receipts), abs(payments), 1)
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(title: "車両取引の収支", subtitle: "確定した直近\(weeks.count)週 ・ 店舗の車両明細から集計")
+                FinanceRow(title: "販売の受取額", value: receipts, negative: receipts < 0)
+                SignedBar(value: receipts, limit: peak)
+                FinanceRow(title: "仕入れの支払額", value: -payments, negative: payments > 0)
+                SignedBar(value: -payments, limit: peak)
+                FinanceRow(title: "車両収支", value: receipts - payments, total: true, negative: receipts < payments)
+                Text("下取りは差額決済を反映。人件費や賃料など、車両取引以外の入出金は含みません。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.gameCard()
+        }
+        BidExposure()
     }
 }
 

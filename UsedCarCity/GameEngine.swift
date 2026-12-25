@@ -137,10 +137,32 @@ final class GameEngine: ObservableObject {
         var results: [String] = []
     }
 
-    private struct SaveData: Codable {
+    // Weekly transactions are stored only in reports. Month-end balances
+    // cannot be reconstructed from the current company, so retain those.
+    private struct MonthClose: Codable, Sendable {
+        let id: UUID
+        let year: Int
+        let month: Int
+        let endingCash: Int
+        let debt: Int
+        let inventoryAssets: Int
+        let companyValue: Int
+
+        init(_ report: MonthlyPLReport) {
+            id = report.id
+            year = report.year
+            month = report.month
+            endingCash = report.endingCash
+            debt = report.debt
+            inventoryAssets = report.inventoryAssets
+            companyValue = report.companyValue
+        }
+    }
+
+    private struct SaveData: Codable, Sendable {
         /// Saves are bound to the city map that produced their plots; a save
         /// from another map generation must not be restored.
-        var mapID: String?
+        let mapID: String
         let year: Int
         let month: Int
         let weekOfMonth: Int
@@ -153,7 +175,7 @@ final class GameEngine: ObservableObject {
         let stores: [Store]
         let competitors: [Competitor]
         let reports: [MonthlyReport]
-        let monthlyReports: [MonthlyPLReport]
+        let monthCloses: [MonthClose]
         let purchaseCases: [PurchaseCase]
         let customerCustomizationOrders: [CustomerCustomizationOrder]
         let buyerLeads: [BuyerLead]
@@ -216,6 +238,8 @@ final class GameEngine: ObservableObject {
         var commission = 0
         var tradeIns = 0
         var attempts = 0
+        var overBudgetLosses = 0
+        var vehicleMismatchLosses = 0
     }
 
     private struct UsedVehicleProfile {
@@ -234,7 +258,48 @@ final class GameEngine: ObservableObject {
         let vehicleIssue: VehicleIssueRecord?
     }
 
-    private static let saveKey = "UsedCarCity.save.v57"
+    private static let saveKey = "UsedCarCity.save.v59"
+    // All instances use the same slot. Serialise writes and deletion. Cancel
+    // superseded jobs that have not started. A running job completes first.
+    private static let saveQueue = DispatchQueue(label: "UsedCarCity.save", qos: .utility)
+    private static var queuedSave: (item: DispatchWorkItem, isDeletion: Bool)?
+    private static var saveRevision = 0
+    private var isAdvancingWeek = false
+
+    private static func enqueueSave(_ snapshot: SaveData?) {
+        let key = saveKey
+        saveRevision &+= 1
+        let revision = saveRevision
+        // A reset must still clear the old slot if a later write fails.
+        if let queuedSave, !queuedSave.isDeletion { queuedSave.item.cancel() }
+        let task = DispatchWorkItem { @Sendable in
+            guard let snapshot else {
+                UserDefaults.standard.removeObject(forKey: key)
+                return
+            }
+            do {
+                let data = try JSONEncoder().encode(snapshot)
+                UserDefaults.standard.set(data, forKey: key)
+            } catch {
+                NSLog("Unable to encode game: %@", String(describing: error))
+            }
+        }
+        task.notify(queue: .main) {
+            if saveRevision == revision { queuedSave = nil }
+        }
+        queuedSave = (task, snapshot == nil)
+        saveQueue.async(execute: task)
+    }
+
+    func finishPendingSaveInBackground() {
+        guard persistenceEnabled, Self.queuedSave != nil else { return }
+        let token = UIApplication.shared.beginBackgroundTask(withName: "Save game")
+        guard token != .invalid else { return }
+        Self.saveQueue.async {
+            DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(token) }
+        }
+    }
+
     private static let gasolineBaseline = 155.0
     private static let gasolineRange = 95.0...240.0
     private static let nikkeiBaseline = 60_000.0
@@ -268,7 +333,7 @@ final class GameEngine: ObservableObject {
         competitors = Self.makeCompetitors()
         placeCompetitors()
         if persistenceEnabled,
-           let data = UserDefaults.standard.data(forKey: Self.saveKey),
+           let data = Self.saveQueue.sync(execute: { UserDefaults.standard.data(forKey: Self.saveKey) }),
            let saved = try? JSONDecoder().decode(SaveData.self, from: data),
            saved.mapID == CityMapDefinition.suihama.id {
             pendingSave = saved
@@ -537,18 +602,21 @@ final class GameEngine: ObservableObject {
         ))
     }
 
-    func bestCompetitorPurchaseOffer(category: VehicleCategory, condition: VehicleConditionProfile, fault: MechanicalFaultSeverity, district: DistrictKind) -> CompetitorOfferBenchmark? {
+    private func bestCompetitorPurchaseOffer(
+        category: VehicleCategory, wholesale: Int, condition: VehicleConditionProfile,
+        fault: MechanicalFaultSeverity, district: DistrictKind
+    ) -> CompetitorOfferBenchmark? {
         competitors.compactMap { competitor -> CompetitorOfferBenchmark? in
             guard let branch = competitor.branches.first(where: {
                 plot(id: $0.plotID)?.district == district
                     && $0.inventoryCount < $0.capacity
                     && $0.marketPolicy.acceptedConditions.contains(condition.band)
             }) else { return nil }
-            let conditionFactor = 0.45 + condition.quality * 0.55
+            // 年式・走行距離・状態は車両ごとの卸相場に反映済み。
             let faultFactor: Double = switch fault { case .none: 1; case .minor: 0.78; case .major: 0.48; case .immobile: 0.25 }
             let specialty = branch.marketPolicy.priorityCategories.contains(category) ? 1.05 : 0.94
             let skill = 0.88 + Double(competitor.procurementAbility) / 1_000
-            let price = max(10, Int(Double(category.purchaseCost) * conditionFactor * faultFactor * specialty * skill))
+            let price = max(10, Int(Double(wholesale) * faultFactor * specialty * skill))
             guard competitor.cash >= price else { return nil }
             return CompetitorOfferBenchmark(competitorID: competitor.id, price: price, quality: condition.quality, category: category, purpose: branch.marketPolicy.targetPurpose)
         }.max(by: { $0.price < $1.price })
@@ -595,29 +663,33 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    var foundingCandidatePlots: [LandPlot] {
-        DistrictKind.allCases.compactMap { kind in
-            plots
-                .filter { $0.district == kind && isAvailable($0.occupant) && $0.development == nil }
-                .max { foundingPlotScore($0) < foundingPlotScore($1) }
+    // Score each available lot once. All lots in a district share the same
+    // supply factor. Retain district and plot order to break ties as before.
+    var foundingSelection: (candidates: [LandPlot], recommended: LandPlot?) {
+        let available = plots.filter { isAvailable($0.occupant) && $0.development == nil }
+        let grouped = Dictionary(grouping: available, by: \.district)
+        var winners: [(plot: LandPlot, score: Double)] = []
+        for kind in DistrictKind.allCases {
+            guard let lots = grouped[kind] else { continue }
+            let supply = recommendedCategories(for: kind).prefix(3).reduce(0.0) {
+                $0 + vehicleSupply($1, in: kind)
+            } / 3.0
+            let ranked = lots.map { plot in
+                let efficiency = Double(estimatedVisitors(for: plot)) / Double(max(1, plot.monthlyRent))
+                let score = efficiency * plot.visibility * plot.access * plot.traffic * (0.82 + supply * 0.18)
+                return (plot: plot, score: score)
+            }
+            if let best = ranked.max(by: { $0.score < $1.score }) { winners.append(best) }
         }
+        return (winners.map(\.plot), winners.max(by: { $0.score < $1.score })?.plot)
     }
 
-    var recommendedFoundingPlot: LandPlot? {
-        foundingCandidatePlots.max { foundingPlotScore($0) < foundingPlotScore($1) }
-    }
+    var foundingCandidatePlots: [LandPlot] { foundingSelection.candidates }
+    var recommendedFoundingPlot: LandPlot? { foundingSelection.recommended }
 
     var saveSummary: String? {
         guard let saved = pendingSave else { return nil }
         return "\(saved.year)年\(saved.month)月 第\(saved.weekOfMonth)週・現金\(saved.cash.currency)"
-    }
-
-    private func foundingPlotScore(_ plot: LandPlot) -> Double {
-        let rentEfficiency = Double(estimatedVisitors(for: plot)) / Double(max(1, plot.monthlyRent))
-        let supplyCoverage = recommendedCategories(for: plot.district).prefix(3).reduce(0.0) {
-            $0 + vehicleSupply($1, in: plot.district)
-        } / 3.0
-        return rentEfficiency * plot.visibility * plot.access * plot.traffic * (0.82 + supplyCoverage * 0.18)
     }
 
     func startNewGame(simulationSeed: Int? = nil) {
@@ -652,13 +724,8 @@ final class GameEngine: ObservableObject {
     }
 
     func returnToTitle() {
+        // The in-memory snapshot is already current, even while encoding.
         save()
-        if let data = UserDefaults.standard.data(forKey: Self.saveKey),
-           let saved = try? JSONDecoder().decode(SaveData.self, from: data),
-           saved.mapID == CityMapDefinition.suihama.id {
-            pendingSave = saved
-            hasSaveData = true
-        }
         hasStarted = false
         weeklyPresentationStage = nil
         weeklyPresentationQueue = []
@@ -696,7 +763,7 @@ final class GameEngine: ObservableObject {
         if removeSave && persistenceEnabled {
             pendingSave = nil
             hasSaveData = false
-            UserDefaults.standard.removeObject(forKey: Self.saveKey)
+            Self.enqueueSave(nil)
         }
     }
 
@@ -743,7 +810,13 @@ final class GameEngine: ObservableObject {
         stores = saved.stores
         competitors = saved.competitors
         reports = saved.reports
-        monthlyReports = saved.monthlyReports
+        let weeksByMonth = Dictionary(grouping: saved.reports) { $0.year * 12 + $0.month }
+        monthlyReports = saved.monthCloses.map { close in
+            let weeks = weeksByMonth[close.year * 12 + close.month, default: []].sorted { $0.week < $1.week }
+            return monthlySummary(id: close.id, year: close.year, month: close.month, weeks: weeks,
+                                  endingCash: close.endingCash, debt: close.debt,
+                                  inventoryAssets: close.inventoryAssets, companyValue: close.companyValue)
+        }
         purchaseCases = saved.purchaseCases
         customerCustomizationOrders = saved.customerCustomizationOrders
         buyerLeads = saved.buyerLeads
@@ -793,7 +866,18 @@ final class GameEngine: ObservableObject {
     }
 
     func district(for plot: LandPlot) -> District { districts.first(where: { $0.kind == plot.district })! }
-    func plot(id: Int) -> LandPlot? { plots.first(where: { $0.id == id }) }
+    // Cache positions only. Always read current occupancy and prices. A
+    // different plot order (e.g. after loading) rebuilds the index on demand.
+    private var plotIndices: [Int: Int] = [:]
+
+    func plot(id: Int) -> LandPlot? {
+        let current = plots
+        if let index = plotIndices[id], current.indices.contains(index), current[index].id == id {
+            return current[index]
+        }
+        plotIndices = Dictionary(uniqueKeysWithValues: current.indices.map { (current[$0].id, $0) })
+        return plotIndices[id].map { current[$0] }
+    }
     func store(at plotID: Int) -> Store? { stores.first(where: { $0.plotIDs.contains(plotID) }) }
 
     /// Keeps the parcel's visible use in lockstep with the store lifecycle.
@@ -830,8 +914,9 @@ final class GameEngine: ObservableObject {
     func selectFoundingPlot(_ plotID: Int) {
         guard stores.isEmpty,
               let plot = plot(id: plotID), isAvailable(plot.occupant), plot.development == nil else { return }
+        guard tutorialPlotID != plotID || tutorialStep == .chooseLocation else { return }
         tutorialPlotID = plotID
-        if tutorialStep == .chooseLocation || tutorialStep == .buildStore { tutorialStep = .buildStore }
+        if tutorialStep == .chooseLocation { tutorialStep = .buildStore }
         save()
     }
 
@@ -850,10 +935,7 @@ final class GameEngine: ObservableObject {
     func weeklyBuyerPool(in kind: DistrictKind) -> Int {
         guard let district = districts.first(where: { $0.kind == kind }) else { return 0 }
         let season = [3, 9].contains(month) ? 1.12 : ([1, 8].contains(month) ? 0.92 : 1.0)
-        // 大型店が十分な在庫と認知を用意できれば、週30〜40組を獲得できる市場規模にする。
-        // 来店先は従来どおり評判・広告・在庫・立地によるウェイトで配分するため、
-        // 成約率には手を入れず、資本と店舗力がある店だけが増えた母数を取り込める。
-        let base = Double(district.population) / 2_500.0 * district.trafficIndex * season * customerTrafficIndex
+        let base = Double(district.population) / 2_800.0 * district.trafficIndex * season * customerTrafficIndex
         let index = DistrictKind.allCases.firstIndex(of: kind) ?? 0
         return max(0, Int((base * weeklyMarketShock(seed: turn * 149 + index * 37 + 11)).rounded()))
     }
@@ -869,7 +951,7 @@ final class GameEngine: ObservableObject {
         case .industrial: activity = 1.15
         case .highway: activity = 1.25
         }
-        let base = Double(district.population) / 3_000.0 * district.trafficIndex * activity
+        let base = Double(district.population) / 3_400.0 * district.trafficIndex * activity
         let economy = min(1.45, max(0.70, 1.10 + (1 - economicIndex) * 0.85))
         let index = DistrictKind.allCases.firstIndex(of: kind) ?? 0
         return max(0, Int((base * economy * weeklyMarketShock(seed: turn * 173 + index * 43 + 29)).rounded()))
@@ -940,9 +1022,7 @@ final class GameEngine: ObservableObject {
                 1 + (householdPurchasingPowerIndex - 1) * 0.30
             ))
         }
-        let newerGenerations = VehicleCatalog.releasedNewCars(through: turn).filter {
-            $0.maker == model.maker && $0.category == model.category && $0.launchTurn > model.launchTurn
-        }.count
+        let newerGenerations = VehicleCatalog.newerGenerationCount(for: model, through: turn)
         let replacementEffect = max(0.70, pow(0.93, Double(newerGenerations)))
         return min(1.85, max(0.38, vehicleDemand(model.category, in: kind) * model.customerDemandIndex * movement * newModelLift * economyEffect * powertrainDemandFactor(for: model, in: kind) * replacementEffect))
     }
@@ -1113,12 +1193,12 @@ final class GameEngine: ObservableObject {
 
     private func vehicleMarketValue(modelID: String, category: VehicleCategory, modelYear: Int, mileage: Int, quality: Double, in kind: DistrictKind, retail: Bool) -> Int {
         let base: Int
-        if let model = VehicleCatalog.entry(id: modelID) {
+        let model = VehicleCatalog.entry(id: modelID)
+        if let model {
             base = retail ? catalogRetailPrice(for: model, in: kind) : catalogWholesalePrice(for: model, in: kind)
         } else {
             base = retail ? Int(Double(category.purchaseCost) * 1.38) : category.purchaseCost
         }
-        let model = VehicleCatalog.entry(id: modelID)
         let age = max(0, year - min(year, modelYear))
         let ageFactor: Double
         let mileageFactor: Double
@@ -1156,7 +1236,7 @@ final class GameEngine: ObservableObject {
     func inventoryAgingValueFactor(for batch: InventoryBatch) -> Double {
         let age = inventoryAgeWeeks(for: batch)
         guard age > 4 else { return 1.0 }
-        return max(0.72, 1.0 - Double(age - 4) * 0.006)
+        return max(0.82, 1.0 - Double(age - 4) * 0.004)
     }
 
     func inventoryFreshnessCloseAdjustment(for batch: InventoryBatch) -> Double {
@@ -1164,7 +1244,7 @@ final class GameEngine: ObservableObject {
         if age <= 2 { return 0.08 }
         if age <= 4 { return 0.04 }
         if age <= 12 { return 0 }
-        return -min(0.24, Double(age - 12) * 0.008)
+        return -min(0.12, Double(age - 12) * 0.005)
     }
 
     func inventoryAgeLabel(for batch: InventoryBatch) -> String {
@@ -1432,19 +1512,18 @@ final class GameEngine: ObservableObject {
         guard let store = stores.first(where: { $0.id == storeID }),
               store.isOperational,
               let plot = plot(id: store.plotID) else { return nil }
-        let currentQuotes = store.inventory.compactMap { batch -> (price: Int, margin: Int, count: Int, effort: Int)? in
-            guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved,
-                  let quote = manualSaleQuote(storeID: storeID, inventoryID: batch.id) else { return nil }
-            return (quote.price, quote.grossProfit, batch.count, salesWorkEffort(for: batch.category))
+        let discount = store.inventorySaleCampaign?.tier.discountRate ?? 0
+        let currentQuotes = store.inventory.compactMap { batch -> (batch: InventoryBatch, price: Int, margin: Int, count: Int, effort: Int)? in
+            guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved else { return nil }
+            let quote = saleQuote(for: batch, store: store, district: plot.district)
+            let price = Int(Double(quote.price) * (1 - discount))
+            return (batch, price, price - batch.averageCost, batch.count, salesWorkEffort(for: batch.category))
         }
         let incoming = inboundShipments.filter { $0.storeID == storeID }
         let currentUnits = currentQuotes.reduce(0) { $0 + $1.count }
         let sellableUnits = currentUnits + incoming.reduce(0) { $0 + $1.count }
-        let weeklyDemand = max(
-            store.buyerArrivalsThisWeek,
-            Int((Double(weeklyBuyerPool(in: plot.district)) * marketShare(for: store)).rounded())
-        )
-        let fourWeekDemand = weeklyDemand * 4
+        let normalDemand = Double(weeklyBuyerPool(in: plot.district)) * marketShare(for: store)
+        let fourWeekDemand = store.buyerArrivalsThisWeek + Int((normalDemand * 3).rounded())
         let incomingUnits = incoming.reduce(0) { $0 + $1.count }
         let forecastUnits = currentUnits + incomingUnits
         let forecastEffort = currentQuotes.reduce(0) { $0 + $1.effort * $1.count }
@@ -1457,14 +1536,36 @@ final class GameEngine: ObservableObject {
                 .filter { $0.assignment == .sales }
                 .reduce(0) { $0 + employeeWeeklyWorkCapacity(for: $1, assignment: .sales) }
             : 0
-        let weeklySalesWorkCapacity = ownerWeeklyWorkCapacity + automaticSalesWorkCapacity
-        let fourWeekCapacity = Int(Double(weeklySalesWorkCapacity) / max(1, averageSalesEffort)) * 4
-        let possibleSales = min(sellableUnits, fourWeekDemand, fourWeekCapacity)
+        // オーナーの工数は全店で共有。営業枠は商談数を制限し、成約はその一部だけ。
+        let ownerShare = Double(ownerWeeklyWorkCapacity) / Double(max(1, stores.filter(\.isOperational).count))
+        let weeklySalesWorkCapacity = ownerShare + Double(automaticSalesWorkCapacity)
+        let fourWeekCapacity = Int(weeklySalesWorkCapacity * 4 / max(1, averageSalesEffort))
+        let meetings = min(fourWeekDemand, fourWeekCapacity)
+
+        // 今週の客層と在庫の相性を、小標本では中立の見込みに寄せて使う。
+        let leads = buyerLeads.lazy.filter { $0.storeID == storeID }.prefix(16)
+        var coverage = 0.0
+        var observations = 0
+        for lead in leads where !currentQuotes.isEmpty {
+            var best = 0.0
+            for quote in currentQuotes {
+                let payment = quote.price - (lead.tradeInVehicle?.appraisedValue ?? 0)
+                let budget = budgetAcceptance(payment: payment, lead: lead)
+                if budget <= best { continue }
+                best = max(best, budget * vehicleAcceptance(lead: lead, batch: quote.batch).factor)
+                if best >= 1 { break }
+            }
+            coverage += best
+            observations += 1
+        }
+        let fit = (coverage + 4 * 0.40) / Double(observations + 4)
         let skillLift = employeeSalesCloseAdjustment(for: storeID)
-        let closeLow = min(0.72, max(0.28, 0.40 + skillLift + (store.reputation - 0.65) * 0.10))
-        let closeHigh = min(0.88, closeLow + 0.18)
-        let salesLow = min(possibleSales, Int((Double(fourWeekDemand) * closeLow).rounded(.down)))
-        let salesHigh = min(possibleSales, Int((Double(fourWeekDemand) * closeHigh).rounded(.up)))
+        let pricing = (1 - store.priceIndex) + (store.inventorySaleCampaign?.tier.closeBonus ?? 0)
+        let conversion = min(0.90, max(0.30, 0.64 + skillLift + pricing + (store.reputation - 0.65) * 0.10))
+        let closeLow = max(0, fit * conversion - 0.08)
+        let closeHigh = min(0.93, fit * conversion + 0.10)
+        let salesLow = min(sellableUnits, Int((Double(meetings) * closeLow).rounded(.down)))
+        let salesHigh = min(sellableUnits, Int((Double(meetings) * closeHigh).rounded(.up)))
 
         let fallbackPrice = Int(Double((recommendedCategories(for: plot.district).first ?? .compact).purchaseCost) * 1.35)
         let fallbackMargin = max(10, fallbackPrice / 5)
@@ -1499,7 +1600,9 @@ final class GameEngine: ObservableObject {
         let bottleneck: String
         if sellableUnits == 0 {
             bottleneck = "販売可能な在庫がありません"
-        } else if sellableUnits < max(2, fourWeekDemand / 2) {
+        } else if observations >= 3 && fit < 0.28 {
+            bottleneck = "来店客の予算・希望条件に合う在庫が不足"
+        } else if sellableUnits < Int((Double(meetings) * closeLow).rounded(.down)) {
             bottleneck = "需要に対して仕入れ・入庫が不足"
         } else if fourWeekCapacity < fourWeekDemand {
             bottleneck = "来店需要に対して営業枠が不足"
@@ -1607,6 +1710,9 @@ final class GameEngine: ObservableObject {
         return total > 0 ? weight / total : 0
     }
 
+    // 比較だけで終える客もいる。競合がいない地区でも全員が来店するわけではない。
+    private let deferredVisitWeight = 0.35
+
     private func totalMarketWeight(in kind: DistrictKind) -> Double {
         let playerWeight = stores.filter { $0.isOperational && plot(id: $0.plotID)?.district == kind }.reduce(0.0) { result, store in
             guard let plot = plot(id: store.plotID) else { return result }
@@ -1617,7 +1723,7 @@ final class GameEngine: ObservableObject {
                 $0 + competitorMarketWeight(competitor, plot: $1)
             }
         }
-        return playerWeight + rivalWeight
+        return playerWeight + rivalWeight + deferredVisitWeight
     }
 
     private func storeMarketWeight(_ store: Store, plot: LandPlot) -> Double {
@@ -1627,7 +1733,7 @@ final class GameEngine: ObservableObject {
         let campaign = store.inventorySaleCampaign?.tier.trafficMultiplier ?? 1
         let marketing = advertisingAttractionFactor(store.advertising)
             * employeeMarketingEfficiency(for: store.id, buyers: true)
-        let priceAppeal = max(0.62, 1.72 - store.priceIndex * 0.72)
+        let priceAppeal = 1 - (store.priceIndex - 1) * 1.35
         let reviews = store.customerReviewAttraction(for: .buyer)
         return max(0.08, inventoryFit * facilityMarketFactor(store) * location * marketing * campaign * priceAppeal * reviews * competitiveStoreMarketFactor(in: plot.district))
     }
@@ -1802,7 +1908,9 @@ final class GameEngine: ObservableObject {
         let storePlots = store.plotIDs.compactMap { plot(id: $0) }
         let landProceeds = store.acquisition == .purchase ? storePlots.reduce(0) { $0 + $1.price } : 0
         let equipmentProceeds = (store.type.buildCost + store.facilityInvestment) * 3 / 10
-        let inventoryProceeds = store.inventory.reduce(0) { $0 + $1.averageCost * $1.count * 8 / 10 }
+        let returned = auctionConsignments.filter { $0.storeID == storeID }.map(\.vehicle)
+        auctionConsignments.removeAll { $0.storeID == storeID }
+        let inventoryProceeds = (store.inventory + returned).reduce(0) { $0 + $1.averageCost * $1.count * 8 / 10 }
         let proceeds = landProceeds + equipmentProceeds + inventoryProceeds
         cash += proceeds
         finance.investingCF += landProceeds + equipmentProceeds
@@ -1831,7 +1939,7 @@ final class GameEngine: ObservableObject {
               let inventory = inventoryPurchaseBatches(category: category, count: count, store: stores[index]) else { return false }
         let totalCost = inventory.reduce(0) { $0 + $1.averageCost }
         guard cash >= totalCost else { return false }
-        let freeCapacity = stores[index].type.capacity - stores[index].inventoryCount
+        let freeCapacity = stores[index].type.capacity - stores[index].inventoryCount - incomingCount(for: storeID)
         guard freeCapacity >= count,
               consumeOwnerWorkEffort(1) else { return false }
         cash -= totalCost
@@ -1859,11 +1967,37 @@ final class GameEngine: ObservableObject {
         stores[index].expertise.add(category: category, purpose: stores[index].marketPolicy.targetPurpose, source: .auction, points: 1)
         companyExpertise.add(category: category, purpose: stores[index].marketPolicy.targetPurpose, source: .auction, points: 1)
         if tutorialStep == .purchaseInventory {
+            if turn == 0, let first = inventory.first {
+                ensureOpeningBuyer(for: first, storeIndex: index)
+            }
             tutorialStep = .runFirstMonth
         }
         recalculateAssets()
         save()
         return true
+    }
+
+    // 最初の仕入れで商談を試せるようにする。成否は通常の価格・車両条件で判定する。
+    private func ensureOpeningBuyer(for first: InventoryBatch, storeIndex: Int) {
+        let store = stores[storeIndex]
+        guard let district = plot(id: store.plotID)?.district else { return }
+        let price = saleQuote(for: first, store: store, district: district).price
+        let hasProspect = buyerLeads.contains {
+            $0.storeID == store.id && $0.desiredCategory == first.category
+                && vehicleAcceptance(lead: $0, batch: first).factor >= 0.4
+                && budgetAcceptance(payment: price, lead: $0) >= 0.4
+        }
+        guard !hasProspect else { return }
+        let purpose = defaultCustomerPurpose(for: first.category, seed: store.plotID + 73)
+        let lead = BuyerLead(
+            id: UUID(), storeID: store.id, preference: .category(first.category),
+            budget: Int(Double(price) / store.priceIndex), minimumQuality: 0.80,
+            minimumModelYear: year - 12, maximumMileage: 140_000,
+            priceSensitivity: 1, generatedTurn: turn, purpose: purpose
+        )
+        buyerLeads.append(lead)
+        stores[storeIndex].weeklyBuyerArrivals += 1
+        registerSegmentDemand(segmentKey(for: lead))
     }
 
     private func inventoryPurchaseBatches(category: VehicleCategory, count: Int, store: Store) -> [InventoryBatch]? {
@@ -2021,7 +2155,9 @@ final class GameEngine: ObservableObject {
     }
 
     func incomingCount(for storeID: UUID) -> Int {
+        // 流札した出品車が戻れるように展示枠を残す。
         inboundShipments.filter { $0.storeID == storeID }.reduce(0) { $0 + $1.count }
+            + auctionConsignments.filter { $0.storeID == storeID }.count
     }
 
     @discardableResult
@@ -2142,25 +2278,29 @@ final class GameEngine: ObservableObject {
     }
 
     func auctionBidWinChance(for listing: AuctionListing, maxPrice: Int) -> Double {
-        auctionBidWinChance(for: listing, maxPrice: maxPrice, sampleCount: 120)
+        auctionBidEstimate(for: listing).chance(at: maxPrice)
     }
 
-    private func auctionBidWinChance(
-        for listing: AuctionListing,
-        maxPrice: Int,
-        sampleCount: Int
-    ) -> Double {
-        var wins = 0
-        let baseSeed = turn * 277 + listing.modelYear * 19 + listing.mileage / 500 + categoryIndex(listing.category) * 43
-        for sample in 0..<sampleCount {
-            let rival = auctionRivalBid(
-                for: listing,
-                seed: baseSeed + sample * 7_919,
-                usesRemainingPlan: false
-            )
-            if maxPrice >= (rival?.maxPrice ?? listing.reservePrice) { wins += 1 }
+    struct BidEstimate {
+        let thresholds: [Int]
+
+        func chance(at price: Int) -> Double {
+            let wins = thresholds.reduce(0) { $0 + (price >= $1 ? 1 : 0) }
+            return Double(wins) / Double(thresholds.count)
         }
-        return Double(wins) / Double(sampleCount)
+    }
+
+    func auctionBidEstimate(for listing: AuctionListing, sampleCount: Int = 120) -> BidEstimate {
+        let baseSeed = turn * 277 + listing.modelYear * 19 + listing.mileage / 500 + categoryIndex(listing.category) * 43
+        let field = auctionField(for: listing, usesRemainingPlan: false)
+        return bidEstimate(field: field, baseSeed: baseSeed, sampleCount: sampleCount)
+    }
+
+    private func bidEstimate(field: AuctionField, baseSeed: Int, sampleCount: Int) -> BidEstimate {
+        // 予測の標本には、実際の締切で使う入札結果を含めない。
+        BidEstimate(thresholds: (0..<max(1, sampleCount)).map { sample in
+            rivalBid(in: field, seed: -baseSeed - (sample + 1) * 7_919)?.maxPrice ?? field.reservePrice
+        })
     }
 
     func auctionBidStep(for listing: AuctionListing) -> Int {
@@ -2220,25 +2360,15 @@ final class GameEngine: ObservableObject {
     }
 
     func networkAuctionBidWinChance(for listing: NetworkAuctionListing, maxPrice: Int) -> Double {
-        networkAuctionBidWinChance(for: listing, maxPrice: maxPrice, sampleCount: 120)
+        networkAuctionBidEstimate(for: listing, sampleCount: 120).chance(at: maxPrice)
     }
 
-    private func networkAuctionBidWinChance(
-        for listing: NetworkAuctionListing,
-        maxPrice: Int,
-        sampleCount: Int
-    ) -> Double {
-        var wins = 0
+    private func networkAuctionBidEstimate(
+        for listing: NetworkAuctionListing, sampleCount: Int
+    ) -> BidEstimate {
         let baseSeed = turn * 311 + listing.modelYear * 17 + listing.mileage / 500 + categoryIndex(listing.category) * 61
-        for sample in 0..<sampleCount {
-            let rival = networkAuctionRivalBid(
-                for: listing,
-                seed: baseSeed + sample * 7_919,
-                usesRemainingPlan: false
-            )
-            if maxPrice >= (rival?.maxPrice ?? listing.reservePrice) { wins += 1 }
-        }
-        return Double(wins) / Double(sampleCount)
+        let field = networkAuctionField(for: listing, usesRemainingPlan: false)
+        return bidEstimate(field: field, baseSeed: baseSeed, sampleCount: sampleCount)
     }
 
     func networkAuctionBidStep(for listing: NetworkAuctionListing) -> Int {
@@ -2639,16 +2769,18 @@ final class GameEngine: ObservableObject {
 
     @discardableResult
     func consignInventory(storeID: UUID, category: VehicleCategory, count: Int) -> Bool {
-        guard count > 0, let storeIndex = stores.firstIndex(where: { $0.id == storeID }),
-              let removed = removeInventory(category: category, count: count, from: storeIndex) else { return false }
-        let lane = auctionLane(for: category)
-        let specialtyBonus: Double
-        switch (lane, category) {
-        case (.premium, .sports), (.premium, .sedan), (.premium, .suv), (.logistics, .minivan), (.logistics, .pickup), (.logistics, .suv), (.standard, .kei), (.standard, .compact): specialtyBonus = 1.08
-        default: specialtyBonus = 0.98
+        guard count > 0, let index = stores.firstIndex(where: { $0.id == storeID && $0.isOperational }) else { return false }
+        let eligible = stores[index].inventory.filter {
+            $0.category == category && $0.productState == .stock && !$0.isInWorkshop && !$0.isReserved
         }
-        let expected = Int(Double(max(removed.averageCost, category.purchaseCost)) * (1.06 + removed.quality * 0.08) * specialtyBonus)
-        auctionConsignments.append(AuctionConsignment(id: UUID(), storeID: storeID, lane: lane, modelID: removed.modelID, category: category, count: count, unitBookCost: removed.averageCost, productState: .stock, expectedUnitPrice: expected, monthsRemaining: 1))
+        guard eligible.reduce(0, { $0 + $1.count }) >= count else { return false }
+        var remaining = count
+        for batch in eligible where remaining > 0 {
+            for _ in 0..<min(remaining, batch.count) {
+                enqueueConsignment(storeIndex: index, inventoryID: batch.id)
+                remaining -= 1
+            }
+        }
         recalculateAssets()
         save()
         return true
@@ -2656,25 +2788,49 @@ final class GameEngine: ObservableObject {
 
     @discardableResult
     func consignInventory(storeID: UUID, inventoryID: UUID) -> Bool {
-        guard let storeIndex = stores.firstIndex(where: { $0.id == storeID }),
-              let batchIndex = stores[storeIndex].inventory.firstIndex(where: { $0.id == inventoryID && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }) else { return false }
-        let unit = stores[storeIndex].inventory[batchIndex]
-        let lane = VehicleCatalog.entry(id: unit.modelID).map { auctionLane(for: $0) }
-            ?? auctionLane(for: unit.category)
-        stores[storeIndex].inventory[batchIndex].count -= 1
-        if stores[storeIndex].inventory[batchIndex].count == 0 {
-            stores[storeIndex].inventory.remove(at: batchIndex)
-        }
-        let specialtyBonus: Double
-        switch (lane, unit.category) {
-        case (.premium, .sports), (.premium, .sedan), (.premium, .suv), (.logistics, .minivan), (.logistics, .pickup), (.logistics, .suv), (.standard, .kei), (.standard, .compact): specialtyBonus = 1.08
-        default: specialtyBonus = 0.98
-        }
-        let expected = Int(Double(max(unit.averageCost, unit.category.purchaseCost)) * (1.06 + unit.quality * 0.08) * specialtyBonus)
-        auctionConsignments.append(AuctionConsignment(id: UUID(), storeID: storeID, lane: lane, modelID: unit.modelID, category: unit.category, count: 1, unitBookCost: unit.averageCost, productState: unit.productState, expectedUnitPrice: expected, monthsRemaining: 1))
+        guard let index = stores.firstIndex(where: { $0.id == storeID && $0.isOperational }),
+              stores[index].inventory.contains(where: { $0.id == inventoryID && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }) else { return false }
+        enqueueConsignment(storeIndex: index, inventoryID: inventoryID)
         recalculateAssets()
         save()
         return true
+    }
+
+    private func enqueueConsignment(storeIndex: Int, inventoryID: UUID) {
+        let store = stores[storeIndex]
+        guard let index = store.inventory.firstIndex(where: { $0.id == inventoryID }) else { return }
+        let unit = store.inventory[index].singleUnit()
+        let lane = VehicleCatalog.entry(id: unit.modelID).map { auctionLane(for: $0) } ?? auctionLane(for: unit.category)
+        let proceeds = consignmentQuote(for: unit, store: store).proceeds
+        stores[storeIndex].inventory[index].count -= 1
+        if stores[storeIndex].inventory[index].count == 0 { stores[storeIndex].inventory.remove(at: index) }
+        auctionConsignments.append(AuctionConsignment(
+            id: UUID(), storeID: store.id, lane: lane, vehicle: unit, expectedProceeds: proceeds
+        ))
+    }
+
+    // 仕入額や自店の値付けではなく、同じ年式・状態の業販相場で値決めする。
+    func consignmentQuote(for unit: InventoryBatch, store: Store, inspected: Bool = false) -> (proceeds: Int, saleChance: Double) {
+        let district = plot(id: store.plotID)?.district ?? .suburb
+        let lane = VehicleCatalog.entry(id: unit.modelID).map { auctionLane(for: $0) } ?? auctionLane(for: unit.category)
+        let wholesale = vehicleWholesaleValue(
+            modelID: unit.modelID, category: unit.category, modelYear: unit.modelYear,
+            mileage: unit.mileage, quality: unit.quality, in: district
+        )
+        let demand = vehicleDemand(unit.category, in: district)
+        let age = inventoryAgingValueFactor(for: unit)
+        let market = min(1.00, max(0.81, 0.90 + (demand - 0.7) * 0.12))
+        let fault = inspected || unit.faultRevealed ? unit.fault : .none
+        let issue = inspected ? unit.vehicleIssue?.kind : unit.disclosedIssue
+        let condition = sourcingFaultDiscount(fault) * (issue?.disclosedValueFactor ?? 1)
+        let improvedValue = Double(productizationMarketValueAddition(for: unit)) * 0.42
+        // 出品直後の再流通は検査・輸送の負担が大きく、業者の買値が下がる。
+        let relisting = 0.86 + 0.14 * min(1, Double(inventoryAgeWeeks(for: unit)) / 6)
+        let hammer = (Double(wholesale) + improvedValue) * market * age * condition * relisting
+        let chance = 0.79 + (demand - 0.7) * 0.20 + (unit.quality - 0.8) * 0.40
+            - (1 - age) * 0.55 - (1 - condition) * 0.30
+        let proceeds = max(0, Int(hammer) - lane.fee)
+        return (proceeds, proceeds == 0 ? 0 : min(0.94, max(0.28, chance)))
     }
 
     func updateStore(_ store: Store) {
@@ -2688,8 +2844,14 @@ final class GameEngine: ObservableObject {
             changed.marketPolicy = stores[index].marketPolicy
         }
         changed.facilities = changed.facilities.filter { $0.minimumGridCells <= changed.plotIDs.count }
+        let old = stores[index]
+        guard changed != old else { return }
         stores[index] = changed
-        synchronizeParcelUse(for: changed)
+        if old.type != changed.type || old.pendingType != changed.pendingType ||
+            old.plotID != changed.plotID || old.plotIDs != changed.plotIDs || old.openingMonthsRemaining != changed.openingMonthsRemaining ||
+            old.renovationMonthsRemaining != changed.renovationMonthsRemaining {
+            synchronizeParcelUse(for: changed)
+        }
         save()
     }
 
@@ -2854,13 +3016,20 @@ final class GameEngine: ObservableObject {
         }
     }
 
+    private func mixed(_ input: UInt64) -> UInt64 {
+        var value = input &+ 0x9E3779B97F4A7C15
+        value = (value ^ (value >> 30)) &* 0xBF58476D1CE4E5B9
+        value = (value ^ (value >> 27)) &* 0x94D049BB133111EB
+        return value ^ (value >> 31)
+    }
+
+    // 来店先、希望条件、査定、成否の抽選を分離。隣り合う種でも固定の差にならない。
+    private func marketRoll(seed: Int) -> Double {
+        let bits = mixed(UInt64(truncatingIfNeeded: simulationSeed &+ seed))
+        return Double(bits >> 11) / 9_007_199_254_740_992
+    }
+
     private func deterministicEmployeeID(seed: Int) -> UUID {
-        func mixed(_ input: UInt64) -> UInt64 {
-            var value = input &+ 0x9E3779B97F4A7C15
-            value = (value ^ (value >> 30)) &* 0xBF58476D1CE4E5B9
-            value = (value ^ (value >> 27)) &* 0x94D049BB133111EB
-            return value ^ (value >> 31)
-        }
         let first = mixed(UInt64(bitPattern: Int64(truncatingIfNeeded: seed)))
         let second = mixed(first ^ UInt64(bitPattern: Int64(truncatingIfNeeded: simulationSeed)))
         return UUID(uuid: (
@@ -2889,16 +3058,12 @@ final class GameEngine: ObservableObject {
     }
 
     func employeeSalesCloseAdjustment(_ employee: StoreEmployee) -> Double {
-        interpolatedEmployeeEffect(score: employee.salesComposite, low: -0.10, high: 0.15)
-    }
-
-    func employeeSalesPriceRealization(_ employee: StoreEmployee) -> Double {
-        interpolatedEmployeeEffect(score: employee.salesComposite, low: -0.04, high: 0.04)
+        interpolatedEmployeeEffect(score: employee.salesComposite, low: -0.12, high: 0.06)
     }
 
     func employeeAlternativeProposalAdjustment(_ employee: StoreEmployee, lead: BuyerLead, batch: InventoryBatch) -> Double {
         guard !inventoryPreferenceMatches(batch, preference: lead.preference) else { return 0 }
-        return interpolatedEmployeeEffect(score: employee.salesComposite, low: -0.10, high: 0.40)
+        return interpolatedEmployeeEffect(score: employee.salesComposite, low: -0.06, high: 0.09)
     }
 
     func employeeSalesCloseAdjustment(for storeID: UUID) -> Double {
@@ -2910,7 +3075,7 @@ final class GameEngine: ObservableObject {
     }
 
     func employeeProcurementCloseAdjustment(_ employee: StoreEmployee) -> Double {
-        interpolatedEmployeeEffect(score: employee.procurementComposite, low: -0.12, high: 0.15)
+        interpolatedEmployeeEffect(score: employee.procurementComposite, low: -0.12, high: 0.06)
     }
 
     func employeeAppraisalAccuracyBonus(_ employee: StoreEmployee) -> Int {
@@ -2938,7 +3103,7 @@ final class GameEngine: ObservableObject {
             .max()) else { return 35 }
         let facilityBonus = store.facilities.contains(.serviceWorkshop)
             && [.storePurchase, .tradeIn].contains(source) ? 5 : 0
-        return min(95, max(60, skill + facilityBonus))
+        return min(95, max(40, skill + facilityBonus))
     }
 
     func vehicleAssessment(
@@ -2966,15 +3131,15 @@ final class GameEngine: ObservableObject {
         }
         let confidence = appraisalConfidence(for: storeID, source: source)
         let hasTechnician = hasServiceTechnician(storeID: storeID)
-        let succeeded = transactionRoll(seed: seed + 701) < Double(confidence) / 100
+        let succeeded = marketRoll(seed: seed + 701) < Double(confidence) / 100
         let conditionRadius = max(2, Int(ceil(Double(100 - confidence) / 5)))
         func estimate(_ actual: Int, salt: Int) -> ClosedRange<Int> {
-            let direction = transactionRoll(seed: seed + salt) < 0.5 ? -1 : 1
+            let direction = marketRoll(seed: seed + salt) < 0.5 ? -1 : 1
             let miss = succeeded ? 0 : direction * max(2, conditionRadius / 2)
             let center = min(100, max(0, actual + miss))
             return max(0, center - conditionRadius)...min(100, center + conditionRadius)
         }
-        let direction = transactionRoll(seed: seed + 709) < 0.5 ? -1 : 1
+        let direction = marketRoll(seed: seed + 733) < 0.5 ? -1 : 1
         let repairRadius = max(2, Int(ceil(Double(max(6, actualRepairCost)) * Double(100 - confidence) / 90)))
         let repairMiss = succeeded ? 0 : direction * max(2, repairRadius / 2)
         let repairCenter = max(0, actualRepairCost + repairMiss)
@@ -3049,7 +3214,18 @@ final class GameEngine: ObservableObject {
             condition: listing.condition,
             storeID: storeID
         ).finalCost
-        return retail - maxPrice - listing.lane.fee - listing.lane.shippingCost - repair
+        let committed = maxPrice + listing.lane.fee + listing.lane.shippingCost
+        // 整備担当がいない場合は、整備済み価格だけで入札を勧めない。
+        if !hasServiceTechnician(storeID: storeID) {
+            let currentRetail = vehicleRetailValue(
+                modelID: listing.modelID, category: listing.category, modelYear: listing.modelYear,
+                mileage: listing.mileage, quality: listing.condition.quality, in: plot.district
+            )
+            let realizable = Double(currentRetail) * sourcingFaultDiscount(listing.fault)
+                * min(1, store.priceIndex) * competitivePriceFactor(in: plot.district)
+            return min(Int(realizable), retail - repair) - committed
+        }
+        return retail - repair - committed
     }
 
     func networkAuctionExpectedGrossProfit(
@@ -3155,17 +3331,10 @@ final class GameEngine: ObservableObject {
         } else {
             estimatedRepairCost = assessment.repairCostRange.upperBound
         }
-        return (item.expectedSaleAfterAppraisal - item.askingPrice - estimatedRepairCost)
-            * item.lotCount
-    }
-
-    func tradeInRepairCost(for tradeIn: TradeInVehicle, storeID: UUID) -> Int {
-        restorationQuote(
-            category: tradeIn.category,
-            fault: tradeIn.repairCost > 0 ? .minor : .none,
-            condition: tradeIn.condition,
-            storeID: storeID
-        ).finalCost
+        // 値下げ方針は織り込み、高値設定の上乗せ分は仕入れの原資にしない。
+        let priceIndex = stores.first(where: { $0.id == item.storeID })?.priceIndex ?? 1
+        let retail = Int(Double(item.expectedSaleAfterAppraisal) * min(1, priceIndex))
+        return (retail - item.askingPrice - estimatedRepairCost) * item.lotCount
     }
 
     func assignedEmployees(storeID: UUID, assignment: EmployeeAssignment) -> [StoreEmployee] {
@@ -3183,8 +3352,11 @@ final class GameEngine: ObservableObject {
         guard let store = stores.first(where: { $0.id == storeID }), store.researchControlMode == .employee,
               store.employees.contains(where: { $0.assignment == .research }),
               currentResearchReport(storeID: storeID, kind: .advertisingAnalysis) != nil else { return 1 }
-        let base = interpolatedEmployeeEffect(score: employeeMarketingScore(for: storeID), low: 0.65, high: 1.50)
-        return base
+        // 広告分析は広告で増えた来店分にだけ作用する。
+        let attraction = advertisingAttractionFactor(store.advertising)
+        let paidShare = (attraction - advertisingAttractionFactor(0)) / attraction
+        let lift = interpolatedEmployeeEffect(score: employeeMarketingScore(for: storeID), low: -0.20, high: 0.32)
+        return 1 + paidShare * lift
     }
 
     func marketResearchScore(for storeID: UUID) -> Double {
@@ -3637,6 +3809,12 @@ final class GameEngine: ObservableObject {
         )
     }
 
+    // Before the first weekly close the reader can browse the opening market.
+    // This preview neither advances time nor takes one of the twelve archive slots.
+    func openingMarketPreview() -> MarketNewspaperIssue {
+        makeMarketNewspaperIssue()
+    }
+
     private func makeMarketNewspaperIssue() -> MarketNewspaperIssue {
         let researchStore = stores.max {
             marketResearchScore(for: $0.id) < marketResearchScore(for: $1.id)
@@ -3646,7 +3824,9 @@ final class GameEngine: ObservableObject {
 
         let economyHeadline: String
         let economyBody: String
-        if let event = activeEconomicEvents.first {
+        let breakingEvent = activeEconomicEvents.first { $0.startedTurn == turn && $0.kind.isMajor }
+        let featuredEvent = breakingEvent ?? activeEconomicEvents.first
+        if let event = featuredEvent {
             economyHeadline = event.kind.title
             economyBody = "\(economicEventDetail(event.kind, durationWeeks: event.remainingWeeks))。\(powertrainMarketCommentary())"
         } else if marketDemandIndex < 0.92 || (economicHistory.last?.state.usedCarDemandIndex ?? marketDemandIndex) - (economicHistory.dropLast().last?.state.usedCarDemandIndex ?? marketDemandIndex) < -0.006 {
@@ -3659,11 +3839,20 @@ final class GameEngine: ObservableObject {
             economyHeadline = "中古車市場は落ち着いた商い"
             economyBody = "大きな景気変動は見られず、購入客は価格と用途を比較しながら慎重に車を選んでいます。\(powertrainMarketCommentary())"
         }
-        articles.append(NewspaperArticle(section: "景気・燃料", headline: economyHeadline, body: economyBody, systemImage: "chart.line.uptrend.xyaxis", isPositive: marketDemandIndex >= 1, researchKind: .marketCauseAnalysis))
+        articles.append(NewspaperArticle(section: "景気・燃料", headline: economyHeadline, body: economyBody, systemImage: featuredEvent?.kind.cityEventKind.icon ?? "chart.line.uptrend.xyaxis", isPositive: marketDemandIndex >= 1, researchKind: .marketCauseAnalysis))
 
+        let localDistricts = Set(stores.compactMap { plot(id: $0.plotID)?.district })
+        let priorHeadlines = Set(newspaperIssues.first?.articles.map(\.headline) ?? [])
         if let storeID = researchStoreID {
+            let publicationTurn = turn
+            // Prefer confirmed demand and fresh stories to the enum's declaration order.
             let signals = MarketProductKind.allCases.filter(\.isNiche).compactMap {
                 trendSignal(for: $0, storeID: storeID)
+            }.sorted { lhs, rhs in
+                func rank(_ signal: TrendSignal) -> Int {
+                    (signal.startRange.lowerBound <= publicationTurn ? 2 : 0) + (priorHeadlines.contains(signal.kind.name) ? 0 : 1)
+                }
+                return rank(lhs) > rank(rhs)
             }.prefix(4)
             for signal in signals {
                 articles.append(NewspaperArticle(
@@ -3686,8 +3875,16 @@ final class GameEngine: ObservableObject {
             event.turn < turn && event.turn >= turn - 3
                 && [.development, .priceWar, .fuelPrice, .economy, .competitorEntry, .competitorExit].contains(event.kind)
         }
+        let localEvents = Set(currentEvents.filter { event in
+            event.district.map(localDistricts.contains) ?? false
+        }.map(\.id))
+        let weeklyEvents = currentEvents.sorted { localEvents.contains($0.id) && !localEvents.contains($1.id) }
+        let projects = plots.compactMap { $0.development?.title }
         var seenEventIDs: Set<UUID> = []
-        for event in (currentEvents + continuingEvents).prefix(8) where seenEventIDs.insert(event.id).inserted {
+        for event in (weeklyEvents + continuingEvents).prefix(8) where seenEventIDs.insert(event.id).inserted {
+            if event.kind == .priceWar && activePriceWars.contains(where: { $0.district == event.district }) { continue }
+            if event.kind == .development && projects.contains(where: { event.title.hasPrefix($0) }) { continue }
+            if event.title == featuredEvent?.kind.title { continue }
             articles.append(NewspaperArticle(
                 id: event.id,
                 section: "街の動き",
@@ -3706,14 +3903,14 @@ final class GameEngine: ObservableObject {
             articles.append(NewspaperArticle(
                 section: "街の動き",
                 headline: project.title,
-                body: "\(plot.district.name)で開発が続いています。完成まで約\(project.monthsRemaining)か月とみられ、人口は約\(project.populationBoost.formatted())人、周辺交通量は約\(Int((project.trafficBoost * 100).rounded()))％増える見込みです。店舗立地と車種需要への波及が注目されます。",
+                body: "\(plot.district.name)で開発が続いています。完成まで約\(project.monthsRemaining)週間とみられ、人口は約\(project.populationBoost.formatted())人、周辺交通量は約\(Int((project.trafficBoost * 100).rounded()))％増える見込みです。店舗立地と車種需要への波及が注目されます。",
                 systemImage: "building.2.crop.circle.fill",
                 isPositive: true
             ))
         }
         for challenge in activePriceWars {
             let rival = competitorName(for: challenge.competitorID)
-            let response = challenge.response.map { "自社は「\($0.name)」で対抗しています。" } ?? "自社の対応方針はまだ決まっていません。"
+            let response = challenge.response.map { "発行時点で自社は「\($0.name)」を実施中です。" } ?? ""
             articles.append(NewspaperArticle(
                 id: challenge.id,
                 section: "街の動き",
@@ -3764,8 +3961,64 @@ final class GameEngine: ObservableObject {
                 history: economicHistory.suffix(12).map { NewspaperMetricPoint(turn: $0.turn, value: $0.cityLandPriceIndex * 100) }
             )
         ]
-        let isBreaking = facts.contains { $0.severity >= .major }
-            || activeEconomicEvents.contains { $0.startedTurn == turn && $0.kind.isMajor }
+        // Rank once at publication. Opening an old issue never consults today's
+        // stores to reorder its stories or change its front page.
+        var priority: [UUID: Int] = [:]
+        let currentIDs = Set(currentEvents.map(\.id))
+        let campaigns = Dictionary(uniqueKeysWithValues: activePriceWars.map { ($0.id, $0) })
+        for story in articles {
+            let score: Int
+            if let challenge = campaigns[story.id] {
+                score = localDistricts.contains(challenge.district) && challenge.response == nil ? 90 : 26
+            } else if story.section == "景気・燃料" {
+                score = breakingEvent != nil ? 120 : (featuredEvent != nil ? 65 : 35)
+            } else if localEvents.contains(story.id) {
+                score = 75
+            } else if currentIDs.contains(story.id) {
+                score = 50
+            } else if story.section == "専門市場" {
+                score = story.systemImage == "flame.fill" ? 68 : 43
+            } else {
+                score = story.section == "競合レポート" ? 12 : 28
+            }
+            priority[story.id] = score - (priorHeadlines.contains(story.headline) ? 14 : 0)
+        }
+        for fact in facts where fact.severity >= .notable {
+            guard let latest = fact.history.last, let previous = fact.history.dropLast().last else { continue }
+            let movement = latest.value > previous.value ? "上昇" : latest.value < previous.value ? "下落" : "横ばい"
+            let icon: String
+            let context: String
+            switch fact.kind {
+            case .gasoline:
+                icon = "fuelpump.fill"
+                context = powertrainMarketCommentary()
+            case .cityLand:
+                icon = "map.fill"
+                context = "出店候補の土地代と賃料を比べ、開店後に残る仕入れ資金を確かめましょう。"
+            case .usedCarDemand:
+                icon = "person.3.fill"
+                context = latest.value >= previous.value
+                    ? "売れ筋の展示車が切れないよう、入荷予定も確認しておきましょう。"
+                    : "長く残っている展示車から、価格と整備費のバランスを見直しましょう。"
+            case .nikkei:
+                icon = "chart.line.uptrend.xyaxis"
+                context = "株価と中古車の売れ行きは同じ動きとは限りません。今週の来店数と需要も確認しましょう。"
+            }
+            let changeText = fact.direction.replacingOccurrences(of: "前週 ", with: "前週比")
+            let marketLine = latest.value == previous.value ? "\(fact.label)は前週と同じ\(fact.value)です。" : "\(fact.label)は前週から\(movement)し、\(fact.value)となりました。"
+            let article = NewspaperArticle(
+                section: "景気・燃料", headline: "\(fact.label)は\(fact.value)　\(changeText)",
+                body: context + marketLine,
+                systemImage: icon, isPositive: fact.kind == .gasoline ? latest.value <= previous.value : latest.value >= previous.value,
+                researchKind: .marketCauseAnalysis)
+            let score = fact.severity == .emergency ? 130 : fact.severity == .major ? 100 : 56
+            priority[article.id] = score
+            articles.append(article)
+        }
+        var seen: Set<String> = []
+        articles = articles.sorted { priority[$0.id, default: 0] > priority[$1.id, default: 0] }
+            .filter { $0.section == "競合レポート" || seen.insert($0.section + "|" + $0.headline).inserted }
+        let isBreaking = facts.contains { $0.severity >= .major } || breakingEvent != nil
         return MarketNewspaperIssue(
             id: UUID(), year: year, month: month, week: weekOfMonth, turn: turn,
             leadHeadline: articles.first?.headline ?? "今週の自動車市場",
@@ -4223,13 +4476,31 @@ final class GameEngine: ObservableObject {
         guard let store = stores.first(where: { $0.id == storeID }),
               let plot = plot(id: store.plotID),
               let batch = store.inventory.first(where: { $0.id == inventoryID && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }) else { return nil }
+        return saleQuote(for: batch, store: store, district: plot.district)
+    }
+
+    struct PricedVehicle {
+        let batch: InventoryBatch
+        let price: Int
+    }
+
+    func pricedInventory(for store: Store) -> [PricedVehicle] {
+        guard let district = plot(id: store.plotID)?.district else { return [] }
+        return store.inventory.compactMap { batch in
+            guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved else { return nil }
+            let price = saleQuote(for: batch, store: store, district: district).price
+            return PricedVehicle(batch: batch, price: price)
+        }
+    }
+
+    private func saleQuote(for batch: InventoryBatch, store: Store, district: DistrictKind) -> (price: Int, grossProfit: Int) {
         let baseVehicleMarketValue = vehicleRetailValue(
             modelID: batch.modelID,
             category: batch.category,
             modelYear: batch.modelYear,
             mileage: batch.mileage,
             quality: batch.quality,
-            in: plot.district
+            in: district
         )
         let ordinaryMarketValue = baseVehicleMarketValue + productizationMarketValueAddition(for: batch)
         let specialistReferenceFloor: Int
@@ -4245,13 +4516,13 @@ final class GameEngine: ObservableObject {
         }
         let marketValue = max(ordinaryMarketValue, specialistReferenceFloor)
         let agingFactor = inventoryAgingValueFactor(for: batch)
-        let specialtyFactor = specialtyMarketFactor(for: batch, in: plot.district)
+        let specialtyFactor = specialtyMarketFactor(for: batch, in: district)
         let disclosedIssueFactor = batch.disclosedIssue?.disclosedValueFactor ?? 1.0
         let pricingFactor = store.priceIndex
             * agingFactor
             * specialtyFactor
             * disclosedIssueFactor
-            * competitivePriceFactor(in: plot.district)
+            * competitivePriceFactor(in: district)
         let rawPrice = max(25, Int(Double(marketValue) * pricingFactor))
         let baseVehiclePrice = max(25, Int(Double(baseVehicleMarketValue) * pricingFactor))
         let valueSupportedPrice = customizationValueSupportedPrice(
@@ -4267,43 +4538,104 @@ final class GameEngine: ObservableObject {
     }
 
     func canSellManually(storeID: UUID) -> Bool {
-        buyerLeads.contains { $0.storeID == storeID && canSellManually(storeID: storeID, buyerLeadID: $0.id) }
+        buyerLeads.contains { $0.storeID == storeID } && canOfferInventory(storeID: storeID)
     }
 
     func canSellManually(storeID: UUID, buyerLeadID: UUID) -> Bool {
-        guard let store = stores.first(where: { $0.id == storeID }),
-              buyerLeads.contains(where: { $0.id == buyerLeadID && $0.storeID == storeID }) else { return false }
+        buyerLeads.contains { $0.id == buyerLeadID && $0.storeID == storeID } && canOfferInventory(storeID: storeID)
+    }
+
+    private func canOfferInventory(storeID: UUID) -> Bool {
+        // A quote exists for every available batch at a valid store. Its
+        // amount and closing probability do not affect eligibility.
+        guard let store = stores.first(where: { $0.id == storeID }), plot(id: store.plotID) != nil else { return false }
+        let remaining = ownerRemainingWorkEffort
         return store.inventory.contains { batch in
-            batch.count > 0
-                && !batch.isInWorkshop
-                && !batch.isReserved
-                && saleNegotiationPreview(
-                    storeID: storeID,
-                    buyerLeadID: buyerLeadID,
-                    inventoryID: batch.id,
-                    strategy: .holdPrice
-                ) != nil
-                && ownerRemainingWorkEffort >= salesWorkEffort(for: batch.category)
+            batch.count > 0 && !batch.isInWorkshop && !batch.isReserved
+                && remaining >= salesWorkEffort(for: batch.category)
         }
     }
 
-    func saleNegotiationPreview(storeID: UUID, category: VehicleCategory, strategy: SaleNegotiationStrategy) -> (price: Int, grossProfit: Int, closeChance: Double)? {
+    struct SalePreview {
+        let price: Int
+        let grossProfit: Int
+        let closeChance: Double
+        let tradeInCloseChance: Double?
+        let vehicleConcern: String?
+    }
+
+    // 成約の上限は顧客側の制約。接客、専門性、セール等の効果を合算した後にも残す。
+    private func budgetAcceptance(payment: Int, lead: BuyerLead) -> Double {
+        let excess = Double(max(0, payment - lead.budget)) / Double(max(1, lead.budget))
+        let flexibility = lead.preference == .budgetFirst ? 0.06 : 0.16 / max(0.6, lead.priceSensitivity)
+        let remaining = max(0, 1 - excess / flexibility)
+        return remaining * (0.55 + remaining * 0.45)
+    }
+
+    private func vehicleAcceptance(lead: BuyerLead, batch: InventoryBatch) -> (factor: Double, concern: String?) {
+        var factor = 1.0
+        var concern: String?
+        if !marketProductMatches(actual: marketProductKind(for: batch), desired: lead.desiredProductKind) {
+            if lead.desiredProductKind.isNiche { return (0, "希望の仕様を満たす車が必要です") }
+            factor *= 0.45
+            concern = "希望と異なる仕様です"
+        }
+        if !gradeMatches(actual: batch.productGrade, desired: lead.desiredGrade) {
+            factor *= 0.30
+            concern = "希望グレードに届きません"
+        }
+        if !inventoryPreferenceMatches(batch, preference: lead.preference) {
+            let sameCategory = batch.category == lead.desiredCategory
+            switch lead.preference {
+            case .exactModel:
+                guard sameCategory else { return (0, "車名指定のため別カテゴリは対象外です") }
+                factor *= VehicleCatalog.entry(id: batch.modelID)?.maker == lead.preference.preferredMaker ? 0.35 : 0.15
+                concern = "指定車種とは別の車です"
+            case .maker, .categoryOrigin:
+                factor *= sameCategory ? 0.42 : 0.10
+                concern = "メーカー・生産国の希望と異なります"
+            case .category:
+                factor *= 0.28
+                concern = "別カテゴリの提案です"
+            case .budgetFirst: break
+            }
+        }
+        let yearGap = max(0, lead.minimumModelYear - batch.modelYear)
+        let mileageGap = max(0, batch.mileage - lead.maximumMileage)
+        let qualityGap = max(0, lead.minimumQuality - batch.quality)
+        if yearGap > 0 || mileageGap > 0 || qualityGap > 0 {
+            factor *= max(0.20, 1 - Double(yearGap) * 0.15)
+            factor *= max(0.20, 1 - Double(mileageGap) / 90_000)
+            factor *= max(0.12, 1 - qualityGap * 4)
+            if concern == nil {
+                if yearGap > 0 { concern = "希望より\(yearGap)年古い車です" }
+                else if mileageGap > 0 { concern = "希望の走行距離を超えています" }
+                else { concern = "状態が希望未満です。整備で改善できます" }
+            }
+        }
+        return (factor, concern)
+    }
+
+    func saleNegotiationPreview(storeID: UUID, category: VehicleCategory, strategy: SaleNegotiationStrategy) -> SalePreview? {
         guard let inventoryID = stores.first(where: { $0.id == storeID })?.inventory.first(where: { $0.category == category && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved })?.id else { return nil }
         return saleNegotiationPreview(storeID: storeID, inventoryID: inventoryID, strategy: strategy)
     }
 
-    func saleNegotiationPreview(storeID: UUID, inventoryID: UUID, strategy: SaleNegotiationStrategy) -> (price: Int, grossProfit: Int, closeChance: Double)? {
+    func saleNegotiationPreview(storeID: UUID, inventoryID: UUID, strategy: SaleNegotiationStrategy) -> SalePreview? {
         guard let batch = stores.first(where: { $0.id == storeID })?.inventory.first(where: { $0.id == inventoryID && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }),
               let lead = preferredBuyerLead(storeID: storeID, batch: batch) else { return nil }
         return saleNegotiationPreview(storeID: storeID, buyerLeadID: lead.id, inventoryID: inventoryID, strategy: strategy)
     }
 
-    func saleNegotiationPreview(storeID: UUID, buyerLeadID: UUID, inventoryID: UUID, strategy: SaleNegotiationStrategy) -> (price: Int, grossProfit: Int, closeChance: Double)? {
+    func saleNegotiationPreview(
+        storeID: UUID, buyerLeadID: UUID, inventoryID: UUID, strategy: SaleNegotiationStrategy,
+        salesperson: StoreEmployee? = nil
+    ) -> SalePreview? {
         guard let store = stores.first(where: { $0.id == storeID }),
               let plot = plot(id: store.plotID),
               let batch = store.inventory.first(where: { $0.id == inventoryID && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }),
-              let lead = buyerLeads.first(where: { $0.id == buyerLeadID && $0.storeID == storeID }),
-              let quote = manualSaleQuote(storeID: storeID, inventoryID: inventoryID) else { return nil }
+              let lead = buyerLeads.first(where: { $0.id == buyerLeadID && $0.storeID == storeID }) else { return nil }
+        let quote = saleQuote(for: batch, store: store, district: plot.district)
         let purposeValue = productPurposeValueFactor(for: batch, purpose: lead.purpose)
         let desiredSegment = MarketSegmentKey(
             district: plot.district,
@@ -4334,7 +4666,8 @@ final class GameEngine: ObservableObject {
         let demand = vehicleDemand(batch.category, in: plot.district)
         let demandEffect = (demand - 1) * 0.08
         let reputationEffect = (store.reputation - 0.65) * 0.12
-        let preferenceEffect = buyerPreferenceMatchEffect(lead: lead, batch: batch, offerPrice: offer)
+        let acceptance = vehicleAcceptance(lead: lead, batch: batch)
+        let preferenceEffect = buyerPreferenceMatchEffect(lead: lead, batch: batch)
         let catalogEffect: Double
         if let model = VehicleCatalog.entry(id: batch.modelID) {
             catalogEffect = (catalogMarketIndex(for: model, in: plot.district) - 1) * 0.10
@@ -4342,9 +4675,9 @@ final class GameEngine: ObservableObject {
             catalogEffect = 0
         }
         let qualityEffect = (batch.quality - lead.minimumQuality) * 0.42
-        let yearEffect = lead.minimumModelYear == 0 ? 0 : (batch.modelYear >= lead.minimumModelYear ? 0.04 : -0.22)
-        let mileageEffect = lead.maximumMileage == .max ? 0 : (batch.mileage <= lead.maximumMileage ? 0.04 : -0.20)
-        let budgetEffect = buyerBudgetEffect(price: offer, lead: lead)
+        let yearEffect = lead.minimumModelYear > 0 && batch.modelYear >= lead.minimumModelYear ? 0.03 : 0
+        let mileageEffect = lead.maximumMileage < .max && batch.mileage <= lead.maximumMileage ? 0.03 : 0
+        let pricingEffect = (1 - store.priceIndex) * lead.priceSensitivity * 1.10
         let freshnessEffect = inventoryFreshnessCloseAdjustment(for: batch)
         let specialtyEffect = specialtyCloseAdjustment(for: batch, purpose: lead.purpose, in: plot.district)
         let disclosedIssueEffect = batch.disclosedIssue == nil ? 0.0 : -0.06
@@ -4356,8 +4689,8 @@ final class GameEngine: ObservableObject {
         )
         let certificationEffect = certifiedSpecialtyCloseBonus(for: store, batch: batch)
         let competitiveEffect = priceWarCloseAdjustment(in: plot.district)
-        let expertiseEffect = effectiveCategoryExpertise(for: store, category: batch.category) * 0.0012
-            + effectivePurposeExpertise(for: store, purpose: lead.purpose) * 0.0008
+        let expertiseEffect = effectiveCategoryExpertise(for: store, category: batch.category) * 0.0006
+            + effectivePurposeExpertise(for: store, purpose: lead.purpose) * 0.0004
         let directRivalEffect: Double
         if let rival = lead.competitorOffer {
             let priceAdvantage = Double(rival.price - offer) / Double(max(1, rival.price)) * 0.42
@@ -4366,17 +4699,30 @@ final class GameEngine: ObservableObject {
         } else {
             directRivalEffect = 0.04
         }
-        // Apply stock age after the common cap so a high-demand district cannot
-        // completely hide the penalty for inventory that has sat for months.
+        let staffEffect = salesperson.map {
+            employeeSalesCloseAdjustment($0) + employeeAlternativeProposalAdjustment($0, lead: lead, batch: batch)
+        } ?? 0
         let campaignCloseBonus = store.inventorySaleCampaign?.tier.closeBonus ?? 0
-        let baselineChance = min(0.97, max(0.03, strategy.baseCloseChance + campaignCloseBonus + demandEffect + reputationEffect + preferenceEffect + catalogEffect + qualityEffect + yearEffect + mileageEffect + budgetEffect + specialtyEffect + certificationEffect + disclosedIssueEffect + facilityEffect + competitiveEffect + directRivalEffect + expertiseEffect))
-        let chance = min(0.93, max(0.03, baselineChance + freshnessEffect))
-        return (offer, offer - batch.averageCost, chance)
-    }
+        let vehicleEffect = preferenceEffect + catalogEffect + qualityEffect + yearEffect + mileageEffect + disclosedIssueEffect
+        let storeEffect = reputationEffect + expertiseEffect + facilityEffect + staffEffect + certificationEffect
+        let marketEffect = demandEffect + pricingEffect + specialtyEffect + competitiveEffect + directRivalEffect
+        let baseChance = strategy.baseCloseChance + campaignCloseBonus + vehicleEffect + storeEffect + marketEffect
 
-    private func buyerBudgetEffect(price: Int, lead: BuyerLead) -> Double {
-        let budgetRatio = Double(max(0, price)) / Double(max(1, lead.budget))
-        return budgetRatio <= 1 ? 0.10 : -min(0.48, (budgetRatio - 1) * 1.35 * lead.priceSensitivity)
+        func probability(allowance: Int) -> Double {
+            let payment = max(0, offer - allowance)
+            let savings = Double(max(0, lead.budget - payment)) / Double(max(1, lead.budget))
+            let priceBenefit = min(0.07, savings * 0.30) + (allowance > 0 ? 0.03 : 0)
+            let chance = max(0.03, min(0.93, baseChance + priceBenefit) + freshnessEffect)
+            let result = min(0.93, chance) * acceptance.factor * budgetAcceptance(payment: payment, lead: lead)
+            return result < 0.005 ? 0 : result
+        }
+        return SalePreview(
+            price: offer,
+            grossProfit: offer - batch.averageCost,
+            closeChance: probability(allowance: 0),
+            tradeInCloseChance: lead.tradeInVehicle.map { probability(allowance: $0.appraisedValue) },
+            vehicleConcern: acceptance.concern
+        )
     }
 
     private func clampedReviewScore(_ value: Int) -> Int {
@@ -4538,11 +4884,17 @@ final class GameEngine: ObservableObject {
     }
 
     func tradeInSalePreview(storeID: UUID, buyerLeadID: UUID, inventoryID: UUID, strategy: SaleNegotiationStrategy) -> TradeInSalePreview? {
-        guard let store = stores.first(where: { $0.id == storeID }),
-              let plot = plot(id: store.plotID),
-              let lead = buyerLeads.first(where: { $0.id == buyerLeadID && $0.storeID == storeID }),
-              let tradeIn = lead.tradeInVehicle,
+        guard let lead = buyerLeads.first(where: { $0.id == buyerLeadID && $0.storeID == storeID }),
+              lead.tradeInVehicle != nil,
               let sale = saleNegotiationPreview(storeID: storeID, buyerLeadID: buyerLeadID, inventoryID: inventoryID, strategy: strategy) else { return nil }
+        return tradeInSalePreview(lead: lead, sale: sale)
+    }
+
+    func tradeInSalePreview(lead: BuyerLead, sale: SalePreview) -> TradeInSalePreview? {
+        let storeID = lead.storeID
+        guard let tradeIn = lead.tradeInVehicle, let closeChance = sale.tradeInCloseChance,
+              let store = stores.first(where: { $0.id == storeID }),
+              let plot = plot(id: store.plotID) else { return nil }
         let customerSettlement = sale.price - tradeIn.appraisedValue
         let baseRetail = vehicleRetailValue(
             modelID: tradeIn.modelID,
@@ -4552,10 +4904,8 @@ final class GameEngine: ObservableObject {
             quality: tradeIn.condition.restoredForRetail.quality,
             in: plot.district
         )
-        let expectedTradeInSalePrice = max(25, Int(Double(baseRetail) * store.priceIndex))
-        let improvedBudgetEffect = buyerBudgetEffect(price: max(0, customerSettlement), lead: lead) - buyerBudgetEffect(price: sale.price, lead: lead)
-        let closeChance = min(0.97, max(0.03, sale.closeChance + 0.08 + max(0, improvedBudgetEffect)))
-        let repairCost = tradeInRepairCost(for: tradeIn, storeID: storeID)
+        let expectedTradeInSalePrice = max(25, Int(Double(baseRetail) * min(1, store.priceIndex)))
+        let repairCost = tradeInAssessment(for: tradeIn, storeID: storeID).repairCostRange.upperBound
         return TradeInSalePreview(
             salePrice: sale.price,
             saleGrossProfit: sale.grossProfit,
@@ -4589,8 +4939,9 @@ final class GameEngine: ObservableObject {
               let leadIndex = buyerLeads.firstIndex(where: { $0.id == buyerLeadID && $0.storeID == storeID }),
               let preview = saleNegotiationPreview(storeID: storeID, buyerLeadID: buyerLeadID, inventoryID: inventoryID, strategy: strategy) else { return nil }
         let lead = buyerLeads[leadIndex]
-        let tradeInPreview = acceptTradeIn ? tradeInSalePreview(storeID: storeID, buyerLeadID: buyerLeadID, inventoryID: inventoryID, strategy: strategy) : nil
+        let tradeInPreview = acceptTradeIn ? tradeInSalePreview(lead: lead, sale: preview) : nil
         guard !acceptTradeIn || tradeInPreview != nil,
+              (tradeInPreview?.closeChance ?? preview.closeChance) > 0,
               cash >= (tradeInPreview?.requiredDealerCash ?? 0),
               consumeOwnerWorkEffort(salesWorkEffort(
                 for: stores[storeIndex].inventory[batchIndex].category,
@@ -4601,7 +4952,7 @@ final class GameEngine: ObservableObject {
         let strategyIndex = SaleNegotiationStrategy.allCases.firstIndex(of: strategy) ?? 0
         let seed = turn * 97 + stores[storeIndex].plotID * 19 + categoryIndex(category) * 31 + salesAttempts * 43 + strategyIndex * 11 + (acceptTradeIn ? 71 : 0)
         let closeChance = tradeInPreview?.closeChance ?? preview.closeChance
-        let succeeded = transactionRoll(seed: seed) < closeChance
+        let succeeded = marketRoll(seed: seed) < closeChance
         stores[storeIndex].pendingManualNegotiations = salesAttempts + 1
         buyerLeads.remove(at: leadIndex)
         let proposedVehicle = stores[storeIndex].inventory[batchIndex]
@@ -4662,7 +5013,7 @@ final class GameEngine: ObservableObject {
                 revenue: preview.price,
                 cost: unitCost
             ))
-            if acquiredTradeIn, let tradeIn = lead.tradeInVehicle, let tradeInPreview {
+            if acquiredTradeIn, let tradeIn = lead.tradeInVehicle {
                 recordVehicleAcquisition(
                     storeID: storeID, source: .tradeIn, modelID: tradeIn.modelID,
                     category: tradeIn.category, count: 1,
@@ -4678,7 +5029,7 @@ final class GameEngine: ObservableObject {
                     category: tradeIn.category,
                     count: 1,
                     revenue: 0,
-                    cost: tradeIn.appraisedValue + tradeInPreview.repairCost
+                    cost: tradeIn.appraisedValue
                 ))
             }
             stores[storeIndex].lastSales = stores[storeIndex].manualSalesThisWeek
@@ -4720,31 +5071,18 @@ final class GameEngine: ObservableObject {
         )
     }
 
-    func buyerPreferenceMatchEffect(lead: BuyerLead, batch: InventoryBatch, offerPrice: Int) -> Double {
-        let model = VehicleCatalog.entry(id: batch.modelID)
-        let productAndGradeMatch = marketProductMatches(actual: marketProductKind(for: batch), desired: lead.desiredProductKind)
-            && gradeMatches(actual: batch.productGrade, desired: lead.desiredGrade)
-        let productEffect = productAndGradeMatch
-            ? (lead.desiredProductKind.isNiche ? 0.12 : 0)
-            : (lead.desiredProductKind.isNiche ? -0.42 : -0.08)
-        let preferenceEffect: Double = switch lead.preference {
-        case .category(let desiredCategory):
-            batch.category == desiredCategory ? 0.16 : -0.30
-        case .categoryOrigin(let desiredCategory, let origin):
-            if batch.category == desiredCategory, model?.origin == origin { 0.25 }
-            else if batch.category == desiredCategory { -0.36 }
-            else { -0.52 }
-        case .maker(let desiredCategory, let maker):
-            if batch.category == desiredCategory, model?.maker == maker { 0.24 }
-            else { batch.category == desiredCategory ? -0.34 : -0.48 }
-        case .exactModel(let modelID):
-            if batch.modelID == modelID { 0.30 }
-            else if batch.category == lead.desiredCategory, model?.maker == lead.preference.preferredMaker { -0.30 }
-            else { batch.category == lead.desiredCategory ? -0.58 : -0.72 }
-        case .budgetFirst:
-            offerPrice <= lead.budget ? 0.12 : -0.06
+    private func buyerPreferenceMatchEffect(lead: BuyerLead, batch: InventoryBatch) -> Double {
+        guard inventoryPreferenceMatches(batch, preference: lead.preference),
+              marketProductMatches(actual: marketProductKind(for: batch), desired: lead.desiredProductKind),
+              gradeMatches(actual: batch.productGrade, desired: lead.desiredGrade) else { return 0 }
+        let bonus: Double = switch lead.preference {
+        case .category: 0.16
+        case .categoryOrigin: 0.25
+        case .maker: 0.24
+        case .exactModel: 0.30
+        case .budgetFirst: 0.12
         }
-        return preferenceEffect + productEffect
+        return bonus + (lead.desiredProductKind.isNiche ? 0.12 : 0)
     }
 
     private func inventoryPreferenceMatches(_ batch: InventoryBatch, preference: BuyerVehiclePreference) -> Bool {
@@ -4760,40 +5098,34 @@ final class GameEngine: ObservableObject {
     }
 
     func inventoryMatchesBuyer(_ batch: InventoryBatch, lead: BuyerLead, storeID: UUID) -> Bool {
+        guard let price = manualSaleQuote(storeID: storeID, inventoryID: batch.id)?.price else { return false }
+        return inventoryMatchesBuyer(PricedVehicle(batch: batch, price: price), lead: lead)
+    }
+
+    func inventoryMatchesBuyer(_ vehicle: PricedVehicle, lead: BuyerLead) -> Bool {
+        let batch = vehicle.batch
         guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved,
               marketProductMatches(actual: marketProductKind(for: batch), desired: lead.desiredProductKind),
               gradeMatches(actual: batch.productGrade, desired: lead.desiredGrade),
               batch.quality >= lead.minimumQuality,
               batch.modelYear >= lead.minimumModelYear,
               batch.mileage <= lead.maximumMileage,
-              let price = manualSaleQuote(storeID: storeID, inventoryID: batch.id)?.price,
-              price <= lead.budget else { return false }
-        let model = VehicleCatalog.entry(id: batch.modelID)
-        switch lead.preference {
-        case .category(let category): return batch.category == category
-        case .categoryOrigin(let category, let origin):
-            return batch.category == category && model?.origin == origin
-        case .maker(let category, let maker): return batch.category == category && model?.maker == maker
-        case .exactModel(let modelID): return batch.modelID == modelID
-        case .budgetFirst: return true
-        }
+              vehicle.price <= lead.budget else { return false }
+        return inventoryPreferenceMatches(batch, preference: lead.preference)
     }
 
     private func preferredBuyerLead(storeID: UUID, batch: InventoryBatch) -> BuyerLead? {
-        buyerLeads
-            .filter {
-                $0.storeID == storeID
-                    && marketProductMatches(actual: marketProductKind(for: batch), desired: $0.desiredProductKind)
-                    && gradeMatches(actual: batch.productGrade, desired: $0.desiredGrade)
-            }
-            .max { lhs, rhs in
-                let lhsPrice = manualSaleQuote(storeID: storeID, inventoryID: batch.id)?.price ?? Int.max
-                let rhsPrice = lhsPrice
-                return buyerPreferenceMatchEffect(lead: lhs, batch: batch, offerPrice: lhsPrice)
-                    + (lhsPrice <= lhs.budget ? 0.08 : 0)
-                    < buyerPreferenceMatchEffect(lead: rhs, batch: batch, offerPrice: rhsPrice)
-                    + (rhsPrice <= rhs.budget ? 0.08 : 0)
-            }
+        let price = manualSaleQuote(storeID: storeID, inventoryID: batch.id)?.price ?? Int.max
+        let product = marketProductKind(for: batch)
+        var best: (lead: BuyerLead, score: Double)?
+        for lead in buyerLeads where lead.storeID == storeID {
+            guard marketProductMatches(actual: product, desired: lead.desiredProductKind),
+                  gradeMatches(actual: batch.productGrade, desired: lead.desiredGrade) else { continue }
+            let score = vehicleAcceptance(lead: lead, batch: batch).factor
+                * budgetAcceptance(payment: price, lead: lead)
+            if score > (best?.score ?? -.infinity) { best = (lead, score) }
+        }
+        return best?.lead
     }
 
     @discardableResult
@@ -4856,7 +5188,7 @@ final class GameEngine: ObservableObject {
         guard sourceID != destinationID,
               let source = stores.firstIndex(where: { $0.id == sourceID }),
               let destination = stores.firstIndex(where: { $0.id == destinationID }),
-              stores[destination].inventoryCount < stores[destination].type.capacity,
+              stores[destination].inventoryCount + incomingCount(for: destinationID) < stores[destination].type.capacity,
               let removed = removeInventory(category: category, count: 1, from: source) else { return false }
         stores[destination].inventory.append(InventoryBatch(modelID: removed.modelID, category: category, count: 1, averageCost: removed.averageCost, quality: removed.quality, modelYear: removed.modelYear, mileage: removed.mileage, acquiredTurn: removed.acquiredTurn, vehicleIssue: removed.vehicleIssue))
         save()
@@ -4867,7 +5199,7 @@ final class GameEngine: ObservableObject {
         guard sourceID != destinationID,
               let source = stores.firstIndex(where: { $0.id == sourceID }),
               let destination = stores.firstIndex(where: { $0.id == destinationID }),
-              stores[destination].inventoryCount < stores[destination].type.capacity,
+              stores[destination].inventoryCount + incomingCount(for: destinationID) < stores[destination].type.capacity,
               let batchIndex = stores[source].inventory.firstIndex(where: { $0.id == inventoryID && $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }) else { return false }
         let unit = stores[source].inventory[batchIndex]
         stores[source].inventory[batchIndex].count -= 1
@@ -4962,7 +5294,9 @@ final class GameEngine: ObservableObject {
 
     func updateRegionalAdvertising(cityID: String, budget: Int) {
         guard let index = regionalOperations.firstIndex(where: { $0.cityID == cityID }) else { return }
-        regionalOperations[index].advertisingBudget = min(600, max(0, budget))
+        let value = min(600, max(0, budget))
+        guard regionalOperations[index].advertisingBudget != value else { return }
+        regionalOperations[index].advertisingBudget = value
         save()
     }
 
@@ -5001,23 +5335,28 @@ final class GameEngine: ObservableObject {
 
     func purchaseNegotiationPreview(_ caseID: UUID, offerPercent: Int) -> (price: Int, closeChance: Double)? {
         guard let item = purchaseCases.first(where: { $0.id == caseID }) else { return nil }
-        let percent = min(100, max(80, offerPercent))
-        let baseChance: Double = percent >= 100 ? 0.96 : percent >= 94 ? 0.80 : percent >= 88 ? 0.60 : 0.42
-        let priceGap = Double(item.askingPrice - item.appraisedPrice) / Double(max(1, item.askingPrice))
-        let retryPenalty = Double(item.negotiations) * 0.08
+        return purchaseOffer(for: item, percent: offerPercent)
+    }
+
+    private func purchaseOffer(
+        for item: PurchaseCase, percent: Int, handler: StoreEmployee? = nil
+    ) -> (price: Int, closeChance: Double) {
+        let offered = item.askingPrice * min(100, max(80, percent)) / 100
+        let discount = Double(item.askingPrice - offered) / Double(max(1, item.askingPrice))
         let expertise = stores.first(where: { $0.id == item.storeID }).map {
-            min(
-                0.20,
-                effectiveCategoryExpertise(for: $0, category: item.category) * 0.0012
-                    + effectiveSourceExpertise(for: $0, source: .storePurchase) * 0.0008
-            )
+            effectiveCategoryExpertise(for: $0, category: item.category) * 0.0005
+                + effectiveSourceExpertise(for: $0, source: .storePurchase) * 0.0003
         } ?? 0
-        let offered = item.askingPrice * percent / 100
-        let rivalEffect = item.competitorOffer.map {
-            min(0.10, max(-0.24, Double(offered - $0.price) / Double(max(1, $0.price)) * 0.60))
+        let negotiation = handler.map(employeeProcurementCloseAdjustment) ?? 0
+        let retryPenalty = Double(item.negotiations) * 0.10
+        let rivalGap = item.competitorOffer.map {
+            Double($0.price - offered) / Double(max(1, $0.price))
         } ?? 0
-        let chance = min(0.98, max(0.18, baseChance + priceGap * 0.20 - retryPenalty + expertise + rivalEffect))
-        return (item.askingPrice * percent / 100, chance)
+        // 競合より安い提示や安値交渉には、ベテランでも覆せない限界がある。
+        let rivalFactor = min(1.04, max(0.40, 1 - rivalGap * 1.65))
+        let confidence = min(0.92, max(0, 0.80 + expertise + negotiation - retryPenalty))
+        let chance = confidence * max(0.10, 1 - discount * 4.1) * rivalFactor
+        return (offered, min(0.92, chance))
     }
 
     func procurementAppraisalAdvice(for caseID: UUID) -> String? {
@@ -5029,7 +5368,7 @@ final class GameEngine: ObservableObject {
         case .counteroffer(let price, let percent, _):
             return "査定担当：採算性を考えると顧客の希望額は厳しいため、希望額から\(100 - percent)%下げた\(price.currency)であれば採算が取れる見込みです"
         case .decline:
-            return "査定担当：採算性を考えると顧客の希望額は厳しいため、見送りを勧めます"
+            return "査定担当：今の品ぞろえや値引き後の採算を考えると、今回は見送りを勧めます"
         }
     }
 
@@ -5038,8 +5377,22 @@ final class GameEngine: ObservableObject {
               store.storePurchasePolicy.matches(category: item.category, modelID: item.modelID) else {
             return .decline
         }
-        let expectedAtAsking = purchaseExpectedGrossProfit(for: item) / max(1, item.lotCount)
-        let minimum = store.storePurchasePolicy.minimumGrossProfit
+        let expected = purchaseExpectedGrossProfit(for: item) / max(1, item.lotCount)
+        let policy = store.storePurchasePolicy
+        guard item.suggestedProjectKind == nil else {
+            return purchaseDecision(item: item, expectedAtAsking: expected, minimum: policy.minimumGrossProfit)
+        }
+        // 仕上げを前提としない店頭の提案では値引き余地を確保し、資金の偏りも避ける。
+        let comparable = store.inventory.filter { $0.category == item.category }
+        guard !comparable.contains(where: { $0.modelID == item.modelID && inventoryAgeWeeks(for: $0) >= 8 }),
+              comparable.reduce(0, { $0 + $1.count }) + item.lotCount <= max(3, store.type.capacity / 5) else { return .decline }
+        let market = item.asIsExpectedSalePrice
+        let room = market * (comparable.isEmpty ? 20 : 24) / 100
+        return purchaseDecision(item: item, expectedAtAsking: min(expected, market - item.askingPrice),
+                                minimum: max(policy.minimumGrossProfit, room))
+    }
+
+    private func purchaseDecision(item: PurchaseCase, expectedAtAsking: Int, minimum: Int) -> StorePurchaseDecision {
         if expectedAtAsking >= minimum {
             return .acceptableAtAsking(price: item.askingPrice, expectedGrossProfit: expectedAtAsking)
         }
@@ -5050,26 +5403,6 @@ final class GameEngine: ObservableObject {
         let price = item.askingPrice * percent / 100
         let expectedGrossProfit = expectedAtAsking + item.askingPrice - price
         return .counteroffer(price: price, percent: percent, expectedGrossProfit: expectedGrossProfit)
-    }
-
-    private func safePurchaseOfferPercent(
-        item: PurchaseCase,
-        maximumOffer: Int,
-        minimumGrossProfit: Int
-    ) -> Int? {
-        // The procurement handler negotiates the deal but never changes the
-        // mechanical assessment. The same assessment is used manually and by
-        // automatic procurement.
-        let assessment = purchaseAssessment(for: item)
-        let uncertaintyBuffer = max(0, assessment.repairCostRange.upperBound - assessment.estimatedRepairCost)
-        let safePurchasePrice = min(
-            maximumOffer,
-            item.expectedSaleAfterAppraisal - assessment.estimatedRepairCost - minimumGrossProfit - uncertaintyBuffer
-        )
-        guard safePurchasePrice > 0 else { return nil }
-        let maximumPercent = safePurchasePrice * 100 / max(1, item.askingPrice)
-        guard maximumPercent >= 80 else { return nil }
-        return min(100, maximumPercent)
     }
 
     func canNegotiatePurchaseCase(_ caseID: UUID) -> Bool {
@@ -5086,14 +5419,14 @@ final class GameEngine: ObservableObject {
         let item = purchaseCases[caseIndex]
         let total = preview.price * item.lotCount
         guard cash >= total,
-              stores[storeIndex].inventoryCount + item.lotCount <= stores[storeIndex].type.capacity,
+              stores[storeIndex].inventoryCount + incomingCount(for: item.storeID) + item.lotCount <= stores[storeIndex].type.capacity,
               ownerRemainingWorkEffort >= transactionWorkEffort(for: item.category),
               consumeOwnerWorkEffort(transactionWorkEffort(for: item.category)) else { return .unavailable }
 
         stores[storeIndex].pendingPurchaseNegotiations = stores[storeIndex].purchaseNegotiationsThisWeek + 1
 
-        let seed = turn * 83 + item.modelYear * 7 + item.mileage / 1_000 + offerPercent * 13 + stores[storeIndex].purchaseNegotiationsThisWeek * 37
-        guard transactionRoll(seed: seed) < preview.closeChance else {
+        let seed = turn * 83 + item.modelYear * 7 + item.mileage / 1_000 + preview.price * 13 + stores[storeIndex].purchaseNegotiationsThisWeek * 37
+        guard marketRoll(seed: seed) < preview.closeChance else {
             let nextAttempt = item.negotiations + 1
             let walkedAway = nextAttempt >= 2 || offerPercent <= 88
             recordSellerReview(item: item, offerPercent: min(100, max(85, offerPercent)), succeeded: false, serviceScore: walkedAway ? 48 : 58)
@@ -5611,7 +5944,14 @@ final class GameEngine: ObservableObject {
     }
 
     func advanceWeek() {
-        guard !gameOver else { return }
+        guard !gameOver, !isAdvancingWeek else { return }
+        // Automated orders call the same commands as interactive play. Only
+        // publish a save of the completed week, never a partial settlement.
+        isAdvancingWeek = true
+        defer {
+            isAdvancingWeek = false
+            save()
+        }
         // ガイドは助言のみで、週の進行や画面操作を禁止しません。
         let isFirstTutorialMonth = tutorialStep == .runFirstMonth
         let reportYear = year, reportMonth = month, reportWeek = weekOfMonth
@@ -5628,11 +5968,12 @@ final class GameEngine: ObservableObject {
         let resolvedClaimCount = pendingCustomerClaims.filter { $0.dueTurn <= turn + 1 }.count
         let claimCostsByStore = resolveCustomerClaims(at: turn + 1, notes: &notes)
         let claimCosts = claimCostsByStore.values.reduce(0, +)
+        let consignment = settleAuctionConsignments(notes: &notes)
+        revenueToCollect += consignment.proceeds
         processInboundShipments(notes: &notes)
         processIntercityShipments(notes: &notes)
         progressWorkshopProjects(notes: &notes)
         progressStoreProjects(notes: &notes)
-        settleAuctionConsignments(notes: &notes)
         prepareCompetitorAuctionPlans()
         var automaticSalesByStore: [UUID: AutomaticSaleResult] = [:]
         for index in stores.indices where stores[index].isOperational {
@@ -5673,6 +6014,9 @@ final class GameEngine: ObservableObject {
             let sales = automatic.sales + manualSales
             weeklyNegotiations += automatic.attempts + stores[index].pendingManualNegotiations
             weeklyTradeIns += automatic.tradeIns
+            if automatic.overBudgetLosses + automatic.vehicleMismatchLosses > 0 {
+                notes.append("\(stores[index].name)の社員販売：見送り・不成立のうち予算超過が\(automatic.overBudgetLosses)件、車両条件の不一致が\(automatic.vehicleMismatchLosses)件")
+            }
 
             let storeRevenue = stores[index].pendingManualRevenue
                 + stores[index].pendingCustomizationRevenue
@@ -5848,7 +6192,7 @@ final class GameEngine: ObservableObject {
             },
             salesSummary: WeeklySalesSummary(
                 negotiations: weeklyNegotiations,
-                sales: totalSales,
+                sales: totalSales - consignment.sold,
                 missedBuyers: missedBuyers,
                 tradeIns: weeklyTradeIns,
                 claimCount: resolvedClaimCount,
@@ -5883,7 +6227,6 @@ final class GameEngine: ObservableObject {
         if financialDistressWeeks >= 2 { gameOver = true }
         if turn >= maxTurns { gameOver = true }
         recalculateAssets()
-        save()
     }
 
     func weeklyComparison(for report: MonthlyReport) -> WeeklyReportComparison? {
@@ -6000,8 +6343,17 @@ final class GameEngine: ObservableObject {
         let weeks = reports
             .filter { $0.year == year && $0.month == month }
             .sorted { $0.week < $1.week }
-        return MonthlyPLReport(
-            id: UUID(),
+        return monthlySummary(id: UUID(), year: year, month: month, weeks: weeks,
+                              endingCash: cash, debt: debt, inventoryAssets: inventoryAssetValue(),
+                              companyValue: companyValue)
+    }
+
+    private func monthlySummary(
+        id: UUID, year: Int, month: Int, weeks: [MonthlyReport],
+        endingCash: Int, debt: Int, inventoryAssets: Int, companyValue: Int
+    ) -> MonthlyPLReport {
+        MonthlyPLReport(
+            id: id,
             year: year,
             month: month,
             weeklyReports: weeks,
@@ -6021,9 +6373,9 @@ final class GameEngine: ObservableObject {
             averageInventoryWeeks: weeks.isEmpty
                 ? averageInventoryWeeks()
                 : weeks.reduce(0) { $0 + $1.averageInventoryWeeks } / Double(weeks.count),
-            endingCash: cash,
+            endingCash: endingCash,
             debt: debt,
-            inventoryAssets: inventoryAssetValue(),
+            inventoryAssets: inventoryAssets,
             companyValue: companyValue
         )
     }
@@ -6564,10 +6916,10 @@ final class GameEngine: ObservableObject {
     }
 
     private func weeklyMarketShock(seed: Int) -> Double {
-        let roll = transactionRoll(seed: seed)
-        if roll < 0.06 { return 0.08 }
-        if roll < 0.18 { return 0.35 }
-        if roll > 0.92 { return 1.80 }
+        let roll = marketRoll(seed: seed)
+        if roll < 0.06 { return 0.32 }
+        if roll < 0.18 { return 0.55 }
+        if roll > 0.92 { return 1.45 }
         return 0.62 + roll * 0.80
     }
 
@@ -7756,13 +8108,22 @@ final class GameEngine: ObservableObject {
     }
 
     private func updateLandValues(notes: inout [String]) {
-        var largestChange: (plot: LandPlot, rate: Double)?
-        for index in plots.indices {
-            let d = district(for: plots[index])
+        var occupancy: [DistrictKind: (total: Int, used: Int)] = [:]
+        for plot in plots {
+            var counts = occupancy[plot.district] ?? (0, 0)
+            counts.total += 1
+            if !isAvailable(plot.occupant) { counts.used += 1 }
+            occupancy[plot.district] = counts
+        }
+        let crisisLimit = activeEconomicEvents.contains {
+            $0.kind == .housingCreditCrisis && [.onset, .acute].contains($0.phase)
+        } ? 0.025 : 0.010
+        var growth: [DistrictKind: Double] = [:]
+        for d in districts {
+            guard let counts = occupancy[d.kind] else { continue }
             let rateGap = (economicState.baseInterestRatePercent - 1) / 7
             let localTraffic = (d.trafficIndex - 1) * 0.025
-            let occupiedShare = Double(plots.filter { $0.district == d.kind && !isAvailable($0.occupant) }.count)
-                / Double(max(1, plots.filter { $0.district == d.kind }.count))
+            let occupiedShare = Double(counts.used) / Double(counts.total)
             let scarcity = (occupiedShare - 0.55) * 0.035
             var eventAnnualImpact = 0.0
             for event in activeEconomicEvents {
@@ -7786,19 +8147,22 @@ final class GameEngine: ObservableObject {
                 + localTraffic
                 + scarcity
                 + eventAnnualImpact
-            let desiredWeeklyGrowth = annualTarget / 52
-            let noise = (deterministicVariation(seed: turn + plots[index].id) - 1) / 1_300
-            let rawGrowth = plots[index].lastPriceChange * 0.92 + desiredWeeklyGrowth * 0.08 + noise
-            let crisisLimit = activeEconomicEvents.contains {
-                $0.kind == .housingCreditCrisis && [.onset, .acute].contains($0.phase)
-            } ? 0.025 : 0.010
-            let weeklyGrowth = min(crisisLimit, max(-crisisLimit, rawGrowth))
-            plots[index].lastPriceChange = weeklyGrowth
-            plots[index].price = max(1_200, Int(Double(plots[index].price) * (1 + weeklyGrowth)))
-            let rentGrowth = weeklyGrowth * 0.35 + (economicState.costPressureIndex - 1) / 52 * 0.12
-            plots[index].monthlyRent = max(8, Int(Double(plots[index].monthlyRent) * (1 + rentGrowth)))
-            if abs(weeklyGrowth) > abs(largestChange?.rate ?? 0) { largestChange = (plots[index], weeklyGrowth) }
+            growth[d.kind] = annualTarget / 52
         }
+        var largestChange: (plot: LandPlot, rate: Double)?
+        var updated = plots
+        for index in updated.indices {
+            guard let desiredWeeklyGrowth = growth[updated[index].district] else { continue }
+            let noise = (deterministicVariation(seed: turn + updated[index].id) - 1) / 1_300
+            let rawGrowth = updated[index].lastPriceChange * 0.92 + desiredWeeklyGrowth * 0.08 + noise
+            let weeklyGrowth = min(crisisLimit, max(-crisisLimit, rawGrowth))
+            updated[index].lastPriceChange = weeklyGrowth
+            updated[index].price = max(1_200, Int(Double(updated[index].price) * (1 + weeklyGrowth)))
+            let rentGrowth = weeklyGrowth * 0.35 + (economicState.costPressureIndex - 1) / 52 * 0.12
+            updated[index].monthlyRent = max(8, Int(Double(updated[index].monthlyRent) * (1 + rentGrowth)))
+            if abs(weeklyGrowth) > abs(largestChange?.rate ?? 0) { largestChange = (updated[index], weeklyGrowth) }
+        }
+        plots = updated
         if let change = largestChange, abs(change.rate) >= 0.002 {
             let direction = change.rate >= 0 ? "上昇" : "下落"
             recordCityEvent(CityEvent(turn: turn + 1, kind: .landPrice, title: "地価が\(direction)", detail: "\(change.plot.district.shortName)地区で前週比\(String(format: "%+.1f", change.rate * 100))%", district: change.plot.district, plotID: change.plot.id, isPositive: change.rate >= 0))
@@ -7908,23 +8272,34 @@ final class GameEngine: ObservableObject {
         VehicleCategory.allCases.firstIndex(of: category) ?? 0
     }
 
-    private func vehicleModelIfAvailable(
-        for category: VehicleCategory,
-        origin: VehicleOrigin? = nil,
-        seed: Int
-    ) -> VehicleCatalogEntry? {
+    private struct ModelPoolKey: Hashable {
+        let category: VehicleCategory
+        let origin: VehicleOrigin?
+    }
+    private struct ModelPool {
+        let weighted: [(model: VehicleCatalogEntry, weight: Double)]
+        let total: Double
+    }
+    private var poolWeek: (turn: Int, gas: Double)?
+    private var modelPools: [ModelPoolKey: ModelPool] = [:]
+
+    private func modelPool(for category: VehicleCategory, origin: VehicleOrigin?) -> ModelPool {
+        // Weights depend on the week and fuel price, never on the draw seed.
+        if poolWeek?.turn != turn || poolWeek?.gas != gasolinePrice {
+            modelPools.removeAll(keepingCapacity: true)
+            poolWeek = (turn, gasolinePrice)
+        }
+        let key = ModelPoolKey(category: category, origin: origin)
+        if let pool = modelPools[key] { return pool }
         let candidates = VehicleCatalog.available(
             category: category,
             origin: origin,
             through: turn
         )
-        guard !candidates.isEmpty else { return nil }
         let weighted = candidates.map { model -> (model: VehicleCatalogEntry, weight: Double) in
             let identifierSeed = model.id.unicodeScalars.reduce(0) { $0 + Int($1.value) }
             let fashion = deterministicVariation(seed: (turn / 13) * 97 + identifierSeed)
-            let newerGenerations = VehicleCatalog.releasedNewCars(through: turn).filter {
-                $0.maker == model.maker && $0.category == model.category && $0.launchTurn > model.launchTurn
-            }.count
+            let newerGenerations = VehicleCatalog.newerGenerationCount(for: model, through: turn)
             let replacement = max(0.68, pow(0.92, Double(newerGenerations)))
             let supply = pow(max(0.02, usedMarketSupplyFactor(for: model)), 0.78)
             let transition = powertrainDemandFactor(for: model, in: .suburb)
@@ -7932,12 +8307,23 @@ final class GameEngine: ObservableObject {
             return (model, max(0.01, model.customerDemandIndex * fashion * replacement * supply * transition * originAvailability))
         }
         let total = weighted.reduce(0.0) { $0 + $1.weight }
-        var cursor = transactionRoll(seed: seed) * total
-        for item in weighted {
+        let pool = ModelPool(weighted: weighted, total: total)
+        modelPools[key] = pool
+        return pool
+    }
+
+    private func vehicleModelIfAvailable(
+        for category: VehicleCategory,
+        origin: VehicleOrigin? = nil,
+        seed: Int
+    ) -> VehicleCatalogEntry? {
+        let pool = modelPool(for: category, origin: origin)
+        var cursor = transactionRoll(seed: seed) * pool.total
+        for item in pool.weighted {
             cursor -= item.weight
             if cursor <= 0 { return item.model }
         }
-        return weighted.last?.model
+        return pool.weighted.last?.model
     }
 
     private func vehicleModel(
@@ -7959,10 +8345,7 @@ final class GameEngine: ObservableObject {
     }
 
     private func lastProductionYear(for model: VehicleCatalogEntry) -> Int {
-        let nextLaunch = VehicleCatalog.all
-            .filter { $0.maker == model.maker && $0.category == model.category && $0.launchTurn > model.launchTurn }
-            .map(\.launchTurn)
-            .min()
+        let nextLaunch = VehicleCatalog.laterLaunches(for: model).first
         let nominalEnd = nextLaunch.map { 2026 + $0 / 48 } ?? (launchYear(for: model) + 6)
         return min(year, nominalEnd)
     }
@@ -8298,6 +8681,7 @@ final class GameEngine: ObservableObject {
             ) * batch.count
         }
         return local + regional
+            + auctionConsignments.reduce(0) { $0 + $1.vehicle.averageCost }
             + intercityShipments.reduce(0) { $0 + $1.unitCost * $1.count }
     }
 
@@ -8460,61 +8844,45 @@ final class GameEngine: ObservableObject {
         guard !handlers.isEmpty else { return AutomaticSaleResult() }
         var result = AutomaticSaleResult()
         let strategy: SaleNegotiationStrategy = .holdPrice
-
+        var skipped: Set<UUID> = []
+        var prices: [UUID: Int] = [:]
         for handler in handlers {
             var remainingEffort = employeeWeeklyWorkCapacity(for: handler, assignment: .sales)
-            while let lead = buyerLeads.first(where: {
-                      $0.storeID == storeID && automaticInventoryIndex(
-                        for: $0,
-                        storeIndex: storeIndex,
-                        salesperson: handler,
-                        maximumWorkEffort: remainingEffort
-                      ) != nil
-                  }),
-                  let batchIndex = automaticInventoryIndex(
-                    for: lead,
-                    storeIndex: storeIndex,
-                    salesperson: handler,
-                    maximumWorkEffort: remainingEffort
-                  ),
-                  let preview = saleNegotiationPreview(
-                      storeID: storeID,
-                      buyerLeadID: lead.id,
-                      inventoryID: stores[storeIndex].inventory[batchIndex].id,
-                      strategy: strategy
-                  ) {
-                let workEffort = salesWorkEffort(
-                    for: stores[storeIndex].inventory[batchIndex].category,
-                    includesTradeIn: lead.tradeInVehicle != nil
-                )
-                guard remainingEffort >= workEffort else { break }
+            let leads = buyerLeads.filter { $0.storeID == storeID && !skipped.contains($0.id) }
+            for lead in leads {
+                guard remainingEffort > 0 else { break }
+                guard let batchIndex = automaticProposal(
+                    for: lead, storeIndex: storeIndex, salesperson: handler,
+                    maximumWorkEffort: remainingEffort, prices: &prices
+                ), let preview = saleNegotiationPreview(
+                    storeID: storeID, buyerLeadID: lead.id,
+                    inventoryID: stores[storeIndex].inventory[batchIndex].id,
+                    strategy: strategy, salesperson: handler
+                ) else { continue }
+                let category = stores[storeIndex].inventory[batchIndex].category
+                let tradePreview = tradeInSalePreview(lead: lead, sale: preview)
+                let canFundTradeIn = cash + min(0, result.cashCollected) - procurementOperatingReserve >= (tradePreview?.requiredDealerCash ?? 0)
+                let acceptTradeIn = tradePreview.map {
+                    $0.expectedTradeInGrossProfit >= 0 && canFundTradeIn
+                        && stores[storeIndex].inventoryCount + incomingCount(for: storeID) <= stores[storeIndex].type.capacity
+                } ?? false
+                let closeChance = acceptTradeIn ? (tradePreview?.closeChance ?? preview.closeChance) : preview.closeChance
+                let realizedPrice = preview.price
+                let payment = acceptTradeIn ? (tradePreview?.customerCashSettlement ?? realizedPrice) : realizedPrice
+                guard closeChance > 0 else {
+                    skipped.insert(lead.id)
+                    if payment > lead.budget { result.overBudgetLosses += 1 }
+                    else { result.vehicleMismatchLosses += 1 }
+                    continue
+                }
+                let workEffort = salesWorkEffort(for: category, includesTradeIn: acceptTradeIn)
+                guard remainingEffort >= workEffort else { continue }
                 remainingEffort -= workEffort
                 result.attempts += 1
-                let category = stores[storeIndex].inventory[batchIndex].category
                 let employeeSeed = handler.name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
                 let seed = turn * 257 + stores[storeIndex].plotID * 47 + categoryIndex(category) * 31 + result.attempts * 17 + employeeSeed
-                let tradePreview = tradeInSalePreview(storeID: storeID, buyerLeadID: lead.id, inventoryID: stores[storeIndex].inventory[batchIndex].id, strategy: strategy)
-                let canFundTradeIn = cash + min(0, result.cashCollected) >= (tradePreview?.requiredDealerCash ?? 0)
-                let acceptTradeIn = tradePreview.map { $0.expectedTradeInGrossProfit >= 0 && canFundTradeIn } ?? false
-                let baseChance = acceptTradeIn ? (tradePreview?.closeChance ?? preview.closeChance) : preview.closeChance
-                let realizedPrice = preview.price
-                let priceChanceEffect = acceptTradeIn
-                    ? 0
-                    : buyerBudgetEffect(price: realizedPrice, lead: lead)
-                        - buyerBudgetEffect(price: preview.price, lead: lead)
-                let alternativeLift = employeeAlternativeProposalAdjustment(handler, lead: lead, batch: stores[storeIndex].inventory[batchIndex])
-                let closeChance = min(
-                    0.97,
-                    max(
-                        0.03,
-                        baseChance
-                            + employeeSalesCloseAdjustment(handler)
-                            + alternativeLift
-                            + priceChanceEffect
-                    )
-                )
                 buyerLeads.removeAll { $0.id == lead.id }
-                let succeeded = transactionRoll(seed: seed) < closeChance
+                let succeeded = marketRoll(seed: seed) < closeChance
                 updateEmployeePerformance(employeeID: handler.id, storeIndex: storeIndex) {
                     $0.handled += 1
                     $0.workEffortUsed += workEffort
@@ -8532,6 +8900,8 @@ final class GameEngine: ObservableObject {
                     serviceScore: reviewService
                 )
                 guard succeeded else {
+                    if payment > lead.budget { result.overBudgetLosses += 1 }
+                    else if preview.vehicleConcern != nil { result.vehicleMismatchLosses += 1 }
                     if !competitorFulfillsBuyerLead(lead) {
                         registerSegmentUnmet(segmentKey(for: lead))
                     }
@@ -8685,36 +9055,33 @@ final class GameEngine: ObservableObject {
         ))
     }
 
-    private func automaticInventoryIndex(
-        for lead: BuyerLead,
-        storeIndex: Int,
-        salesperson: StoreEmployee,
-        maximumWorkEffort: Int = .max
+    private func automaticProposal(
+        for lead: BuyerLead, storeIndex: Int, salesperson: StoreEmployee, maximumWorkEffort: Int,
+        prices: inout [UUID: Int]
     ) -> Int? {
-        let candidates = stores[storeIndex].inventory.indices.filter {
-            stores[storeIndex].inventory[$0].count > 0
-                && !stores[storeIndex].inventory[$0].isInWorkshop
-                && !stores[storeIndex].inventory[$0].isReserved
-                && !stores[storeIndex].inventory[$0].isProtectedFromAutomaticSales
-                && salesWorkEffort(
-                    for: stores[storeIndex].inventory[$0].category,
-                    includesTradeIn: lead.tradeInVehicle != nil
-                ) <= maximumWorkEffort
+        let store = stores[storeIndex]
+        guard let district = plot(id: store.plotID)?.district else { return nil }
+        var best: (index: Int, score: Double)?
+        for (index, batch) in store.inventory.enumerated() {
+            guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved,
+                  !batch.isProtectedFromAutomaticSales,
+                  salesWorkEffort(for: batch.category) <= maximumWorkEffort else { continue }
+            let price = prices[batch.id] ?? saleQuote(for: batch, store: store, district: district).price
+            prices[batch.id] = price
+            let campaign = store.inventorySaleCampaign?.tier.discountRate ?? 0
+            let offer = Int(Double(price) * (1 - campaign) * productPurposeValueFactor(for: batch, purpose: lead.purpose))
+            let acceptance = vehicleAcceptance(lead: lead, batch: batch).factor
+            let budget = budgetAcceptance(payment: offer, lead: lead)
+            let afterTrade = budgetAcceptance(payment: offer - (lead.tradeInVehicle?.appraisedValue ?? 0), lead: lead)
+            let alternative = employeeAlternativeProposalAdjustment(salesperson, lead: lead, batch: batch)
+            let skill = interpolatedEmployeeEffect(score: salesperson.salesComposite, low: 0.20, high: 0.90)
+            let margin = Double(offer - batch.averageCost) / Double(max(1, offer))
+            let returnFactor = 1 + skill * min(0.35, max(-0.75, margin))
+            let score = acceptance * (budget * 0.6 + afterTrade * 0.4)
+                * (0.8 + batch.quality * 0.2 + alternative) * returnFactor
+            if score > (best?.score ?? -.infinity) { best = (index, score) }
         }
-        return candidates.max { left, right in
-            automaticProposalScore(lead: lead, batch: stores[storeIndex].inventory[left], salesperson: salesperson)
-                < automaticProposalScore(lead: lead, batch: stores[storeIndex].inventory[right], salesperson: salesperson)
-        }
-    }
-
-    private func automaticProposalScore(lead: BuyerLead, batch: InventoryBatch, salesperson: StoreEmployee) -> Double {
-        let price = manualSaleQuote(storeID: lead.storeID, inventoryID: batch.id)?.price ?? Int.max
-        let preference = buyerPreferenceMatchEffect(lead: lead, batch: batch, offerPrice: price)
-        let budget = price <= lead.budget ? 0.18 : -min(0.45, Double(price - lead.budget) / Double(max(1, lead.budget)))
-        let condition = (batch.quality - lead.minimumQuality) * 0.25
-            + (batch.modelYear >= lead.minimumModelYear ? 0.04 : -0.16)
-            + (batch.mileage <= lead.maximumMileage ? 0.04 : -0.14)
-        return preference + budget + condition + employeeAlternativeProposalAdjustment(salesperson, lead: lead, batch: batch)
+        return best?.index
     }
 
     private enum AutomaticProcurementCandidateKind {
@@ -8731,9 +9098,10 @@ final class GameEngine: ObservableObject {
         let acquisitionCost: Int
         let predictedUnitGrossProfit: Int
         let successProbability: Double
+        let stockWeight: Double
 
         var expectedGrossProfit: Double {
-            Double(predictedUnitGrossProfit) * successProbability
+            Double(predictedUnitGrossProfit) * successProbability * stockWeight
         }
 
         var workEffort: Int { category.transactionWorkEffort }
@@ -8791,13 +9159,13 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    private func instructionMatches(
-        _ instruction: ProcurementInstruction,
-        category: VehicleCategory,
-        modelID: String,
-        fault: MechanicalFaultSeverity
-    ) -> Bool {
-        instruction.matches(category: category, modelID: modelID)
+    func procurementDiscoveryRate(for handler: StoreEmployee) -> Double {
+        interpolatedEmployeeEffect(score: handler.procurementComposite, low: 0.22, high: 0.82)
+    }
+
+    // 仕入担当は売れ値の読みの不確かさを買値から差し引く。機関査定は整備担当の領域。
+    func procurementReserveRate(for handler: StoreEmployee) -> Double {
+        interpolatedEmployeeEffect(score: handler.procurementComposite, low: 0.07, high: 0.01)
     }
 
     private func estimatedSourcingRepairCost(
@@ -8898,34 +9266,96 @@ final class GameEngine: ObservableObject {
             25,
             Int(
                 Double(retail)
-                    * store.priceIndex
+                    * min(1, store.priceIndex)
                     * competitivePriceFactor(in: plot.district)
             )
         )
     }
 
-    private func maximumInstructionOffer(
-        instruction: ProcurementInstruction,
-        predictedRetail: Int,
-        repairCost: Int,
-        fixedCosts: Int
-    ) -> Int {
-        let financialLimit = predictedRetail - repairCost - fixedCosts - instruction.minimumGrossProfit
-        return max(0, min(financialLimit, instruction.remainingBudget - fixedCosts))
+    // 会場・ネットの入札は落札前でも上限額を確保する。入庫待ちの車はすでに決済済み。
+    var procurementOperatingReserve: Int {
+        let monthlyOverhead = stores.filter(\.isOperational).reduce(0) { subtotal, store in
+            let rent = store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
+            let fixed = Double(store.type.monthlyFixedCost + store.facilityMonthlyCost)
+                * economicCostMultipliers.storeOverhead
+            return subtotal + Int(fixed.rounded(.up)) + rent + store.advertising + monthlyPersonnelCost(for: store)
+        }
+        return (monthlyOverhead + weeklyInterestExpense * 4) * 3 / 2
     }
 
-    private func automaticProcurementCashReserved() -> Int {
-        let auction = bidReservations
-            .filter { $0.instructionID != nil }
-            .reduce(0) { $0 + $1.committedCost }
-        let online = networkAuctionBidReservations
-            .filter { $0.instructionID != nil }
-            .reduce(0) { $0 + $1.committedCost }
-        return auction + online
+    var automaticProcurementFunds: Int {
+        let venue = bidReservations.reduce(0) { $0 + $1.committedCost }
+        let online = networkAuctionBidReservations.reduce(0) { $0 + $1.committedCost }
+        let corporate = corporateOpportunities.reduce(0) { subtotal, bid in
+            guard !bid.resolved, bid.kind == .fleetDisposal, bid.playerStoreID != nil,
+                  let price = bid.playerUnitPrice else { return subtotal }
+            return subtotal + price * bid.count
+        }
+        return max(0, cash - procurementOperatingReserve - venue - online - corporate)
+    }
+
+    private struct BuyingPlan {
+        var stock: [VehicleCategory: Int] = [:]
+        var aging: Set<VehicleCategory> = []
+        var budgets: [VehicleCategory: [Int]] = [:]
+        let skill: Double
+        let funds: Int
+
+        func weight(category: VehicleCategory, retail: Int, cost: Int, units: Int = 1) -> Double {
+            let held = stock[category, default: 0]
+            let offers = budgets[category, default: []]
+            let prospects = offers.filter { $0 * 110 / 100 >= retail }.count
+            let target = 2 + min(2, prospects)
+            if held + units > target || (aging.contains(category) && held >= max(1, prospects)) { return 0 }
+            // 高額車の額面粗利だけでなく、資金効率と見込み客の数を重視する。
+            let turnover = 1 + Double(min(2, prospects)) * 0.55 - Double(held) * 0.18
+            let affordable = min(1, 280 / Double(max(1, cost)))
+            let fit = max(0.1, turnover) * affordable * (prospects == 0 ? 0.68 : 1)
+            return (1 - skill) * 0.4 + skill * fit
+        }
+    }
+
+    private func buyingPlan(for store: Store, handler: StoreEmployee) -> BuyingPlan {
+        var plan = BuyingPlan(
+            skill: interpolatedEmployeeEffect(score: handler.procurementComposite, low: 0.30, high: 0.95),
+            funds: automaticProcurementFunds
+        )
+        for unit in store.inventory {
+            plan.stock[unit.category, default: 0] += unit.count
+            if inventoryAgeWeeks(for: unit) >= 12 { plan.aging.insert(unit.category) }
+        }
+        for shipment in inboundShipments where shipment.storeID == store.id {
+            plan.stock[shipment.category, default: 0] += shipment.count
+        }
+        for bid in bidReservations where bid.storeID == store.id {
+            if let listing = auctionListings.first(where: { $0.id == bid.listingID }) {
+                plan.stock[listing.category, default: 0] += 1
+            }
+        }
+        for bid in networkAuctionBidReservations where bid.storeID == store.id {
+            if let listing = networkAuctionListings.first(where: { $0.id == bid.listingID }) {
+                plan.stock[listing.category, default: 0] += 1
+            }
+        }
+        for lead in buyerLeads where lead.storeID == store.id {
+            if let category = lead.desiredCategory {
+                plan.budgets[category, default: []].append(lead.budget)
+            }
+        }
+        return plan
+    }
+
+    // Scoped to one handler's uninterrupted procurement pass. Settlement
+    // and changes to rivals happen after the pass. Budgets stay live.
+    private struct ProcurementEstimates {
+        var venue: [UUID: BidEstimate] = [:]
+        var online: [UUID: BidEstimate] = [:]
     }
 
     private func automaticProcurementCandidate(
         for instruction: ProcurementInstruction,
+        estimates: inout ProcurementEstimates,
+        plan: BuyingPlan,
         handler: StoreEmployee,
         storeIndex: Int,
         maximumWorkEffort: Int = .max
@@ -8939,22 +9369,35 @@ final class GameEngine: ObservableObject {
             - bidReservations.filter { $0.storeID == storeID }.count
             - networkAuctionBidReservations.filter { $0.storeID == storeID }.count
         guard freeCapacity > 0 else { return nil }
-        let visibility = interpolatedEmployeeEffect(
-            score: handler.procurementComposite,
-            low: 0.30,
-            high: 0.98
-        )
+        let visibility = procurementDiscoveryRate(for: handler)
+        let reserveRate = procurementReserveRate(for: handler)
+        let bidPercentile = interpolatedEmployeeEffect(score: handler.procurementComposite, low: 0.45, high: 0.80)
         let competitionSamples = handler.procurementComposite >= 85
             ? 12
             : handler.procurementComposite >= 60 ? 8 : 4
         var candidates: [AutomaticProcurementCandidate] = []
+        let spendingLimit = min(instruction.remainingBudget, plan.funds)
+        guard spendingLimit > 0 else { return nil }
+        let venueBids = Set(bidReservations.map(\.listingID))
+        let onlineBids = Set(networkAuctionBidReservations.map(\.listingID))
 
-        do {
-        for listing in auctionListings where !bidReservations.contains(where: { $0.listingID == listing.id }) {
-            guard instructionMatches(instruction, category: listing.category, modelID: listing.modelID, fault: listing.fault),
+        // 予算いっぱいに入札せず、担当者が読んだ競合の応札水準まで追う。
+        func bidLimit(retail: Int, fixed: Int, repair: Int) -> Int {
+            let cautiousRetail = Int((Double(retail) * (1 - reserveRate)).rounded(.down))
+            return min(spendingLimit, cautiousRetail - repair - instruction.minimumGrossProfit) - fixed
+        }
+
+        func bidPrice(limit: Int, estimate: BidEstimate) -> Int {
+            let thresholds = estimate.thresholds.sorted()
+            let index = Int(Double(thresholds.count - 1) * bidPercentile)
+            return min(limit, thresholds[index] + 1)
+        }
+
+        for listing in auctionListings where !venueBids.contains(listing.id) {
+            guard instruction.matches(category: listing.category, modelID: listing.modelID),
                   transactionWorkEffort(for: listing.category) <= maximumWorkEffort else { continue }
             let seed = listing.modelYear * 19 + listing.mileage / 500 + categoryIndex(listing.category) * 43
-            guard transactionRoll(seed: seed + instruction.priority * 37) <= visibility else { continue }
+            guard marketRoll(seed: seed + store.plotID * 113 + turn * 307) < visibility else { continue }
             let fixed = listing.lane.fee + listing.lane.shippingCost
             let predictedRetail = predictedSourcingRetail(
                 storeID: storeID,
@@ -8970,22 +9413,17 @@ final class GameEngine: ObservableObject {
                 condition: listing.condition,
                 storeID: storeID
             )
-            let maxPrice = maximumInstructionOffer(
-                instruction: instruction,
-                predictedRetail: predictedRetail,
-                repairCost: repair,
-                fixedCosts: fixed
-            )
+            let limit = bidLimit(retail: predictedRetail, fixed: fixed, repair: repair)
+            guard limit >= listing.reservePrice else { continue }
+            let weight = plan.weight(category: listing.category, retail: predictedRetail, cost: listing.reservePrice + fixed)
+            guard weight > 0 else { continue }
+            let estimate = estimates.venue[listing.id]
+                ?? auctionBidEstimate(for: listing, sampleCount: competitionSamples)
+            estimates.venue[listing.id] = estimate
+            let maxPrice = bidPrice(limit: limit, estimate: estimate)
             let committed = maxPrice + fixed
-            guard maxPrice >= listing.reservePrice,
-                  committed <= instruction.remainingBudget,
-                  automaticProcurementCashReserved() + committed <= cash else { continue }
-            let successProbability = auctionBidWinChance(
-                for: listing,
-                maxPrice: maxPrice,
-                sampleCount: competitionSamples
-            )
-            guard successProbability >= 0.05 else { continue }
+            let successProbability = estimate.chance(at: maxPrice)
+            guard successProbability >= 0.15 else { continue }
             candidates.append(AutomaticProcurementCandidate(
                 kind: .auction(listingID: listing.id, maxPrice: maxPrice),
                 source: .auction,
@@ -8993,20 +9431,18 @@ final class GameEngine: ObservableObject {
                 vehicleName: listing.vehicleName,
                 acquisitionCost: committed,
                 predictedUnitGrossProfit: predictedRetail - committed - repair,
-                successProbability: successProbability
+                successProbability: successProbability,
+                stockWeight: weight
             ))
         }
-        }
 
-        do {
-        for listing in networkAuctionListings where !networkAuctionBidReservations.contains(where: { $0.listingID == listing.id }) {
-            let assessment = networkAuctionAssessment(for: listing, storeID: storeID)
-            let assessedFault = assessment.detectedFault ?? .none
-            let assessedCondition = assessment.condition.estimatedProfile
-            guard instructionMatches(instruction, category: listing.category, modelID: listing.modelID, fault: assessedFault),
+        for listing in networkAuctionListings where !onlineBids.contains(listing.id) {
+            guard instruction.matches(category: listing.category, modelID: listing.modelID),
                   transactionWorkEffort(for: listing.category) <= maximumWorkEffort else { continue }
             let seed = listing.modelYear * 17 + listing.mileage / 500 + categoryIndex(listing.category) * 61
-            guard transactionRoll(seed: seed + instruction.priority * 41) <= visibility else { continue }
+            guard marketRoll(seed: seed + store.plotID * 127 + turn * 313) < visibility else { continue }
+            let assessment = networkAuctionAssessment(for: listing, storeID: storeID)
+            let assessedCondition = assessment.condition.estimatedProfile
             let fixed = listing.fee + listing.shippingCost
             let predictedRetail = predictedSourcingRetail(
                 storeID: storeID,
@@ -9017,22 +9453,17 @@ final class GameEngine: ObservableObject {
                 condition: assessedCondition
             )
             let repair = assessment.repairCostRange.upperBound
-            let maxPrice = maximumInstructionOffer(
-                instruction: instruction,
-                predictedRetail: predictedRetail,
-                repairCost: repair,
-                fixedCosts: fixed
-            )
+            let limit = bidLimit(retail: predictedRetail, fixed: fixed, repair: repair)
+            guard limit >= listing.reservePrice else { continue }
+            let weight = plan.weight(category: listing.category, retail: predictedRetail, cost: listing.reservePrice + fixed)
+            guard weight > 0 else { continue }
+            let estimate = estimates.online[listing.id]
+                ?? networkAuctionBidEstimate(for: listing, sampleCount: competitionSamples)
+            estimates.online[listing.id] = estimate
+            let maxPrice = bidPrice(limit: limit, estimate: estimate)
             let committed = maxPrice + fixed
-            guard maxPrice >= listing.reservePrice,
-                  committed <= instruction.remainingBudget,
-                  automaticProcurementCashReserved() + committed <= cash else { continue }
-            let successProbability = networkAuctionBidWinChance(
-                for: listing,
-                maxPrice: maxPrice,
-                sampleCount: competitionSamples
-            )
-            guard successProbability >= 0.05 else { continue }
+            let successProbability = estimate.chance(at: maxPrice)
+            guard successProbability >= 0.15 else { continue }
             candidates.append(AutomaticProcurementCandidate(
                 kind: .networkAuction(listingID: listing.id, maxPrice: maxPrice),
                 source: .networkAuction,
@@ -9040,9 +9471,9 @@ final class GameEngine: ObservableObject {
                 vehicleName: listing.vehicleName,
                 acquisitionCost: committed,
                 predictedUnitGrossProfit: predictedRetail - committed - repair,
-                successProbability: successProbability
+                successProbability: successProbability,
+                stockWeight: weight
             ))
-        }
         }
 
         return candidates.max {
@@ -9054,6 +9485,7 @@ final class GameEngine: ObservableObject {
     }
 
     private func automaticStorePurchaseCandidate(
+        plan: BuyingPlan,
         handler: StoreEmployee,
         storeIndex: Int,
         maximumWorkEffort: Int = .max
@@ -9062,40 +9494,42 @@ final class GameEngine: ObservableObject {
         let policy = store.storePurchasePolicy
         guard policy.remainingBudget > 0 else { return nil }
         let freeCapacity = store.type.capacity - store.inventoryCount - incomingCount(for: store.id)
-        guard freeCapacity > 0 else { return nil }
-        let visibility = interpolatedEmployeeEffect(score: handler.procurementComposite, low: 0.30, high: 0.98)
-        return purchaseCases
-            .filter { item in
-                guard item.storeID == store.id,
-                      item.lotCount <= freeCapacity,
-                      transactionWorkEffort(for: item.category) <= maximumWorkEffort,
-                      policy.matches(category: item.category, modelID: item.modelID),
-                      let percent = storePurchaseDecision(for: item).recommendedOfferPercent,
-                      let preview = purchaseNegotiationPreview(item.id, offerPercent: percent) else { return false }
-                let seed = turn * 263 + item.modelYear * 7 + item.mileage / 1_000
-                return transactionRoll(seed: seed) <= visibility
-                    && preview.price * item.lotCount <= policy.remainingBudget
-                    && preview.price * item.lotCount <= cash
-            }
-            .compactMap { item -> AutomaticProcurementCandidate? in
-                guard let percent = storePurchaseDecision(for: item).recommendedOfferPercent,
-                      let preview = purchaseNegotiationPreview(item.id, offerPercent: percent) else { return nil }
-                let expected = purchaseExpectedGrossProfit(for: item) / max(1, item.lotCount)
-                    + item.askingPrice - preview.price
-                return AutomaticProcurementCandidate(
-                    kind: .storePurchase(caseID: item.id, offerPercent: percent),
-                    source: .storePurchase,
-                    category: item.category,
-                    vehicleName: item.vehicleName,
-                    acquisitionCost: preview.price * item.lotCount,
-                    predictedUnitGrossProfit: expected,
-                    successProbability: min(
-                        0.98,
-                        max(0.05, preview.closeChance + employeeProcurementCloseAdjustment(handler))
-                    )
-                )
-            }
-            .max { $0.expectedGrossProfit < $1.expectedGrossProfit }
+            - bidReservations.filter { $0.storeID == store.id }.count
+            - networkAuctionBidReservations.filter { $0.storeID == store.id }.count
+        let availableCash = plan.funds
+        guard freeCapacity > 0, availableCash > 0 else { return nil }
+        let visibility = procurementDiscoveryRate(for: handler)
+        let reserveRate = procurementReserveRate(for: handler)
+        return purchaseCases.compactMap { item -> AutomaticProcurementCandidate? in
+            guard item.storeID == store.id,
+                  item.lotCount <= freeCapacity,
+                  transactionWorkEffort(for: item.category) <= maximumWorkEffort,
+                  policy.matches(category: item.category, modelID: item.modelID) else { return nil }
+            let seed = turn * 263 + item.modelYear * 7 + item.mileage / 500 + store.plotID * 109
+            guard marketRoll(seed: seed) < visibility else { return nil }
+            let expected = purchaseExpectedGrossProfit(for: item) / max(1, item.lotCount)
+            let reserve = Int((Double(item.expectedSaleAfterAppraisal) * reserveRate).rounded())
+            let decision = purchaseDecision(
+                item: item, expectedAtAsking: expected - reserve, minimum: policy.minimumGrossProfit
+            )
+            guard let percent = decision.recommendedOfferPercent else { return nil }
+            let preview = purchaseOffer(for: item, percent: percent, handler: handler)
+            let cost = preview.price * item.lotCount
+            guard cost <= min(policy.remainingBudget, availableCash) else { return nil }
+            let weight = plan.weight(category: item.category, retail: item.expectedSaleAfterAppraisal,
+                                     cost: cost, units: item.lotCount)
+            guard weight > 0 else { return nil }
+            return AutomaticProcurementCandidate(
+                kind: .storePurchase(caseID: item.id, offerPercent: percent),
+                source: .storePurchase,
+                category: item.category,
+                vehicleName: item.vehicleName,
+                acquisitionCost: cost,
+                predictedUnitGrossProfit: expected - reserve + item.askingPrice - preview.price,
+                successProbability: preview.closeChance,
+                stockWeight: weight
+            )
+        }.max { $0.expectedGrossProfit < $1.expectedGrossProfit }
     }
 
     @discardableResult
@@ -9106,16 +9540,15 @@ final class GameEngine: ObservableObject {
         notes: inout [String]
     ) -> Bool {
         guard case .storePurchase(let caseID, let offerPercent) = candidate.kind,
-              let caseIndex = purchaseCases.firstIndex(where: { $0.id == caseID }),
-              let preview = purchaseNegotiationPreview(caseID, offerPercent: offerPercent) else { return false }
+              let caseIndex = purchaseCases.firstIndex(where: { $0.id == caseID }) else { return false }
         let item = purchaseCases[caseIndex]
+        let preview = purchaseOffer(for: item, percent: offerPercent, handler: handler)
         let total = preview.price * item.lotCount
         guard total <= stores[storeIndex].storePurchasePolicy.remainingBudget,
               cash >= total,
-              stores[storeIndex].inventoryCount + item.lotCount <= stores[storeIndex].type.capacity else { return false }
-        let chance = min(0.98, max(0.05, preview.closeChance + employeeProcurementCloseAdjustment(handler)))
-        let seed = turn * 263 + item.modelYear * 7 + item.mileage / 1_000 + offerPercent * 29
-        let succeeded = transactionRoll(seed: seed) < chance
+              stores[storeIndex].inventoryCount + incomingCount(for: item.storeID) + item.lotCount <= stores[storeIndex].type.capacity else { return false }
+        let seed = turn * 263 + item.modelYear * 7 + item.mileage / 500 + preview.price * 29 + 907
+        let succeeded = marketRoll(seed: seed) < preview.closeChance
         updateEmployeePerformance(employeeID: handler.id, storeIndex: storeIndex) { $0.handled += 1 }
         awardEmployeeExperience(employeeID: handler.id, storeIndex: storeIndex, focus: .procurement, successful: succeeded)
         recordSellerReview(
@@ -9175,8 +9608,10 @@ final class GameEngine: ObservableObject {
                 $0.grossProfit += candidate.predictedUnitGrossProfit * item.lotCount
             }
             notes.append("\(stores[storeIndex].name)店舗買取：\(item.vehicleName)\(item.lotCount)台を取得")
+        } else {
+            competitorAcquiresPurchaseCase(item)
         }
-        purchaseCases.removeAll { $0.id == caseID }
+        purchaseCases.remove(at: caseIndex)
         return true
     }
 
@@ -9191,172 +9626,9 @@ final class GameEngine: ObservableObject {
         guard let instructionIndex = procurementInstructions.firstIndex(where: { $0.id == instructionID }) else { return false }
         let storeID = stores[storeIndex].id
         switch candidate.kind {
-        case .storePurchase(let caseID, let requestedOfferPercent):
-            guard let caseIndex = purchaseCases.firstIndex(where: { $0.id == caseID }) else { return false }
-            let original = purchaseCases[caseIndex]
-            let issueFound = original.issueRevealed
-            let item = purchaseCases[caseIndex]
-            let basePredictedRetail = predictedSourcingRetail(
-                storeID: storeID,
-                modelID: item.modelID,
-                category: item.category,
-                modelYear: item.modelYear,
-                mileage: item.mileage,
-                condition: item.condition
-            )
-            let predictedRetail = item.revealedIssue.map {
-                Int(Double(basePredictedRetail) * $0.disclosedValueFactor)
-            } ?? basePredictedRetail
-            let repairCost = estimatedSourcingRepairCost(
-                category: item.category,
-                fault: item.fault,
-                condition: item.condition,
-                storeID: storeID
-            )
-            let maximumOffer = maximumInstructionOffer(
-                instruction: procurementInstructions[instructionIndex],
-                predictedRetail: predictedRetail,
-                repairCost: repairCost,
-                fixedCosts: 0
-            )
-            guard let safePercent = safePurchaseOfferPercent(
-                item: item,
-                maximumOffer: maximumOffer,
-                minimumGrossProfit: 0
-            ), let preview = purchaseNegotiationPreview(
-                caseID,
-                offerPercent: min(requestedOfferPercent, safePercent)
-            ) else {
-                updateEmployeePerformance(employeeID: handler.id, storeIndex: storeIndex) {
-                    $0.handled += 1
-                    if issueFound && !original.issueRevealed { $0.issuesFound += 1 }
-                }
-                awardEmployeeExperience(
-                    employeeID: handler.id,
-                    storeIndex: storeIndex,
-                    focus: .procurement,
-                    successful: issueFound
-                )
-                recordSellerReview(
-                    item: item,
-                    offerPercent: nil,
-                    succeeded: false,
-                    serviceScore: 54 + Int((handler.procurementComposite * 0.16).rounded()),
-                    declinedByStore: true
-                )
-                procurementInstructions[instructionIndex].lastResult = "店舗買取の\(item.vehicleName)は査定後に見送り"
-                recordProcurementActivity(
-                    instructionID: instructionID,
-                    source: .storePurchase,
-                    result: "査定後に見送り"
-                )
-                purchaseCases.removeAll { $0.id == caseID }
-                return true
-            }
-            let offerPercent = min(requestedOfferPercent, safePercent)
-            let total = preview.price * item.lotCount
-            guard total <= procurementInstructions[instructionIndex].remainingBudget,
-                  cash >= total,
-                  stores[storeIndex].inventoryCount + item.lotCount <= stores[storeIndex].type.capacity else { return false }
-            let seed = turn * 263 + item.modelYear * 7 + item.mileage / 1_000 + offerPercent * 29
-            let chance = min(0.98, max(0.05, preview.closeChance + employeeProcurementCloseAdjustment(handler)))
-            let succeeded = transactionRoll(seed: seed) < chance
-            updateEmployeePerformance(employeeID: handler.id, storeIndex: storeIndex) {
-                $0.handled += 1
-                if issueFound && !original.issueRevealed { $0.issuesFound += 1 }
-            }
-            awardEmployeeExperience(employeeID: handler.id, storeIndex: storeIndex, focus: .procurement, successful: succeeded)
-            recordSellerReview(
-                item: item,
-                offerPercent: offerPercent,
-                succeeded: succeeded,
-                serviceScore: (succeeded ? 68 : 50) + Int((handler.procurementComposite * 0.20).rounded())
-            )
-            if succeeded {
-                let dispositionPlan: InventoryDispositionPlan = .retail
-                cash -= total
-                stores[storeIndex].inventory.append(InventoryBatch(
-                    modelID: item.modelID,
-                    category: item.category,
-                    count: item.lotCount,
-                    averageCost: preview.price,
-                    quality: item.condition.quality,
-                    modelYear: item.modelYear,
-                    mileage: item.mileage,
-                    acquiredTurn: turn,
-                    vehicleIssue: item.hiddenIssue.map {
-                        VehicleIssueRecord(kind: $0, status: item.issueRevealed ? .disclosed : .hidden)
-                    },
-                    condition: item.condition,
-                    fault: item.fault,
-                    faultRevealed: item.faultRevealed,
-                    dispositionPlan: dispositionPlan
-                ))
-                if let suggested = item.suggestedProjectKind,
-                   let inventoryID = stores[storeIndex].inventory.last?.id {
-                    _ = startWorkshopProject(
-                        storeID: item.storeID,
-                        inventoryID: inventoryID,
-                        kind: suggested,
-                        fulfillment: .automatic
-                    )
-                }
-                recordVehicleAcquisition(
-                    storeID: item.storeID, source: .storePurchase, modelID: item.modelID,
-                    category: item.category, count: item.lotCount, unitCost: preview.price,
-                    cashImpact: total, modelYear: item.modelYear, mileage: item.mileage,
-                    quality: item.condition.quality, arrivalTurn: nil,
-                    dispositionPlan: dispositionPlan
-                )
-                simulationTransactionHandler?(SimulationVehicleTransaction(
-                    turn: turn,
-                    kind: .acquired,
-                    storeID: item.storeID,
-                    source: .storePurchase,
-                    category: item.category,
-                    count: item.lotCount,
-                    revenue: 0,
-                    cost: total,
-                    purchaseOrigin: item.origin
-                ))
-                procurementInstructions[instructionIndex].spentBudget += total
-                procurementInstructions[instructionIndex].acquiredCount += item.lotCount
-                procurementInstructions[instructionIndex].lastResult = "店舗買取で\(item.vehicleName)\(item.lotCount)台・\(total.currency)"
-                let purpose = stores[storeIndex].marketPolicy.targetPurpose
-                stores[storeIndex].expertise.add(
-                    category: item.category,
-                    purpose: purpose,
-                    source: .storePurchase,
-                    points: 1
-                )
-                companyExpertise.add(
-                    category: item.category,
-                    purpose: purpose,
-                    source: .storePurchase,
-                    points: 1
-                )
-                recordProcurementActivity(
-                    instructionID: instructionID,
-                    source: .storePurchase,
-                    acquiredCount: item.lotCount,
-                    spent: total,
-                    result: "取得"
-                )
-                updateEmployeePerformance(employeeID: handler.id, storeIndex: storeIndex) {
-                    $0.successes += 1
-                    $0.grossProfit += candidate.predictedUnitGrossProfit * item.lotCount
-                }
-                notes.append("\(stores[storeIndex].name)仕入指示：店舗買取で\(item.vehicleName)\(item.lotCount)台を取得")
-            } else {
-                procurementInstructions[instructionIndex].lastResult = "店舗買取の\(item.vehicleName)は交渉不成立"
-                recordProcurementActivity(
-                    instructionID: instructionID,
-                    source: .storePurchase,
-                    result: "交渉不成立"
-                )
-            }
-            purchaseCases.removeAll { $0.id == caseID }
-            return true
+        case .storePurchase:
+            // 店頭案件は AA 指示の予算を使わず、店頭買取方針でのみ決済する。
+            return false
 
         case .auction(let listingID, let maxPrice):
             guard let listing = auctionListings.first(where: { $0.id == listingID }) else { return false }
@@ -9413,21 +9685,31 @@ final class GameEngine: ObservableObject {
             return
         }
 
+        let sellerCount = purchaseCases.lazy.filter { $0.storeID == storeID }.count
+        var purchaseAttempts = 0
+        var purchasedCases = 0
         var performedInstructionIDs: Set<UUID> = []
         for handler in handlers {
+            var estimates = ProcurementEstimates()
             var remainingEffort = employeeWeeklyWorkCapacity(for: handler, assignment: .procurement)
             while remainingEffort > 0 {
+                let plan = buyingPlan(for: stores[storeIndex], handler: handler)
+                guard plan.funds > 0 else { break }
                 if let storePurchase = automaticStorePurchaseCandidate(
+                    plan: plan,
                     handler: handler,
                     storeIndex: storeIndex,
                     maximumWorkEffort: remainingEffort
                 ) {
+                    let spent = stores[storeIndex].storePurchasePolicy.spentBudget
                     if executeAutomaticStorePurchase(
                         storePurchase,
                         handler: handler,
                         storeIndex: storeIndex,
                         notes: &notes
                     ) {
+                        purchaseAttempts += 1
+                        if stores[storeIndex].storePurchasePolicy.spentBudget > spent { purchasedCases += 1 }
                         remainingEffort -= storePurchase.workEffort
                         updateEmployeePerformance(employeeID: handler.id, storeIndex: storeIndex) {
                             $0.workEffortUsed += storePurchase.workEffort
@@ -9440,6 +9722,8 @@ final class GameEngine: ObservableObject {
                     where instruction.status == .active && instruction.remainingBudget > 0 {
                     if let candidate = automaticProcurementCandidate(
                         for: instruction,
+                        estimates: &estimates,
+                        plan: plan,
                         handler: handler,
                         storeIndex: storeIndex,
                         maximumWorkEffort: remainingEffort
@@ -9466,22 +9750,28 @@ final class GameEngine: ObservableObject {
                 performedInstructionIDs.insert(selected.0.id)
             }
         }
+        if sellerCount > 0 && hasStorePurchaseBudget {
+            let unhandled = sellerCount - purchaseAttempts
+            notes.append("\(stores[storeIndex].name)の店舗買取：社員が\(purchaseAttempts)件交渉し、\(purchasedCases)件成立。条件・予算・工数などで\(unhandled)件見送り")
+        }
         let unmatched = activeInstructions.filter { instruction in
             !performedInstructionIDs.contains(instruction.id)
                 && procurementInstructions.first(where: { $0.id == instruction.id })?.status == .active
         }
+        let noFunds = automaticProcurementFunds < 30
+        let reason = noFunds ? "運転資金を確保するため見送り" : "在庫・仕入条件に合う車なし"
         for instruction in unmatched {
             if let index = procurementInstructions.firstIndex(where: { $0.id == instruction.id }) {
-                procurementInstructions[index].lastResult = "今週は条件一致なし"
+                procurementInstructions[index].lastResult = reason
             }
             recordProcurementActivity(
                 instructionID: instruction.id,
                 source: nil,
-                result: "条件一致なし"
+                result: reason
             )
         }
         if !unmatched.isEmpty {
-            notes.append("\(stores[storeIndex].name)仕入指示：今週は予算・車両条件に合う候補なし")
+            notes.append("\(stores[storeIndex].name)仕入指示：今週は入札なし。\(reason)")
         }
     }
 
@@ -9984,7 +10274,7 @@ final class GameEngine: ObservableObject {
                 continue
             }
             let seed = turn * 277 + listing.modelYear * 19 + listing.mileage / 500 + categoryIndex(listing.category) * 43
-            let rivalBid = auctionRivalBid(for: listing, seed: seed)
+            let rivalBid = rivalBid(in: auctionField(for: listing, usesRemainingPlan: true), seed: seed)
             let rivalPrice = rivalBid?.maxPrice
             let wonCompetition = bid.maxPrice >= (rivalPrice ?? listing.reservePrice)
             let status: AuctionBidResultStatus
@@ -10185,7 +10475,7 @@ final class GameEngine: ObservableObject {
                 continue
             }
             let seed = turn * 311 + listing.modelYear * 17 + listing.mileage / 500 + categoryIndex(listing.category) * 61
-            let rivalBid = networkAuctionRivalBid(for: listing, seed: seed)
+            let rivalBid = rivalBid(in: networkAuctionField(for: listing, usesRemainingPlan: true), seed: seed)
             let rivalPrice = rivalBid?.maxPrice
             let wonCompetition = bid.maxPrice >= (rivalPrice ?? listing.reservePrice)
             let status: AuctionBidResultStatus
@@ -10355,62 +10645,126 @@ final class GameEngine: ObservableObject {
         let maxPrice: Int
     }
 
-    private func auctionRivalBid(
-        for listing: AuctionListing,
-        seed: Int,
-        usesRemainingPlan: Bool = true
-    ) -> AuctionRivalBid? {
-        let namedBid = competitorAuctionBid(
-            for: listing,
-            seed: seed,
-            usesRemainingPlan: usesRemainingPlan
-        ).map { AuctionRivalBid(competitorIndex: $0.competitorIndex, maxPrice: $0.maxPrice) }
-        let marketBid = unaffiliatedWholesaleBid(
-            category: listing.category,
-            condition: listing.condition,
-            fault: listing.fault,
-            reservePrice: listing.reservePrice,
-            marketPrice: listing.marketPrice,
-            seed: seed + 4_099,
-            onlineRisk: false
-        ).map { AuctionRivalBid(competitorIndex: nil, maxPrice: $0) }
-        return [namedBid, marketBid].compactMap { $0 }.max { $0.maxPrice < $1.maxPrice }
+    // Only the rolls vary between samples. A real auction always builds a fresh
+    // field, so each purchase consumes the current cash, slots and inventory.
+    private struct AuctionField {
+        struct Bidder {
+            let index: Int
+            let limit: Int
+            let participation: Double
+            let baseWillingness: Double
+            let interestScale: Double
+        }
+        let bidders: [Bidder]
+        let wholesaleParticipation: Double
+        let reservePrice: Int
+        let marketPrice: Int
+        let online: Bool
     }
 
-    private func networkAuctionRivalBid(
-        for listing: NetworkAuctionListing,
-        seed: Int,
-        usesRemainingPlan: Bool = true
-    ) -> AuctionRivalBid? {
-        let namedBid = competitorNetworkAuctionBid(
-            for: listing,
-            seed: seed,
-            usesRemainingPlan: usesRemainingPlan
-        ).map { AuctionRivalBid(competitorIndex: $0.competitorIndex, maxPrice: $0.maxPrice) }
-        let marketBid = unaffiliatedWholesaleBid(
-            category: listing.category,
-            condition: listing.condition,
-            fault: listing.fault,
-            reservePrice: listing.reservePrice,
-            marketPrice: listing.marketPrice,
-            seed: seed + 5_033,
-            onlineRisk: true
-        ).map { AuctionRivalBid(competitorIndex: nil, maxPrice: $0) }
-        return [namedBid, marketBid].compactMap { $0 }.max { $0.maxPrice < $1.maxPrice }
+    private func auctionField(for listing: AuctionListing, usesRemainingPlan: Bool) -> AuctionField {
+        prepareField(category: listing.category, modelID: listing.modelID, condition: listing.condition,
+                     fault: listing.fault, reservePrice: listing.reservePrice, marketPrice: listing.marketPrice,
+                     costs: listing.lane.fee + listing.lane.shippingCost, online: false,
+                     usesRemainingPlan: usesRemainingPlan) { competitor in
+            competitorAuctionProfitCeiling(for: competitor, listing: listing)
+        }
     }
 
-    private func unaffiliatedWholesaleBid(
-        category: VehicleCategory,
-        condition: VehicleConditionProfile,
-        fault: MechanicalFaultSeverity,
-        reservePrice: Int,
-        marketPrice: Int,
-        seed: Int,
-        onlineRisk: Bool
-    ) -> Int? {
+    private func networkAuctionField(for listing: NetworkAuctionListing, usesRemainingPlan: Bool) -> AuctionField {
+        let repair = estimatedSourcingRepairCost(category: listing.category, fault: listing.fault,
+                                                condition: listing.condition, storeID: nil)
+        return prepareField(category: listing.category, modelID: listing.modelID, condition: listing.condition,
+                            fault: listing.fault, reservePrice: listing.reservePrice, marketPrice: listing.marketPrice,
+                            costs: listing.fee + listing.shippingCost, online: true,
+                            usesRemainingPlan: usesRemainingPlan) { competitor in
+            let retail = competitor.plotIDs.compactMap { plot(id: $0)?.district }.map { district in
+                vehicleRetailValue(modelID: listing.modelID, category: listing.category,
+                                   modelYear: listing.modelYear, mileage: listing.mileage,
+                                   quality: listing.quality, in: district)
+            }.max() ?? 0
+            return retail - repair - listing.fee - listing.shippingCost - max(12, retail / 10)
+        }
+    }
+
+    private func prepareField(
+        category: VehicleCategory, modelID: String, condition: VehicleConditionProfile,
+        fault: MechanicalFaultSeverity, reservePrice: Int, marketPrice: Int, costs: Int,
+        online: Bool, usesRemainingPlan: Bool, profitCeiling: (Competitor) -> Int
+    ) -> AuctionField {
+        let heat = competitorListingHeat(category: category)
+        let profiles = competitors.indices.compactMap { index in
+            competitorBidProfile(competitorIndex: index, category: category, condition: condition,
+                                 fault: fault, modelID: modelID, onlineRisk: online)
+                .map { (index: index, profile: $0) }
+        }
+        // As before, select the hot-listing favourite before checking cash.
+        let forced = competitorListingIsHot(category: category, heat: heat)
+            ? profiles.max(by: { $0.profile.score < $1.profile.score })?.index : nil
+        let bidders = profiles.compactMap { entry -> AuctionField.Bidder? in
+            let index = entry.index
+            let competitor = competitors[index]
+            let available = competitor.cash - costs
+            guard available >= reservePrice,
+                  competitorCanUseAuctionPlan(index: index, totalCost: reservePrice + costs,
+                                              usesRemainingPlan: usesRemainingPlan) else { return nil }
+            let limit = min(available, profitCeiling(competitor))
+            guard limit >= reservePrice else { return nil }
+            let chance = forced == index ? 1 : competitorBidParticipationChance(
+                competitorIndex: index, profile: entry.profile, heat: heat, onlineRisk: online, fault: fault
+            )
+            let match = competitor.category == category
+            let strategy = competitorAuctionStrategyFit(competitor, category: category)
+            let base = online ? 0.80 + (match ? 0.10 : strategy) : 0.78 + (match ? 0.09 : 0) + strategy
+            let specialty = match ? 1.7 : 1.0 + (competitor.targetInventoryShare[category] ?? 0) * 0.9
+            return AuctionField.Bidder(index: index, limit: limit, participation: chance,
+                                       baseWillingness: base, interestScale: specialty * (0.75 + competitor.strength * 0.25))
+        }
+        let wholesale = wholesaleParticipation(category: category, condition: condition, fault: fault,
+                                                heat: heat, onlineRisk: online)
+        return AuctionField(bidders: bidders, wholesaleParticipation: wholesale, reservePrice: reservePrice,
+                            marketPrice: marketPrice, online: online)
+    }
+
+    private func rivalBid(in field: AuctionField, seed: Int, namedOnly: Bool = false) -> AuctionRivalBid? {
+        var winner: AuctionRivalBid?
+        var bestInterest = 0.0
+        for bidder in field.bidders {
+            let index = bidder.index
+            let rollSeed = field.online ? seed + index * 991 + 97 : seed + index * 997 + 83
+            guard marketRoll(seed: rollSeed) < bidder.participation else { continue }
+            let price: Int
+            let interest: Double
+            if field.online {
+                interest = 0
+                let variation = marketRoll(seed: seed + index * 53 + 11) * 0.24
+                let willingness = min(1.22, max(0.76, bidder.baseWillingness + variation))
+                price = min(bidder.limit, Int(Double(field.marketPrice) * willingness))
+            } else {
+                interest = bidder.interestScale * (0.82 + marketRoll(seed: seed + index * 31) * 0.36)
+                let variation = marketRoll(seed: seed + index * 47 + 19) * 0.22
+                let willingness = min(1.24, max(0.78, bidder.baseWillingness + variation + min(0.05, interest / 50)))
+                price = min(bidder.limit, Int((Double(field.marketPrice) * willingness).rounded()))
+            }
+            guard price >= field.reservePrice else { continue }
+            if let winner, price < winner.maxPrice || (price == winner.maxPrice && interest <= bestInterest) { continue }
+            winner = AuctionRivalBid(competitorIndex: index, maxPrice: price)
+            bestInterest = interest
+        }
+        if !namedOnly, let price = unaffiliatedWholesaleBid(field: field, seed: seed + (field.online ? 5_033 : 4_099)),
+           price > (winner?.maxPrice ?? Int.min) {
+            return AuctionRivalBid(competitorIndex: nil, maxPrice: price)
+        }
+        return winner
+    }
+
+    private func wholesaleParticipation(
+        category: VehicleCategory, condition: VehicleConditionProfile, fault: MechanicalFaultSeverity,
+        heat: Double, onlineRisk: Bool
+    ) -> Double {
         // 一般流通の匿名業者は、専門設備が必要な重大故障・不動車には参加しない。
         // それらは従来どおり、整備環境と専門方針を持つ名前付き競合だけが判断する。
-        guard fault != .major, fault != .immobile else { return nil }
+        guard fault != .major, fault != .immobile else { return 0 }
         let categoryInterest: Double = switch category {
         case .kei: 0.48
         case .compact: 0.44
@@ -10428,147 +10782,28 @@ final class GameEngine: ObservableObject {
         case .immobile: 0.34
         }
         let onlineFactor = onlineRisk ? 0.78 : 1.0
-        let demandFactor = min(1.35, max(0.70, competitorListingHeat(category: category)))
-        let participation = min(
+        let demandFactor = min(1.35, max(0.70, heat))
+        return min(
             0.88,
             max(0.06, categoryInterest * conditionFactor * faultFactor * onlineFactor * demandFactor)
         )
-        guard transactionRoll(seed: seed) < participation else { return nil }
+    }
+
+    private func unaffiliatedWholesaleBid(field: AuctionField, seed: Int) -> Int? {
+        guard marketRoll(seed: seed) < field.wholesaleParticipation else { return nil }
+        let reservePrice = field.reservePrice
+        let marketPrice = field.marketPrice
 
         // 名前付き競合の在庫枠とは別に、会場には市外の業者も参加する。
         // 開始価格と業者間相場の間で上限を作り、最低額の一律100%を防ぐ。
-        let priceRoll = transactionRoll(seed: seed + 1_321)
+        let priceRoll = marketRoll(seed: seed + 1_321)
         let marketCeiling = max(
             reservePrice + 1,
             Int((Double(marketPrice) * (0.90 + priceRoll * 0.16)).rounded())
         )
         let span = max(1, marketCeiling - reservePrice)
-        let aggressiveness = 0.18 + transactionRoll(seed: seed + 2_357) * 0.82
+        let aggressiveness = 0.18 + marketRoll(seed: seed + 2_357) * 0.82
         return reservePrice + max(1, Int((Double(span) * aggressiveness).rounded()))
-    }
-
-    private func competitorAuctionBid(
-        for listing: AuctionListing,
-        seed: Int,
-        usesRemainingPlan: Bool = true
-    ) -> (competitorIndex: Int, maxPrice: Int)? {
-        let heat = competitorListingHeat(category: listing.category)
-        let profiles = competitors.indices.compactMap { competitorIndex in
-            competitorBidProfile(
-                competitorIndex: competitorIndex,
-                category: listing.category,
-                condition: listing.condition,
-                fault: listing.fault,
-                modelID: listing.modelID,
-                onlineRisk: false
-            ).map { (competitorIndex: competitorIndex, profile: $0) }
-        }
-        let forcedCompetitor = competitorListingIsHot(category: listing.category, heat: heat)
-            ? profiles.max(by: { $0.profile.score < $1.profile.score })?.competitorIndex
-            : nil
-
-        let bids = profiles.compactMap { entry -> (competitorIndex: Int, maxPrice: Int, interest: Double)? in
-            let competitorIndex = entry.competitorIndex
-            let competitor = competitors[competitorIndex]
-            let availableCash = competitor.cash - listing.lane.fee - listing.lane.shippingCost
-            guard availableCash >= listing.reservePrice else { return nil }
-            guard competitorCanUseAuctionPlan(
-                index: competitorIndex,
-                totalCost: listing.reservePrice + listing.lane.fee + listing.lane.shippingCost,
-                usesRemainingPlan: usesRemainingPlan
-            ) else { return nil }
-            let profitCeiling = competitorAuctionProfitCeiling(for: competitor, listing: listing)
-            guard profitCeiling >= listing.reservePrice else { return nil }
-            let participates = forcedCompetitor == competitorIndex
-                || transactionRoll(seed: seed + competitorIndex * 997 + 83)
-                    < competitorBidParticipationChance(
-                        competitorIndex: competitorIndex,
-                        profile: entry.profile,
-                        heat: heat,
-                        onlineRisk: false,
-                        fault: listing.fault
-                    )
-            guard participates else { return nil }
-            let interest = competitorAuctionInterest(competitor, listing: listing, seed: seed + competitorIndex * 31)
-            let categoryFit = competitor.category == listing.category ? 0.09 : 0
-            let strategyFit = competitorAuctionStrategyFit(competitor, category: listing.category)
-            let variation = transactionRoll(seed: seed + competitorIndex * 47 + 19) * 0.22
-            let willingness = min(1.24, max(0.78, 0.78 + categoryFit + strategyFit + variation + min(0.05, interest / 50)))
-            let marketLimitedBid = Int((Double(listing.marketPrice) * willingness).rounded())
-            let maxPrice = min(availableCash, min(profitCeiling, marketLimitedBid))
-            guard maxPrice >= listing.reservePrice else { return nil }
-            return (competitorIndex, maxPrice, interest)
-        }
-        return bids.max {
-            $0.maxPrice == $1.maxPrice ? $0.interest < $1.interest : $0.maxPrice < $1.maxPrice
-        }.map { ($0.competitorIndex, $0.maxPrice) }
-    }
-
-    private func competitorNetworkAuctionBid(
-        for listing: NetworkAuctionListing,
-        seed: Int,
-        usesRemainingPlan: Bool = true
-    ) -> (competitorIndex: Int, maxPrice: Int)? {
-        let heat = competitorListingHeat(category: listing.category)
-        let profiles = competitors.indices.compactMap { competitorIndex in
-            competitorBidProfile(
-                competitorIndex: competitorIndex,
-                category: listing.category,
-                condition: listing.condition,
-                fault: listing.fault,
-                modelID: listing.modelID,
-                onlineRisk: true
-            ).map { (competitorIndex: competitorIndex, profile: $0) }
-        }
-        let forcedCompetitor = competitorListingIsHot(category: listing.category, heat: heat)
-            ? profiles.max(by: { $0.profile.score < $1.profile.score })?.competitorIndex
-            : nil
-
-        let bids = profiles.compactMap { entry -> (competitorIndex: Int, maxPrice: Int)? in
-            let competitorIndex = entry.competitorIndex
-            let competitor = competitors[competitorIndex]
-            let availableCash = competitor.cash - listing.fee - listing.shippingCost
-            guard availableCash >= listing.reservePrice else { return nil }
-            guard competitorCanUseAuctionPlan(
-                index: competitorIndex,
-                totalCost: listing.reservePrice + listing.fee + listing.shippingCost,
-                usesRemainingPlan: usesRemainingPlan
-            ) else { return nil }
-            let retail = competitor.plotIDs.compactMap { plot(id: $0)?.district }.map { district in
-                vehicleRetailValue(
-                    modelID: listing.modelID,
-                    category: listing.category,
-                    modelYear: listing.modelYear,
-                    mileage: listing.mileage,
-                    quality: listing.quality,
-                    in: district
-                )
-            }.max() ?? 0
-            let repair = estimatedSourcingRepairCost(
-                category: listing.category,
-                fault: listing.fault,
-                condition: listing.condition,
-                storeID: nil
-            )
-            let ceiling = retail - repair - listing.fee - listing.shippingCost - max(12, retail / 10)
-            guard ceiling >= listing.reservePrice else { return nil }
-            let participates = forcedCompetitor == competitorIndex
-                || transactionRoll(seed: seed + competitorIndex * 991 + 97)
-                    < competitorBidParticipationChance(
-                        competitorIndex: competitorIndex,
-                        profile: entry.profile,
-                        heat: heat,
-                        onlineRisk: true,
-                        fault: listing.fault
-                    )
-            guard participates else { return nil }
-            let fit = competitor.category == listing.category ? 0.10 : competitorAuctionStrategyFit(competitor, category: listing.category)
-            let variation = transactionRoll(seed: seed + competitorIndex * 53 + 11) * 0.24
-            let willingness = min(1.22, max(0.76, 0.80 + fit + variation))
-            let maxPrice = min(availableCash, min(ceiling, Int(Double(listing.marketPrice) * willingness)))
-            return maxPrice >= listing.reservePrice ? (competitorIndex, maxPrice) : nil
-        }
-        return bids.max { $0.maxPrice < $1.maxPrice }
     }
 
     private typealias CompetitorBidProfile = (
@@ -10777,13 +11012,6 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    private func competitorAuctionInterest(_ competitor: Competitor, listing: AuctionListing, seed: Int) -> Double {
-        let followedShare = competitor.targetInventoryShare[listing.category] ?? 0
-        let specialty = competitor.category == listing.category ? 1.7 : 1.0 + followedShare * 0.9
-        let scale = 0.75 + competitor.strength * 0.25
-        return specialty * scale * (0.82 + transactionRoll(seed: seed) * 0.36)
-    }
-
     func recordCompetitorAuctionPurchase(listing: AuctionListing, competitorIndex: Int, hammerPrice: Int, purchasedTurn: Int) {
         guard competitors.indices.contains(competitorIndex) else { return }
         let totalCost = hammerPrice + listing.lane.fee + listing.lane.shippingCost
@@ -10915,9 +11143,11 @@ final class GameEngine: ObservableObject {
         var purchaseCounts: [UUID: Int] = [:]
         for listing in listings.prefix(7) {
             let seed = resolvingTurn * 359 + listing.modelYear * 17 + listing.mileage / 1_000
-            guard let rivalBid = competitorAuctionBid(for: listing, seed: seed) else { continue }
-            recordCompetitorAuctionPurchase(listing: listing, competitorIndex: rivalBid.competitorIndex, hammerPrice: rivalBid.maxPrice, purchasedTurn: resolvingTurn)
-            purchaseCounts[competitors[rivalBid.competitorIndex].id, default: 0] += 1
+            let field = auctionField(for: listing, usesRemainingPlan: true)
+            guard let bid = rivalBid(in: field, seed: seed, namedOnly: true),
+                  let index = bid.competitorIndex else { continue }
+            recordCompetitorAuctionPurchase(listing: listing, competitorIndex: index, hammerPrice: bid.maxPrice, purchasedTurn: resolvingTurn)
+            purchaseCounts[competitors[index].id, default: 0] += 1
             auctionListings.removeAll { $0.id == listing.id }
         }
         guard !purchaseCounts.isEmpty,
@@ -10926,30 +11156,38 @@ final class GameEngine: ObservableObject {
         notes.append("市場調査：今週の競合AA仕入れは\(summary)")
     }
 
-    private func settleAuctionConsignments(notes: inout [String]) {
-        for index in auctionConsignments.indices { auctionConsignments[index].monthsRemaining -= 1 }
-        let settled = auctionConsignments.filter { $0.monthsRemaining <= 0 }
-        for order in settled {
-            let variation = 94 + ((turn * 13 + order.count * 7 + categoryIndex(order.category)) % 15)
-            let proceeds = max(0, order.expectedUnitPrice * order.count * variation / 100 - order.lane.fee * order.count)
-            cash += proceeds
-            if let store = stores.first(where: { $0.id == order.storeID }) {
-                let modelID = order.modelID ?? vehicleModel(for: order.category, seed: turn + order.category.purchaseCost).id
-                let batch = InventoryBatch(
-                    modelID: modelID, category: order.category, count: order.count,
-                    averageCost: order.unitBookCost, quality: 0.75,
-                    modelYear: year, mileage: 0, acquiredTurn: turn,
-                    productState: order.productState
-                )
-                recordVehicleSale(
-                    storeID: store.id, batch: batch, count: order.count,
-                    channel: "AA出品", unitPrice: proceeds / max(1, order.count),
-                    totalCashImpact: proceeds
-                )
+    private func settleAuctionConsignments(notes: inout [String]) -> (proceeds: Int, sold: Int) {
+        var receipts = 0
+        var sold = 0
+        for order in auctionConsignments {
+            guard let index = stores.firstIndex(where: { $0.id == order.storeID }) else { continue }
+            let store = stores[index]
+            let unit = order.vehicle
+            let quote = consignmentQuote(for: unit, store: store, inspected: true)
+            let seed = turn * 49_979 + store.plotID * 827 + unit.modelYear * 61
+                + unit.mileage * 13 + categoryIndex(unit.category) * 101 + unit.acquiredTurn * 31
+            guard store.isOperational, quote.proceeds > 0, marketRoll(seed: seed) < quote.saleChance else {
+                stores[index].inventory.append(unit)
+                notes.append("出品車 \(unit.vehicleName) は流札し、元の店舗へ戻りました")
+                continue
             }
-            notes.append("\(order.lane.name)への出品車 \(order.vehicleName)\(order.count)台が成約し、\(proceeds.currency)を受け取りました")
-            auctionConsignments.removeAll { $0.id == order.id }
+            let hammer = Double(quote.proceeds + order.lane.fee) * (0.92 + marketRoll(seed: seed + 139) * 0.16)
+            let net = max(1, Int(hammer) - order.lane.fee)
+            // 手数料控除後の売上と簿価を店舗別PLへ。入金は週末の売上回収で一度だけ行う。
+            stores[index].pendingManualSales += 1
+            stores[index].pendingManualRevenue += net
+            stores[index].pendingManualCOGS += unit.averageCost
+            receipts += net
+            sold += 1
+            recordVehicleSale(storeID: store.id, batch: unit, count: 1, channel: "AA出品", unitPrice: net, totalCashImpact: net)
+            simulationTransactionHandler?(SimulationVehicleTransaction(
+                turn: turn, kind: .sold, storeID: store.id, source: nil,
+                category: unit.category, count: 1, revenue: net, cost: unit.averageCost
+            ))
+            notes.append("出品車 \(unit.vehicleName) が成約。手取り\(net.currency)、損益\((net - unit.averageCost).currency)")
         }
+        auctionConsignments.removeAll()
+        return (receipts, sold)
     }
 
     private func addInventory(
@@ -10995,14 +11233,21 @@ final class GameEngine: ObservableObject {
         }
     }
 
+    private var availableListingCombinations: [(category: VehicleCategory, origin: VehicleOrigin)] {
+        VehicleCategory.allCases.flatMap { category in
+            availableOrigins(for: category)
+                .sorted { $0.rawValue < $1.rawValue }
+                .map { (category: category, origin: $0) }
+        }
+    }
+
     private func generateAuctionListings() {
         let targetCount = 72
-        if turn > 0 {
-            auctionListings.removeAll()
-        }
+        var listings = turn > 0 ? [] : auctionListings
+        listings.reserveCapacity(targetCount)
         let legendary = VehicleCatalog.rareClassics.first { $0.collectorRarity == .legendary }
         let legendaryDue = turn > 0 && (turn + abs(simulationSeed % 24)).isMultiple(of: 24)
-        let legendaryAlreadyListed = auctionListings.contains {
+        let legendaryAlreadyListed = listings.contains {
             VehicleCatalog.entry(id: $0.modelID)?.collectorRarity == .legendary
         }
         if legendaryDue, !legendaryAlreadyListed, let model = legendary {
@@ -11020,7 +11265,7 @@ final class GameEngine: ObservableObject {
                 quality: vehicleState.condition.quality,
                 in: .downtown
             )
-            auctionListings.append(AuctionListing(
+            listings.append(AuctionListing(
                 id: UUID(),
                 lane: .premium,
                 modelID: model.id,
@@ -11042,20 +11287,16 @@ final class GameEngine: ObservableObject {
                 detail: "\(model.fullName)が都心プレミアAAへ出品されました"
             ))
         }
-        while auctionListings.count < targetCount {
-            let index = auctionListings.count + turn * 5
-            let availableCombinations = VehicleCategory.allCases.flatMap { category in
-                availableOrigins(for: category)
-                    .sorted { $0.rawValue < $1.rawValue }
-                    .map { (category: category, origin: $0) }
+        var missing = availableListingCombinations.filter { combination in
+            !listings.contains {
+                $0.category == combination.category
+                    && VehicleCatalog.entry(id: $0.modelID)?.origin == combination.origin
+                    && VehicleCatalog.entry(id: $0.modelID)?.isRareClassic == false
             }
-            let missingCombination = availableCombinations.first { combination in
-                !auctionListings.contains {
-                    $0.category == combination.category
-                        && VehicleCatalog.entry(id: $0.modelID)?.origin == combination.origin
-                        && VehicleCatalog.entry(id: $0.modelID)?.isRareClassic == false
-                }
-            }
+        }
+        while listings.count < targetCount {
+            let index = listings.count + turn * 5
+            let missingCombination = missing.first
             var lane = AuctionLane.allCases[index % AuctionLane.allCases.count]
             let categories: [VehicleCategory]
             switch lane {
@@ -11186,7 +11427,7 @@ final class GameEngine: ObservableObject {
             let seller = isRareClassicListing
                 ? "コレクター放出・現状渡し"
                 : lane == .premium ? "輸入車正規店・下取車" : (index.isMultiple(of: 3) ? "法人リース" : "中古車業者")
-            auctionListings.append(AuctionListing(
+            listings.append(AuctionListing(
                 id: UUID(),
                 lane: lane,
                 modelID: model.id,
@@ -11201,7 +11442,11 @@ final class GameEngine: ObservableObject {
                 seller: seller,
                 createdTurn: turn
             ))
+            if !model.isRareClassic {
+                missing.removeAll { $0.category == category && $0.origin == model.origin }
+            }
         }
+        auctionListings = listings
     }
 
     private func auctionLane(for model: VehicleCatalogEntry) -> AuctionLane {
@@ -11257,22 +11502,17 @@ final class GameEngine: ObservableObject {
 
     private func generateNetworkAuctionListings() {
         let targetCount = 144
-        if turn > 0 {
-            networkAuctionListings.removeAll()
+        var listings = turn > 0 ? [] : networkAuctionListings
+        listings.reserveCapacity(targetCount)
+        var missing = availableListingCombinations.filter { combination in
+            !listings.contains {
+                $0.category == combination.category
+                    && VehicleCatalog.entry(id: $0.modelID)?.origin == combination.origin
+            }
         }
-        while networkAuctionListings.count < targetCount {
-            let index = networkAuctionListings.count + turn * 7
-            let availableCombinations = VehicleCategory.allCases.flatMap { category in
-                availableOrigins(for: category)
-                    .sorted { $0.rawValue < $1.rawValue }
-                    .map { (category: category, origin: $0) }
-            }
-            let missingCombination = availableCombinations.first { combination in
-                !networkAuctionListings.contains {
-                    $0.category == combination.category
-                        && VehicleCatalog.entry(id: $0.modelID)?.origin == combination.origin
-                }
-            }
+        while listings.count < targetCount {
+            let index = listings.count + turn * 7
+            let missingCombination = missing.first
             let category = missingCombination?.category
                 ?? VehicleCategory.allCases[(index * 5 + turn) % VehicleCategory.allCases.count]
             let model = vehicleModel(
@@ -11339,7 +11579,7 @@ final class GameEngine: ObservableObject {
                 - pricingShippingCost
             let reserve = max(10, reserveTarget)
             let market = max(reserve, marketTarget)
-            networkAuctionListings.append(NetworkAuctionListing(
+            listings.append(NetworkAuctionListing(
                 id: UUID(),
                 modelID: model.id,
                 category: category,
@@ -11357,19 +11597,18 @@ final class GameEngine: ObservableObject {
                 kind: kind,
                 createdTurn: turn
             ))
+            missing.removeAll { $0.category == category && $0.origin == model.origin }
         }
+        networkAuctionListings = listings
     }
 
     private func save() {
         refreshGuideProgress()
-        guard persistenceEnabled else { return }
-        var snapshot = SaveData(year: year, month: month, weekOfMonth: weekOfMonth, turn: turn, cash: cash, debt: debt, companyValue: companyValue, districts: districts, plots: plots, stores: stores, competitors: competitors, reports: reports, monthlyReports: monthlyReports, purchaseCases: purchaseCases, customerCustomizationOrders: customerCustomizationOrders, buyerLeads: buyerLeads, cityEvents: cityEvents, auctionListings: auctionListings, bidReservations: bidReservations, auctionBidResults: auctionBidResults, networkAuctionListings: networkAuctionListings, networkAuctionBidReservations: networkAuctionBidReservations, networkAuctionBidResults: networkAuctionBidResults, procurementInstructions: procurementInstructions, competitorAuctionPurchases: competitorAuctionPurchases, inboundShipments: inboundShipments, auctionConsignments: auctionConsignments, pendingCustomerClaims: pendingCustomerClaims, finance: finance, unlockedFeatures: unlockedFeatures, regionalOperations: regionalOperations, intercityShipments: intercityShipments, nationalBrandStrength: nationalBrandStrength, gasolinePrice: gasolinePrice, nikkeiAverage: nikkeiAverage, classicMarketIndex: classicMarketIndex, marketDemandIndex: marketDemandIndex, economicState: economicState, economicHistory: economicHistory, scheduledEconomicEvents: scheduledEconomicEvents, activeEconomicEvents: activeEconomicEvents, careerStatistics: careerStatistics, priceWarChallenges: priceWarChallenges, tutorialStep: tutorialStep, tutorialPlotID: tutorialPlotID, financialDistressWeeks: financialDistressWeeks, companyExpertise: companyExpertise, corporateOpportunities: corporateOpportunities, segmentMarkets: segmentMarkets, segmentTrends: segmentTrends, marketSignals: marketSignals, newspaperIssues: newspaperIssues, pendingVehicleTransactions: pendingVehicleTransactions, simulationSeed: simulationSeed, openSegmentWeek: openSegmentWeek, guide: guide, ownerWorkEffortUsed: ownerWorkEffortUsed)
-        snapshot.mapID = CityMapDefinition.suihama.id
-        if let data = try? JSONEncoder().encode(snapshot) {
-            UserDefaults.standard.set(data, forKey: Self.saveKey)
-            pendingSave = snapshot
-            hasSaveData = true
-        }
+        guard persistenceEnabled, !isAdvancingWeek else { return }
+        let snapshot = SaveData(mapID: CityMapDefinition.suihama.id, year: year, month: month, weekOfMonth: weekOfMonth, turn: turn, cash: cash, debt: debt, companyValue: companyValue, districts: districts, plots: plots, stores: stores, competitors: competitors, reports: reports, monthCloses: monthlyReports.map(MonthClose.init), purchaseCases: purchaseCases, customerCustomizationOrders: customerCustomizationOrders, buyerLeads: buyerLeads, cityEvents: cityEvents, auctionListings: auctionListings, bidReservations: bidReservations, auctionBidResults: auctionBidResults, networkAuctionListings: networkAuctionListings, networkAuctionBidReservations: networkAuctionBidReservations, networkAuctionBidResults: networkAuctionBidResults, procurementInstructions: procurementInstructions, competitorAuctionPurchases: competitorAuctionPurchases, inboundShipments: inboundShipments, auctionConsignments: auctionConsignments, pendingCustomerClaims: pendingCustomerClaims, finance: finance, unlockedFeatures: unlockedFeatures, regionalOperations: regionalOperations, intercityShipments: intercityShipments, nationalBrandStrength: nationalBrandStrength, gasolinePrice: gasolinePrice, nikkeiAverage: nikkeiAverage, classicMarketIndex: classicMarketIndex, marketDemandIndex: marketDemandIndex, economicState: economicState, economicHistory: economicHistory, scheduledEconomicEvents: scheduledEconomicEvents, activeEconomicEvents: activeEconomicEvents, careerStatistics: careerStatistics, priceWarChallenges: priceWarChallenges, tutorialStep: tutorialStep, tutorialPlotID: tutorialPlotID, financialDistressWeeks: financialDistressWeeks, companyExpertise: companyExpertise, corporateOpportunities: corporateOpportunities, segmentMarkets: segmentMarkets, segmentTrends: segmentTrends, marketSignals: marketSignals, newspaperIssues: newspaperIssues, pendingVehicleTransactions: pendingVehicleTransactions, simulationSeed: simulationSeed, openSegmentWeek: openSegmentWeek, guide: guide, ownerWorkEffortUsed: ownerWorkEffortUsed)
+        pendingSave = snapshot
+        if !hasSaveData { hasSaveData = true }
+        Self.enqueueSave(snapshot)
     }
 
     private func prepareDemoCompany() {
@@ -11629,7 +11868,7 @@ final class GameEngine: ObservableObject {
         let desiredGrade = requestedSpecialtyGrade(for: key, seed: seed + 263)
         registerSegmentDemand(key)
         let preference: BuyerVehiclePreference = .category(category)
-        guard let storeID = assignedStore(
+        let destination = assignedStore(
             in: district,
             buyerPreference: preference,
             buyerPurpose: purpose,
@@ -11637,8 +11876,11 @@ final class GameEngine: ObservableObject {
             buyerGrade: desiredGrade,
             sellerCategory: nil,
             seed: seed
-        ) else {
-            if !competitorHandlesBuyer(category: category, purpose: purpose, productKind: productKind, desiredGrade: desiredGrade, district: district, seed: seed) {
+        )
+        guard case .player(let storeID) = destination else {
+            if case .deferred = destination {
+                registerSegmentUnmet(key)
+            } else if !competitorHandlesBuyer(category: category, purpose: purpose, productKind: productKind, desiredGrade: desiredGrade, district: district, seed: seed) {
                 registerSegmentUnmet(key)
             }
             return
@@ -11719,8 +11961,11 @@ final class GameEngine: ObservableObject {
             for offset in 0..<weeklySellerPool(in: kind) {
                 let seed = turn * 11_003 + districtIndex * 1_009 + offset * 67 + 41
                 let category = sellerCategory(in: kind, seed: seed + 31)
-                guard let storeID = assignedStore(in: kind, buyerPreference: nil, buyerPurpose: nil, buyerProductKind: nil, sellerCategory: category, seed: seed) else {
-                    competitorHandlesSeller(category: category, district: kind, seed: seed)
+                let destination = assignedStore(in: kind, buyerPreference: nil, buyerPurpose: nil, buyerProductKind: nil, sellerCategory: category, seed: seed)
+                guard case .player(let storeID) = destination else {
+                    if case .competitor = destination {
+                        competitorHandlesSeller(category: category, district: kind, seed: seed)
+                    }
                     continue
                 }
                 guard
@@ -12059,6 +12304,12 @@ final class GameEngine: ObservableObject {
         }
     }
 
+    private enum VisitDestination {
+        case player(UUID)
+        case competitor
+        case deferred
+    }
+
     private func assignedStore(
         in kind: DistrictKind,
         buyerPreference: BuyerVehiclePreference?,
@@ -12067,9 +12318,9 @@ final class GameEngine: ObservableObject {
         buyerGrade: SpecialtyProductGrade? = nil,
         sellerCategory: VehicleCategory?,
         seed: Int
-    ) -> UUID? {
+    ) -> VisitDestination {
         let forSeller = sellerCategory != nil
-        var choices: [(storeID: UUID?, weight: Double)] = []
+        var choices: [(destination: VisitDestination, weight: Double)] = []
         for store in stores where store.isOperational && plot(id: store.plotID)?.district == kind {
             guard let storePlot = plot(id: store.plotID) else { continue }
             let weight: Double
@@ -12105,7 +12356,7 @@ final class GameEngine: ObservableObject {
                         ? 1 + min(0.60, Double(matchingInventory) * 0.16)
                         : (policyFit ? 0.32 : 0.05)
                 } else {
-                    nicheReadiness = 1 + min(0.18, Double(matchingInventory) * 0.03)
+                    nicheReadiness = matchingInventory == 0 ? 0.65 : 1.18 + min(0.15, Double(matchingInventory) * 0.03)
                 }
                 let repositioning = store.marketRepositioningWeeks > 0
                     ? (store.marketRepositioningWeeks == 2 ? 0.60 : 0.80)
@@ -12126,28 +12377,27 @@ final class GameEngine: ObservableObject {
                     * referral
                     * specialtyBrand
             }
-            choices.append((store.id, weight))
+            choices.append((.player(store.id), weight))
         }
         for competitor in competitors {
             for competitorPlot in competitor.plotIDs.compactMap({ plot(id: $0) }) where competitorPlot.district == kind {
                 let weight = forSeller
                     ? competitor.strength * competitorPlot.visibility * competitorPlot.access * competitorPlot.traffic
                     : competitorMarketWeight(competitor, plot: competitorPlot)
-                choices.append((nil, max(0.05, weight)))
+                choices.append((.competitor, max(0.05, weight)))
             }
         }
-        let total = choices.reduce(0.0) { $0 + $1.weight }
-        guard total > 0 else { return nil }
-        var cursor = transactionRoll(seed: seed) * total
+        let total = choices.reduce(deferredVisitWeight) { $0 + $1.weight }
+        var cursor = marketRoll(seed: seed) * total
         for choice in choices {
             cursor -= choice.weight
-            if cursor <= 0 { return choice.storeID }
+            if cursor < 0 { return choice.destination }
         }
-        return choices.last?.storeID
+        return .deferred
     }
 
     private func sellerConditionBand(seed: Int) -> VehicleConditionBand {
-        let roll = transactionRoll(seed: seed + 149)
+        let roll = marketRoll(seed: seed + 149)
         if roll < 0.14 { return .faulty }
         if roll < 0.34 { return .rough }
         return .normal
@@ -12234,6 +12484,7 @@ final class GameEngine: ObservableObject {
     @discardableResult
     private func competitorFulfillsBuyerLead(_ lead: BuyerLead) -> Bool {
         guard let offer = lead.competitorOffer,
+              budgetAcceptance(payment: offer.price, lead: lead) > 0,
               let competitorIndex = competitors.firstIndex(where: { $0.id == offer.competitorID }) else { return false }
         for branchIndex in competitors[competitorIndex].branches.indices {
             guard let bucketIndex = competitors[competitorIndex].branches[branchIndex].inventory.firstIndex(where: {
@@ -12290,7 +12541,7 @@ final class GameEngine: ObservableObject {
             return (category, max(0.05, demand * economyMultiplier * broadDemand))
         }
         let total = weighted.reduce(0.0) { $0 + $1.1 }
-        var cursor = transactionRoll(seed: seed) * total
+        var cursor = marketRoll(seed: seed) * total
         for (category, weight) in weighted {
             cursor -= weight
             if cursor <= 0 { return category }
@@ -12323,7 +12574,7 @@ final class GameEngine: ObservableObject {
             )
         }
         let total = weighted.reduce(0.0) { $0 + $1.1 }
-        var cursor = transactionRoll(seed: seed) * total
+        var cursor = marketRoll(seed: seed) * total
         for (category, weight) in weighted {
             cursor -= weight
             if cursor <= 0 { return category }
@@ -12333,6 +12584,42 @@ final class GameEngine: ObservableObject {
 
     private func leadPreference(in kind: DistrictKind, seed: Int) -> BuyerVehiclePreference {
         return .category(leadCategory(in: kind, seed: seed))
+    }
+
+    // 店頭・掲載車を見て訪れた客。既存の地域需要の一部だけを振り分け、
+    // 予算は店舗の値札ではなく同等車の小売相場で決める。
+    private func listingInquiry(
+        storeID: UUID, category: VehicleCategory, district: DistrictKind,
+        income: Double, purpose: CustomerPurpose?, seed: Int
+    ) -> BuyerLead? {
+        let opening = max(0, 1 - Double(turn) / 48)
+        let localDemand = vehicleDemand(category, in: district)
+        let inquiryRate = 0.23 + 0.10 * opening + max(0, localDemand - 0.85) * 0.08
+        guard marketRoll(seed: seed + 821) < min(0.42, inquiryRate),
+              let store = stores.first(where: { $0.id == storeID }) else { return nil }
+        let options = store.inventory.filter {
+            $0.category == category && !$0.isInWorkshop && !$0.isReserved && $0.count > 0
+                && marketProductMatches(actual: marketProductKind(for: $0), desired: .standard)
+                && $0.fault != .immobile && $0.fault != .major
+        }
+        guard !options.isEmpty else { return nil }
+        let unit = options[Int(marketRoll(seed: seed + 823) * Double(options.count))]
+        let retail = vehicleRetailValue(modelID: unit.modelID, category: category, modelYear: unit.modelYear,
+                                        mileage: unit.mileage, quality: unit.quality, in: district)
+        let pricePressure = min(1, Double(category.purchaseCost) * 2.0 / Double(max(1, retail)))
+        guard marketRoll(seed: seed + 829) < pricePressure else { return nil }
+        let budget = Double(retail) * (0.89 + marketRoll(seed: seed + 839) * 0.27) * income
+        let preference: BuyerVehiclePreference = marketRoll(seed: seed + 853) < 0.45 ? .exactModel(unit.modelID) : .category(category)
+        let purpose = purpose ?? defaultCustomerPurpose(for: category, seed: seed + 857)
+        return BuyerLead(
+            id: UUID(), storeID: storeID, preference: preference, budget: max(30, Int(budget)),
+            minimumQuality: max(0.65, min(0.90, unit.quality - 0.07 + marketRoll(seed: seed + 859) * 0.10)),
+            minimumModelYear: unit.modelYear - Int(marketRoll(seed: seed + 863) * 3),
+            maximumMileage: max(10_000, unit.mileage + Int(marketRoll(seed: seed + 877) * 30_000) - 5_000),
+            priceSensitivity: 0.85 + marketRoll(seed: seed + 881) * 0.4, generatedTurn: turn,
+            purpose: purpose, competitorOffer: bestCompetitorSaleOffer(category: category, purpose: purpose,
+                district: district, productKind: .standard, desiredGrade: nil)
+        )
     }
 
     private func makeBuyerLead(
@@ -12352,6 +12639,11 @@ final class GameEngine: ObservableObject {
                 + (economicState.creditAvailabilityIndex - 1) * 0.25
                 + (localIncome - 1) * 0.20
         ))
+        if productKind == .standard, let category = preference.category,
+           let lead = listingInquiry(storeID: storeID, category: category, district: localDistrict,
+                                     income: incomeBudgetFactor, purpose: requestedPurpose, seed: seed) {
+            return lead
+        }
         let resolvedPreference = productKind == .collector
             ? collectorBuyerPreference(category: preference.category ?? .sports, seed: seed + 401)
             : detailedBuyerPreference(from: preference, seed: seed + 401)
@@ -12362,12 +12654,12 @@ final class GameEngine: ObservableObject {
         let priceSensitivity: Double
         switch resolvedPreference {
         case .category(let category):
-            let budgetRate = 1.13 + transactionRoll(seed: seed + 3) * 0.42
+            let budgetRate = 1.04 + marketRoll(seed: seed + 3) * 0.58
             budget = max(35, Int(Double(category.purchaseCost) * budgetRate * incomeBudgetFactor))
-            minimumQuality = 0.80 + transactionRoll(seed: seed + 5) * 0.06
-            minimumModelYear = max(2000, year - 12)
-            maximumMileage = 140_000
-            priceSensitivity = 0.82 + transactionRoll(seed: seed + 7) * 0.36
+            minimumQuality = 0.72 + marketRoll(seed: seed + 5) * 0.12
+            minimumModelYear = year - 7 - Int(marketRoll(seed: seed + 9) * 6)
+            maximumMileage = 80_000 + Int(marketRoll(seed: seed + 11) * 7) * 10_000
+            priceSensitivity = 0.82 + marketRoll(seed: seed + 7) * 0.36
         case .categoryOrigin(let category, let origin):
             let representative = VehicleCatalog.available(through: turn)
                 .filter { $0.category == category && $0.origin == origin && !$0.isRareClassic }
@@ -12375,11 +12667,11 @@ final class GameEngine: ObservableObject {
             let reference = representative.map {
                 vehicleRetailValue(modelID: $0.id, category: category, modelYear: year - 3, mileage: 38_000, quality: 0.84, in: localDistrict)
             } ?? Int(Double(category.purchaseCost) * (origin == .imported ? 2.0 : 1.4))
-            budget = max(60, Int(Double(reference) * (0.86 + transactionRoll(seed: seed + 3) * 0.30) * incomeBudgetFactor))
-            minimumQuality = 0.81 + transactionRoll(seed: seed + 5) * 0.07
-            minimumModelYear = max(2000, year - 5 - Int(transactionRoll(seed: seed + 9) * 4))
-            maximumMileage = 45_000 + Int(transactionRoll(seed: seed + 11) * 65_000)
-            priceSensitivity = 0.76 + transactionRoll(seed: seed + 7) * 0.32
+            budget = max(60, Int(Double(reference) * (0.84 + marketRoll(seed: seed + 3) * 0.28) * incomeBudgetFactor))
+            minimumQuality = 0.81 + marketRoll(seed: seed + 5) * 0.07
+            minimumModelYear = max(2000, year - 5 - Int(marketRoll(seed: seed + 9) * 4))
+            maximumMileage = 45_000 + Int(marketRoll(seed: seed + 11) * 65_000)
+            priceSensitivity = 0.76 + marketRoll(seed: seed + 7) * 0.32
         case .maker(let category, let maker):
             let representative = VehicleCatalog.available(through: turn)
                 .filter { $0.category == category && $0.maker == maker && !$0.isRareClassic }
@@ -12387,31 +12679,36 @@ final class GameEngine: ObservableObject {
             let reference = representative.map {
                 vehicleRetailValue(modelID: $0.id, category: category, modelYear: year - 2, mileage: 32_000, quality: 0.86, in: localDistrict)
             } ?? Int(Double(category.purchaseCost) * 1.4)
-            budget = max(80, Int(Double(reference) * (0.88 + transactionRoll(seed: seed + 3) * 0.27) * incomeBudgetFactor))
-            minimumQuality = 0.82 + transactionRoll(seed: seed + 5) * 0.08
-            minimumModelYear = max(2000, year - 3 - Int(transactionRoll(seed: seed + 9) * 4))
-            maximumMileage = 35_000 + Int(transactionRoll(seed: seed + 11) * 55_000)
-            priceSensitivity = 0.72 + transactionRoll(seed: seed + 7) * 0.30
+            budget = max(80, Int(Double(reference) * (0.85 + marketRoll(seed: seed + 3) * 0.27) * incomeBudgetFactor))
+            minimumQuality = 0.82 + marketRoll(seed: seed + 5) * 0.08
+            minimumModelYear = max(2000, year - 3 - Int(marketRoll(seed: seed + 9) * 4))
+            maximumMileage = 35_000 + Int(marketRoll(seed: seed + 11) * 55_000)
+            priceSensitivity = 0.72 + marketRoll(seed: seed + 7) * 0.30
         case .exactModel(let modelID):
             let model = VehicleCatalog.entry(id: modelID)
             let category = model?.category ?? .sedan
             let reference = model.map {
                 vehicleRetailValue(modelID: $0.id, category: category, modelYear: year - 2, mileage: 28_000, quality: 0.88, in: localDistrict)
             } ?? Int(Double(category.purchaseCost) * 1.5)
-            budget = max(80, Int(Double(reference) * (0.94 + transactionRoll(seed: seed + 3) * 0.24) * incomeBudgetFactor))
-            minimumQuality = 0.84 + transactionRoll(seed: seed + 5) * 0.06
-            minimumModelYear = max(2000, year - 2 - Int(transactionRoll(seed: seed + 9) * 4))
-            maximumMileage = 25_000 + Int(transactionRoll(seed: seed + 11) * 50_000)
-            priceSensitivity = 0.66 + transactionRoll(seed: seed + 7) * 0.28
+            budget = max(80, Int(Double(reference) * (0.94 + marketRoll(seed: seed + 3) * 0.24) * incomeBudgetFactor))
+            minimumQuality = 0.84 + marketRoll(seed: seed + 5) * 0.06
+            // 車名指定の旧車に現行車の年式・走行距離を要求しない。
+            let production = model?.classicProductionYears ?? model?.neoClassicSportYears
+            let latest = production?.upperBound ?? model.map(lastProductionYear(for:)) ?? year
+            let minimum = latest - 2 - Int(marketRoll(seed: seed + 9) * 4)
+            minimumModelYear = max(production?.lowerBound ?? 2000, minimum)
+            let ageAllowance = min(100_000, max(0, year - latest) * 8_000)
+            maximumMileage = 25_000 + ageAllowance + Int(marketRoll(seed: seed + 11) * 50_000)
+            priceSensitivity = 0.66 + marketRoll(seed: seed + 7) * 0.28
         case .budgetFirst:
-            budget = Int(Double(80 + Int(transactionRoll(seed: seed + 3) * 111)) * incomeBudgetFactor)
-            minimumQuality = 0.80 + transactionRoll(seed: seed + 5) * 0.03
+            budget = Int(Double(80 + Int(marketRoll(seed: seed + 3) * 111)) * incomeBudgetFactor)
+            minimumQuality = 0.80 + marketRoll(seed: seed + 5) * 0.03
             minimumModelYear = max(2000, year - 15)
             maximumMileage = 180_000
-            priceSensitivity = 1.05 + transactionRoll(seed: seed + 7) * 0.35
+            priceSensitivity = 1.05 + marketRoll(seed: seed + 7) * 0.35
         }
         let forceDemoTradeIn = CommandLine.arguments.contains("-demo-proposal")
-        let tradeInVehicle = (turn > 0 || forceDemoTradeIn) && (forceDemoTradeIn || transactionRoll(seed: seed + 211) < 0.42)
+        let tradeInVehicle = (turn > 0 || forceDemoTradeIn) && (forceDemoTradeIn || marketRoll(seed: seed + 211) < 0.32)
             ? makeTradeInVehicle(storeID: storeID, seed: seed + 223)
             : nil
         let desiredCategory = resolvedPreference.category
@@ -12471,10 +12768,10 @@ final class GameEngine: ObservableObject {
 
     private func defaultCustomerPurpose(for category: VehicleCategory?, seed: Int) -> CustomerPurpose {
         switch category {
-        case .minivan: return transactionRoll(seed: seed) < 0.72 ? .family : .camper
-        case .suv, .pickup: return transactionRoll(seed: seed) < 0.62 ? .outdoor : .family
-        case .sedan: return transactionRoll(seed: seed) < 0.35 ? .corporate : .general
-        case .kei, .compact: return transactionRoll(seed: seed) < 0.66 ? .general : .family
+        case .minivan: return marketRoll(seed: seed) < 0.72 ? .family : .camper
+        case .suv, .pickup: return marketRoll(seed: seed) < 0.62 ? .outdoor : .family
+        case .sedan: return marketRoll(seed: seed) < 0.35 ? .corporate : .general
+        case .kei, .compact: return marketRoll(seed: seed) < 0.66 ? .general : .family
         case .sports: return .performance
         case nil: return .general
         }
@@ -12483,7 +12780,7 @@ final class GameEngine: ObservableObject {
     private func detailedBuyerPreference(from preference: BuyerVehiclePreference, seed: Int) -> BuyerVehiclePreference {
         guard case .category(let category) = preference else { return preference }
         let target = vehicleModel(for: category, seed: seed)
-        let roll = transactionRoll(seed: seed + 17)
+        let roll = marketRoll(seed: seed + 17)
         if target.origin == .imported {
             // 輸入車は車体カテゴリと独立した希望条件として扱う。
             if roll < 0.45 { return .exactModel(target.id) }
@@ -12492,15 +12789,15 @@ final class GameEngine: ObservableObject {
         }
         let categoryOnlyShare: Double
         switch category {
-        case .kei: categoryOnlyShare = 0.56
-        case .compact: categoryOnlyShare = 0.50
+        case .kei: categoryOnlyShare = 0.50
+        case .compact: categoryOnlyShare = 0.45
         case .sedan: categoryOnlyShare = 0.34
-        case .minivan, .suv: categoryOnlyShare = 0.42
+        case .minivan, .suv: categoryOnlyShare = 0.38
         case .pickup: categoryOnlyShare = 0.48
         case .sports: categoryOnlyShare = 0.18
         }
         if roll < categoryOnlyShare { return .category(category) }
-        if roll < categoryOnlyShare + 0.30 { return .maker(category: category, maker: target.maker) }
+        if roll < categoryOnlyShare + 0.34 { return .maker(category: category, maker: target.maker) }
         return .exactModel(target.id)
     }
 
@@ -12566,11 +12863,11 @@ final class GameEngine: ObservableObject {
         let fault: MechanicalFaultSeverity
         switch conditionBand {
         case .normal:
-            fault = transactionRoll(seed: seed + 151) < 0.04 ? .minor : .none
+            fault = marketRoll(seed: seed + 151) < 0.04 ? .minor : .none
         case .rough:
-            fault = transactionRoll(seed: seed + 151) < 0.45 ? .minor : .none
+            fault = marketRoll(seed: seed + 151) < 0.45 ? .minor : .none
         case .faulty:
-            let roll = transactionRoll(seed: seed + 151)
+            let roll = marketRoll(seed: seed + 151)
             fault = roll < 0.20 ? .immobile : (roll < 0.58 ? .major : .minor)
         }
         let exterior = max(30, condition - (conditionBand == .rough ? 12 : 3))
@@ -12580,7 +12877,7 @@ final class GameEngine: ObservableObject {
         let wholesale = vehicleWholesaleValue(modelID: model.id, category: category, modelYear: profile.modelYear, mileage: profile.mileage, quality: Double(condition) / 100.0, in: plot.district)
         let faultDiscount: Double = switch fault { case .none: 1; case .minor: 0.78; case .major: 0.48; case .immobile: 0.25 }
         let askingFactor = askingPremium
-            ?? (0.84 + transactionRoll(seed: seed + 13) * 0.22)
+            ?? (0.80 + marketRoll(seed: seed + 13) * 0.24)
         var asking = max(12, Int(Double(wholesale) * min(1.24, askingFactor) * faultDiscount))
         let asIsExpectedSale = vehicleRetailValue(
             modelID: model.id,
@@ -12648,16 +12945,16 @@ final class GameEngine: ObservableObject {
                 )
             )
         }
-        if !model.isRareClassic {
-            let targetMargin = 0.12 + transactionRoll(seed: seed + 17) * 0.16
-            // 店頭買取の基準価格では12〜28%を狙う。交渉による値下げは
-            // プレイヤーの上振れ、未発見の問題歴や故障は下振れとして残す。
-            asking = max(
-                12,
-                expectedSale
-                    - standardRestoration.finalCost
-                    - Int((Double(expectedSale) * targetMargin).rounded())
-            )
+        if !model.isRareClassic && origin == .walkIn {
+            // 売主は店の整備原価を知らない。標準工賃を基準に、強気の希望額も混ぜる。
+            let confidentSeller = marketRoll(seed: seed + 19) < 0.15
+            let targetMargin = confidentSeller
+                ? -0.04 + marketRoll(seed: seed + 17) * 0.10
+                : 0.08 + marketRoll(seed: seed + 17) * 0.16
+            let normalRepair = standardRestoration.baseCost
+            let retailAsk = max(12, expectedSale - normalRepair - Int((Double(expectedSale) * targetMargin).rounded()))
+            // 一般の持込客は下取り相場を中心に交渉。強気の売主は小売価格を重視する。
+            asking = confidentSeller ? retailAsk : max(12, (asking * 2 + retailAsk) / 3)
         }
         if origin == .specialtyReferral {
             asking = min(asking, Int((Double(wholesale) * 1.24).rounded(.down)))
@@ -12673,14 +12970,14 @@ final class GameEngine: ObservableObject {
         let appraisalAccuracy = assessment.confidence
         let age = max(0, year - profile.modelYear)
         let issueRate = min(0.24, 0.075 + Double(age) * 0.006 + Double(profile.mileage) / 1_200_000.0)
-        let issueRoll = transactionRoll(seed: seed + 31)
+        let issueRoll = marketRoll(seed: seed + 509)
         let hiddenIssue: VehicleIssueKind?
         if issueRoll < issueRate {
-            hiddenIssue = transactionRoll(seed: seed + 37) < 0.68 ? .repairedHistory : .odometerRollback
+            hiddenIssue = marketRoll(seed: seed + 37) < 0.68 ? .repairedHistory : .odometerRollback
         } else {
             hiddenIssue = nil
         }
-        let issueRevealed = hiddenIssue != nil && transactionRoll(seed: seed + 41) < Double(appraisalAccuracy) / 100.0
+        let issueRevealed = hiddenIssue != nil && marketRoll(seed: seed + 41) < Double(appraisalAccuracy) / 100.0
         let faultRevealed = assessment.detectedFault != nil
         let lotCount = stores.first(where: { $0.id == storeID })
             .map { procurementLotSize(for: $0, category: category, seed: seed) } ?? 1
@@ -12694,7 +12991,7 @@ final class GameEngine: ObservableObject {
             expectedSalePrice: expectedSale,
             asIsExpectedSalePrice: asIsExpectedSale,
             asIsRepairCost: asIsRepair,
-            expectedDays: 20 + Int(transactionRoll(seed: seed + 23) * 62),
+            expectedDays: 20 + Int(marketRoll(seed: seed + 23) * 62),
             demand: district(for: plot).demands[category] ?? 0.72,
             appraisalAccuracy: appraisalAccuracy,
             negotiationAttempts: 0,
@@ -12703,7 +13000,7 @@ final class GameEngine: ObservableObject {
             condition: conditionProfile,
             fault: fault,
             faultRevealed: faultRevealed,
-            competitorOffer: bestCompetitorPurchaseOffer(category: category, condition: conditionProfile, fault: fault, district: plot.district),
+            competitorOffer: bestCompetitorPurchaseOffer(category: category, wholesale: wholesale, condition: conditionProfile, fault: fault, district: plot.district),
             origin: origin,
             suggestedProjectKind: suggestedProjectKind
         )

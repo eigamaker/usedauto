@@ -125,37 +125,15 @@ struct FacilityHubSheet: View {
 }
 
 struct CompanyDashboardView: View {
-    @EnvironmentObject private var game: GameEngine
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 15) {
-                    HStack(spacing: 13) {
-                        Image(systemName: "chart.bar.xaxis")
-                            .font(.title2)
-                            .foregroundStyle(.white)
-                            .frame(width: 52, height: 52)
-                            .background(GameTheme.teal)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("経営ダッシュボード").font(.title3.bold())
-                            Text("店舗を拠点に会社全体を管理").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .gameCard()
-                    CompanyDashboardContent()
+            ReportPaper { ManagementDesk() }
+                .navigationTitle("経営分析")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
                 }
-                .padding(15)
-            }
-            .background(GameTheme.cream)
-            .navigationTitle("経営")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
-            }
         }
     }
 }
@@ -175,37 +153,13 @@ private struct FacilityHeader: View {
     }
 }
 
-private struct CompanyDashboardContent: View {
-    @EnvironmentObject private var game: GameEngine
-    var body: some View {
-        VStack(spacing: 14) {
-            HStack { MetricView(title: "企業価値", value: game.companyValue.currency, tint: GameTheme.teal); MetricView(title: "店舗", value: "\(game.stores.count)店"); MetricView(title: "在庫", value: "\(game.totalInventory)台") }.gameCard()
-            MonthlyReportHistoryCard()
-            BrandDashboardCard()
-            VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(title: "全社ダッシュボード", subtitle: "会社全体のPL・BS・資金繰り")
-                FacilityRow("売上高", game.finance.revenue.currency)
-                FacilityRow("営業利益", game.finance.operatingProfit.currency, tint: game.finance.operatingProfit >= 0 ? GameTheme.teal : GameTheme.danger)
-                FacilityRow("現金", game.cash.currency)
-                FacilityRow("土地・建物", (game.finance.landAssets + game.finance.buildingAssets).currency)
-                FacilityRow("借入金", game.debt.currency)
-            }.gameCard()
-            VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(title: "店舗比較")
-                ForEach(game.stores) { store in FacilityRow(store.name, "\(store.lastSales)台・利益 \(store.lastProfit.currency)", tint: store.lastProfit >= 0 ? GameTheme.teal : GameTheme.danger) }
-            }.gameCard()
-            StoreNetworkContent()
-        }
-    }
-}
-
-private struct MonthlyReportHistoryCard: View {
+struct MonthlyReportHistoryCard: View {
     @EnvironmentObject private var game: GameEngine
     @State private var selectedReport: MonthlyPLReport?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "月次PL", subtitle: "毎月の最終週終了時に4週間を集計")
+            SectionTitle(title: "月次決算", subtitle: "月を選んで、その月の営業を振り返る")
             if game.monthlyReports.isEmpty {
                 Label("最初の月末に月次経営レポートが作成されます", systemImage: "calendar.badge.clock")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -215,19 +169,8 @@ private struct MonthlyReportHistoryCard: View {
                     Button {
                         selectedReport = report
                     } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(report.year)年\(report.month)月").font(.subheadline.bold())
-                                Text("売上 \(report.revenue.currency)・\(report.sales)台")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(report.operatingProfit.currency)
-                                .font(.subheadline.bold().monospacedDigit())
-                                .foregroundStyle(report.operatingProfit >= 0 ? GameTheme.teal : GameTheme.danger)
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 3)
+                        ResultArchiveRow(scene: report.scene, date: "\(String(report.year))年\(report.month)月",
+                                         sales: report.sales, profit: report.operatingProfit)
                     }
                     .buttonStyle(.plain)
                 }
@@ -240,7 +183,7 @@ private struct MonthlyReportHistoryCard: View {
     }
 }
 
-private struct BrandDashboardCard: View {
+struct BrandDashboardCard: View {
     @EnvironmentObject private var game: GameEngine
 
     var body: some View {
@@ -318,7 +261,7 @@ private struct BrandDashboardCard: View {
     }
 }
 
-private struct StoreNetworkContent: View {
+struct StoreNetworkContent: View {
     @EnvironmentObject private var game: GameEngine
     @State private var message: String?
 
@@ -330,7 +273,7 @@ private struct StoreNetworkContent: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(store.name).font(.subheadline.bold())
-                            Text("在庫\(store.inventoryCount)/\(store.type.capacity)台・入庫予定\(game.incomingCount(for: store.id))台").font(.caption).foregroundStyle(.secondary)
+                            Text("在庫\(store.inventoryCount)/\(store.type.capacity)台・入庫・出品枠\(game.incomingCount(for: store.id))台").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         let employeeOperated = [
@@ -369,7 +312,35 @@ private struct StoreNetworkContent: View {
     }
 }
 
-private struct AuctionContent: View {
+extension GameEngine {
+    // 今週の未商談客を使う。AA入庫までの取り置きや成約を保証しない。
+    func unmetCategoryDemand(at store: Store) -> (category: VehicleCategory, count: Int, budget: Int)? {
+        let leads = buyerLeads(for: store.id)
+        guard !leads.isEmpty else { return nil }
+        let displayed = pricedInventory(for: store)
+        var selected: (category: VehicleCategory, count: Int, budget: Int)?
+        for category in VehicleCategory.allCases {
+            let customers = leads.filter { $0.desiredCategory == category && $0.desiredProductKind == .standard }
+            guard !customers.isEmpty,
+                  !inboundShipments.contains(where: { $0.storeID == store.id && $0.category == category }) else { continue }
+            let cheapest = displayed.lazy.filter { $0.batch.category == category }.map(\.price).min() ?? .max
+            let unmet = customers.map(\.budget).filter { $0 < cheapest }.sorted()
+            guard unmet.count > (selected?.count ?? 0) else { continue }
+            let budget = unmet[(unmet.count - 1) / 2]
+            guard auctionListings.contains(where: {
+                $0.category == category && $0.reservePrice + $0.lane.fee + $0.lane.shippingCost < budget
+            }) else { continue }
+            selected = (category, unmet.count, budget)
+        }
+        return selected
+    }
+}
+
+struct AuctionContent: View {
+    init(storeID: UUID? = nil) {
+        _selectedStoreID = State(initialValue: storeID)
+    }
+
     @EnvironmentObject private var game: GameEngine
     @State private var selectedStoreID: UUID?
     @State private var message: String?
@@ -403,34 +374,37 @@ private struct AuctionContent: View {
     private var selectedStore: Store? {
         game.stores.first(where: { $0.id == selectedStoreID }) ?? game.stores.first
     }
-    private var listings: [AuctionListing] {
+    private func sortedListings(using estimates: AuctionEstimates) -> [AuctionListing] {
         let storeID = selectedStore?.id
-        return game.auctionListings.filter { listing in
+        let reserved = Set(game.bidReservations.map(\.listingID))
+        let filtered = game.auctionListings.filter { listing in
             let model = VehicleCatalog.entry(id: listing.modelID)
             return (category == nil || listing.category == category)
                 && (origin == nil || model?.origin == origin)
                 && (modelID == nil || listing.modelID == modelID)
-                && (!unbidOnly || !game.bidReservations.contains { $0.listingID == listing.id })
-        }.sorted { left, right in
-            switch sort {
-            case .reservePrice:
-                return left.reservePrice < right.reservePrice
-            case .expectedProfit:
-                guard let storeID else { return left.reservePrice < right.reservePrice }
-                let leftProfit = game.auctionExpectedGrossProfit(for: left, storeID: storeID, maxPrice: left.marketPrice) ?? Int.min
-                let rightProfit = game.auctionExpectedGrossProfit(for: right, storeID: storeID, maxPrice: right.marketPrice) ?? Int.min
-                return leftProfit > rightProfit
-            case .winChance:
-                return game.auctionBidWinChance(for: left, maxPrice: left.marketPrice)
-                    > game.auctionBidWinChance(for: right, maxPrice: right.marketPrice)
-            case .newest:
-                return left.createdTurn > right.createdTurn
-            }
+                && (!unbidOnly || !reserved.contains(listing.id))
+        }
+        switch sort {
+        case .reservePrice:
+            return filtered.sorted { $0.reservePrice < $1.reservePrice }
+        case .expectedProfit:
+            guard let storeID else { return filtered.sorted { $0.reservePrice < $1.reservePrice } }
+            return filtered.map { listing in
+                let profit = game.auctionExpectedGrossProfit(for: listing, storeID: storeID, maxPrice: listing.marketPrice)
+                return (listing, profit ?? Int.min)
+            }.sorted { $0.1 > $1.1 }.map(\.0)
+        case .winChance:
+            return filtered.map { listing in
+                (listing, estimates.estimate(for: listing).chance(at: listing.marketPrice))
+            }.sorted { $0.1 > $1.1 }.map(\.0)
+        case .newest:
+            return filtered.sorted { $0.createdTurn > $1.createdTurn }
         }
     }
     private var bidResults: [AuctionBidResult] {
-        game.auctionBidResults.filter { result in
-            selectedStore == nil || result.storeID == selectedStore?.id
+        let storeID = selectedStore?.id
+        return game.auctionBidResults.filter { result in
+            storeID == nil || result.storeID == storeID
         }
     }
     private var availableModels: [VehicleCatalogEntry] {
@@ -441,7 +415,40 @@ private struct AuctionContent: View {
         return ids.compactMap(VehicleCatalog.entry(id:)).sorted { $0.fullName < $1.fullName }
     }
 
+    @ViewBuilder private func demandHint(for store: Store) -> some View {
+        if game.automaticProcurementFunds == 0 {
+            Label("運転資金と入札済みの額を引くと、仕入れに回せる余裕がありません。", systemImage: "banknote")
+                .font(.caption.bold()).foregroundStyle(GameTheme.orange)
+        } else if category == nil && modelID == nil && origin == nil,
+                  let gap = game.unmetCategoryDemand(at: store) {
+            Button {
+                category = gap.category
+                sort = .expectedProfit
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass.circle.fill").font(.title2)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(gap.category.name)を予測粗利順で探す").font(.subheadline.bold())
+                        Text("予算内の展示車がないお客様が\(gap.count)組。予算の目安は\(gap.budget.currency)です。")
+                        Text("入庫は後日です。次の来店に備えましょう。")
+                    }
+                    .font(.caption)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }
+                .padding(10).multilineTextAlignment(.leading)
+                .foregroundStyle(GameTheme.hudTop)
+                .background(GameTheme.teal.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     var body: some View {
+        let estimates = AuctionEstimates(game: game)
+        let listings = sortedListings(using: estimates)
+        let lastID = listings.last?.id
+        let results = bidResults.prefix(8)
         VStack(spacing: 14) {
             if game.stores.count > 1 {
                 VStack(alignment: .leading, spacing: 8) {
@@ -459,6 +466,7 @@ private struct AuctionContent: View {
                         .font(.caption.bold().monospacedDigit())
                         .foregroundStyle(.indigo)
                 }
+                if let store = selectedStore { demandHint(for: store) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], alignment: .leading, spacing: 8) {
                     Menu {
                         Button { category = nil } label: { Label("全カテゴリ", systemImage: "square.grid.2x2") }
@@ -500,29 +508,35 @@ private struct AuctionContent: View {
                 if let store = selectedStore {
                     LazyVStack(spacing: 0) {
                         ForEach(listings) { listing in
-                            AuctionBidRow(listing: listing, storeID: store.id) { message = $0 }
-                            if listing.id != listings.last?.id { Divider() }
+                            AuctionBidRow(listing: listing, storeID: store.id, estimate: estimates.estimate(for: listing)) { message = $0 }
+                            if listing.id != lastID { Divider() }
                         }
                     }
                 }
             }.gameCard()
-            if !bidResults.isEmpty {
+            if !results.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
                     SectionTitle(title: "入札結果", subtitle: "落札・不落札と確定価格を車種ごとに確認できます")
-                    ForEach(Array(bidResults.prefix(8))) { result in
+                    ForEach(results) { result in
                         AuctionBidResultRow(result: result, currentTurn: game.turn)
-                        if result.id != bidResults.prefix(8).last?.id { Divider() }
+                        if result.id != results.last?.id { Divider() }
                     }
                 }.gameCard()
             }
             if let store = selectedStore {
                 VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle(title: "自社在庫を出品")
-                    ForEach(store.inventory.filter { $0.count > 0 && !$0.isInWorkshop }) { batch in
+                    SectionTitle(title: "自社在庫を出品", subtitle: "手取りは手数料を引いた目安です。検査で金額が変わることがあります。流札した車は店に戻ります。")
+                    ForEach(store.inventory.filter { $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }) { batch in
+                        let quote = game.consignmentQuote(for: batch, store: store)
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(batch.vehicleName).font(.subheadline.bold())
                                 Text("\(batch.category.name)・簿価\(batch.averageCost.currency)・\(batch.condition.displayText)・#\(batch.id.uuidString.prefix(4).uppercased())").font(.caption).foregroundStyle(.secondary)
+                                Text("手取り約\(quote.proceeds.currency)  ・  成約見込み\(Int((quote.saleChance * 100).rounded()))%")
+                                    .font(.caption.bold()).foregroundStyle(.indigo)
+                                Text("売却損益の目安 \((quote.proceeds - batch.averageCost).currency)")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(quote.proceeds < batch.averageCost ? GameTheme.danger : GameTheme.teal)
                             }
                             Spacer()
                             Button("1台出品") {
@@ -534,7 +548,7 @@ private struct AuctionContent: View {
             }
             if !game.inboundShipments.isEmpty || !game.auctionConsignments.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
-                    SectionTitle(title: "進行中", subtitle: "入庫と出品成約は週間処理で進みます")
+                    SectionTitle(title: "進行中", subtitle: "次の週に入庫や出品結果を確認できます")
                     ForEach(game.inboundShipments) { shipment in
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: "truck.box.fill")
@@ -571,7 +585,7 @@ private struct AuctionContent: View {
                         .padding(.vertical, 3)
                     }
                     ForEach(game.auctionConsignments) { order in
-                        FacilityRow("出品中・\(order.vehicleName) \(order.count)台", "成約まで\(order.monthsRemaining)週間", tint: .indigo)
+                        FacilityRow("出品中・\(order.vehicleName)", "手取り目安 \(order.expectedProceeds.currency)", tint: .indigo)
                     }
                 }.gameCard()
             }
@@ -594,6 +608,23 @@ private struct AuctionContent: View {
     }
 }
 
+// Scoped to a single rendering of the list. Sorting and visible rows share
+// the same samples. Engine changes create a fresh set of estimates.
+@MainActor
+private final class AuctionEstimates {
+    let game: GameEngine
+    private var estimates: [UUID: GameEngine.BidEstimate] = [:]
+
+    init(game: GameEngine) { self.game = game }
+
+    func estimate(for listing: AuctionListing) -> GameEngine.BidEstimate {
+        if let value = estimates[listing.id] { return value }
+        let value = game.auctionBidEstimate(for: listing)
+        estimates[listing.id] = value
+        return value
+    }
+}
+
 private struct AuctionBidRow: View {
     @EnvironmentObject private var game: GameEngine
     let listing: AuctionListing
@@ -601,7 +632,10 @@ private struct AuctionBidRow: View {
     let result: (String) -> Void
     @State private var maxPrice: Int
 
-    init(listing: AuctionListing, storeID: UUID, result: @escaping (String) -> Void) {
+    let estimate: GameEngine.BidEstimate
+
+    init(listing: AuctionListing, storeID: UUID, estimate: GameEngine.BidEstimate, result: @escaping (String) -> Void) {
+        self.estimate = estimate
         self.listing = listing
         self.storeID = storeID
         self.result = result
@@ -648,7 +682,8 @@ private struct AuctionBidRow: View {
     var body: some View {
         VStack(spacing: 7) {
             HStack(spacing: 9) {
-                Image(systemName: listing.category.icon).foregroundStyle(.indigo).frame(width: 30, height: 30).background(Color.indigo.opacity(0.1)).clipShape(Circle())
+                CarIllustration(modelID: listing.modelID, category: listing.category, vehicleID: listing.id, finish: VehicleFinish(exterior: listing.condition.exterior))
+                    .frame(width: 94, height: 70)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(listing.vehicleName)
                         .font(.subheadline.bold())
@@ -699,6 +734,10 @@ private struct AuctionBidRow: View {
                     )
                     .font(.caption.bold())
                     .foregroundStyle(expectedGrossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
+                    if !game.hasServiceTechnician(storeID: storeID) {
+                        Text("整備担当がいないため、現状販売と整備後の粗利のうち低い方を表示しています。")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
                 VStack(spacing: 6) {
                     ViewThatFits(in: .horizontal) {
@@ -741,7 +780,7 @@ private struct AuctionBidRow: View {
     }
 
     private var winChanceLabel: some View {
-        Text("見込 \(Int(game.auctionBidWinChance(for: listing, maxPrice: maxPrice) * 100))%")
+        Text("見込 \(Int(estimate.chance(at: maxPrice) * 100))%")
             .font(.caption2.bold().monospacedDigit())
             .foregroundStyle(listing.lane.tint)
             .lineLimit(1)
