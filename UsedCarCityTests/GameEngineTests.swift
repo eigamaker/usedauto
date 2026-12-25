@@ -114,6 +114,18 @@ final class GameEngineTests: XCTestCase {
         )
     }
 
+    /// 競合の全店の在庫を、本命の車種だけの決まった台数にそろえる。
+    private func stockCompetitors(_ game: GameEngine, vehiclesPerBranch count: Int) {
+        for index in game.competitors.indices {
+            let category = game.competitors[index].category
+            for branchIndex in game.competitors[index].branches.indices {
+                game.competitors[index].branches[branchIndex].inventory = [CompetitorInventoryBucket(
+                    category: category, count: count, averageCost: category.purchaseCost, averageQuality: 0.76
+                )]
+            }
+        }
+    }
+
     private func runBalanceScenario(
         plan: BusinessProfile,
         capital: Int,
@@ -1113,32 +1125,52 @@ final class GameEngineTests: XCTestCase {
         }
     }
 
-    func testCompetitorsBuyOnlyProfitableUnopposedAuctionCarsAndResearcherRevealsInventoryTrend() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        let storeID = game.stores[0].id
+    func testCompetitorsBuyOnlyProfitableUnopposedAuctionCarsAndResearcherRevealsInventoryTrend() throws {
+        for seed in 1...5 {
+            let game = GameEngine(persistenceEnabled: false)
+            startPlayableGame(game, simulationSeed: seed)
+            let storeID = game.stores[0].id
+            // 競合は、在庫が展示枠の6割以上ある店では入札しない。仕入れが要る状態から始める。
+            stockCompetitors(game, vehiclesPerBranch: 8)
+            let listings = game.auctionListings
+            let ceilings = Dictionary(uniqueKeysWithValues: game.competitors.map { competitor in
+                (competitor.id, Dictionary(uniqueKeysWithValues: listings.map {
+                    ($0.id, game.competitorAuctionProfitCeiling(for: competitor, listing: $0))
+                }))
+            })
 
-        game.advanceWeek()
+            game.advanceWeek()
 
-        XCTAssertGreaterThan(game.competitorAuctionPurchases.count, 0)
-        XCTAssertLessThanOrEqual(game.competitorAuctionPurchases.count, 7)
-        let activeCompetitor = try! XCTUnwrap(game.competitors.first {
-            !game.recentCompetitorAuctionPurchases(competitorID: $0.id).isEmpty
-        })
-        XCTAssertFalse(game.hasMarketResearcher(storeID: storeID))
-        XCTAssertTrue(game.competitorAuctionTrend(competitorID: activeCompetitor.id, storeID: storeID).contains("市場調査担当"))
+            let purchases = game.competitorAuctionPurchases
+            XCTAssertGreaterThan(purchases.count, 0, "seed \(seed)")
+            XCTAssertLessThanOrEqual(purchases.count, 7, "seed \(seed)")
+            for purchase in purchases {
+                let listing = try XCTUnwrap(listings.first { $0.id == purchase.listingID })
+                let ceiling = try XCTUnwrap(ceilings[purchase.competitorID]?[purchase.listingID])
+                XCTAssertGreaterThanOrEqual(purchase.hammerPrice, listing.reservePrice, "seed \(seed)")
+                XCTAssertLessThanOrEqual(purchase.hammerPrice, ceiling, "seed \(seed)：利益の出ない価格で仕入れた")
+            }
 
-        game.stores[0].employees = [StoreEmployee(
-            name: "AA調査員", salesSkill: 55, appraisalSkill: 70,
-            marketingSkill: 82, marketResearchSkill: 92,
-            monthlySalary: 50, assignment: .marketingResearch
-        )]
+            let buyerID = try XCTUnwrap(purchases.first?.competitorID)
+            XCTAssertFalse(game.hasMarketResearcher(storeID: storeID))
+            XCTAssertTrue(game.competitorAuctionTrend(competitorID: buyerID, storeID: storeID).contains("市場調査担当"))
 
-        let trend = game.competitorAuctionTrend(competitorID: activeCompetitor.id, storeID: storeID)
-        XCTAssertTrue(game.hasMarketResearcher(storeID: storeID))
-        XCTAssertTrue(trend.contains("台増"))
-        XCTAssertTrue(trend.contains("最近："))
+            game.stores[0].employees = [StoreEmployee(
+                name: "AA調査員", salesSkill: 55, appraisalSkill: 70,
+                marketingSkill: 82, marketResearchSkill: 92,
+                monthlySalary: 50, assignment: .marketingResearch
+            )]
+            XCTAssertTrue(game.hasMarketResearcher(storeID: storeID))
+            XCTAssertTrue(game.competitorAuctionTrend(competitorID: buyerID, storeID: storeID).contains("調査キュー"))
+
+            // 仕入れ動向は、競合調査の報告書が届いてから読める。
+            game.stores[0].researchReports = [
+                researchReport(.competitorAnalysis, completedTurn: game.turn, expiresTurn: game.turn + 12)
+            ]
+            let trend = game.competitorAuctionTrend(competitorID: buyerID, storeID: storeID)
+            XCTAssertTrue(trend.contains("台増"), trend)
+            XCTAssertTrue(trend.contains("最近："), trend)
+        }
     }
 
     func testBusinessDistrictSeparatesVehicleSupplyFromCustomerDemand() {
