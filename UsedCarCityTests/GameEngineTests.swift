@@ -836,7 +836,8 @@ final class GameEngineTests: XCTestCase {
     func testCustomerPurchaseCaseCanBecomeInventory() {
         let game = GameEngine()
         game.resetGame()
-        startPlayableGame(game)
+        // 希望額どおりでも約2割の客は断るので、売ってもらえるシードに固定する。
+        startPlayableGame(game, simulationSeed: 1)
         game.cash = 100_000
         let store = game.stores[0]
         let beforeInventory = store.inventoryCount
@@ -3912,25 +3913,28 @@ final class GameEngineTests: XCTestCase {
     }
 
     func testMarketConditionsStartAtFamiliarBaselinesAndMoveSmoothly() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
+        for seed in [1, 2, 3].map({ $0 * 1_000_003 }) {
+            let game = GameEngine()
+            game.resetGame()
+            startPlayableGame(game, simulationSeed: seed)
 
-        XCTAssertEqual(game.gasolinePricePerLiter, 155)
-        XCTAssertEqual(game.nikkeiAverageYen, 60_000)
-        XCTAssertEqual(game.marketDemandPercentage, 100)
-        XCTAssertEqual(game.customerTrafficPercentage, 100)
+            XCTAssertEqual(game.gasolinePricePerLiter, 155)
+            XCTAssertEqual(game.nikkeiAverageYen, 60_000)
+            XCTAssertEqual(game.marketDemandPercentage, 100)
+            XCTAssertEqual(game.customerTrafficPercentage, 100)
 
-        let previousGasoline = game.gasolinePrice
-        let previousNikkei = game.nikkeiAverage
-        let previousDemand = game.marketDemandIndex
-        game.advanceWeek()
+            let previousGasoline = game.gasolinePrice
+            let previousNikkei = game.nikkeiAverage
+            let previousDemand = game.marketDemandIndex
+            game.advanceWeek()
 
-        XCTAssertLessThan(abs(game.gasolinePrice - previousGasoline), 2)
-        XCTAssertLessThan(abs(game.nikkeiAverage - previousNikkei), 1_000)
-        XCTAssertLessThan(abs(game.marketDemandIndex - previousDemand), 0.02)
-        XCTAssertTrue((105.0...205.0).contains(game.gasolinePrice))
-        XCTAssertTrue((15_000.0...120_000.0).contains(game.nikkeiAverage))
+            XCTAssertLessThan(abs(game.gasolinePrice - previousGasoline), 2)
+            // 景気の波だけで動く幅は、週に最大で約5,970円（基準の1割）。
+            XCTAssertLessThan(abs(game.nikkeiAverage - previousNikkei), 6_000)
+            XCTAssertLessThan(abs(game.marketDemandIndex - previousDemand), 0.02)
+            XCTAssertTrue((105.0...205.0).contains(game.gasolinePrice))
+            XCTAssertTrue((15_000.0...120_000.0).contains(game.nikkeiAverage))
+        }
     }
 
     /// 経済イベントは開始時に決まる予定表どおりに起きる。指定した種類が単独で始まる週を実際に進める。
@@ -5963,10 +5967,11 @@ final class GameEngineTests: XCTestCase {
         ))
     }
 
-    func testAutomaticOnlineBidSettlesAndReleasesInstructionBudgetInWeeklyProcessing() {
+    func testAutomaticOnlineBidSettlesAndReleasesInstructionBudgetInWeeklyProcessing() throws {
         let game = GameEngine()
         game.resetGame()
-        startPlayableGame(game)
+        // 出品と、社員が見つけられるかはシードで変わるので、入札が起きるシードに固定する。
+        startPlayableGame(game, simulationSeed: 1)
         game.cash = 100_000
         let storeID = game.stores[0].id
         game.stores[0].employees = [
@@ -5986,7 +5991,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].procurementControlMode = .employee
         game.purchaseCases = []
         game.auctionListings = []
-        let listing = try! XCTUnwrap(game.networkAuctionListings.first { listing in
+        let listing = try XCTUnwrap(game.networkAuctionListings.first { listing in
             guard listing.reservePrice + listing.fee + listing.shippingCost < listing.marketPrice,
                   let categoryIndex = VehicleCategory.allCases.firstIndex(of: listing.category) else { return false }
             let seed = listing.modelYear * 17 + listing.mileage / 500 + categoryIndex * 61
@@ -5994,7 +5999,7 @@ final class GameEngineTests: XCTestCase {
             return Double(raw) / 10_000 <= 0.89
         })
         game.networkAuctionListings = [listing]
-        let instructionID = try! XCTUnwrap(game.createProcurementInstruction(
+        let instructionID = try XCTUnwrap(game.createProcurementInstruction(
             storeID: storeID,
             totalBudget: 10_000,
             minimumGrossProfit: 0,
@@ -6007,7 +6012,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertFalse(game.networkAuctionBidReservations.contains { $0.instructionID == instructionID })
         let reservedInstruction = game.procurementInstructions.first { $0.id == instructionID }!
         XCTAssertEqual(reservedInstruction.reservedBudget, 0)
-        let reservationReport = try! XCTUnwrap(game.lastReport?.procurement.first {
+        let reservationReport = try XCTUnwrap(game.lastReport?.procurement.first {
             $0.instructionID == instructionID && $0.source == .networkAuction
         })
         XCTAssertGreaterThan(reservationReport.reserved, 0)
