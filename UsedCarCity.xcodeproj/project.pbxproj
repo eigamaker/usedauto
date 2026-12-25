@@ -15,10 +15,12 @@
 		2901D7D67C967233486BE7D1 /* SuihamaCityMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DDF85F1F83A9866196A31F9 /* SuihamaCityMap.swift */; };
 		29DFFEE10959B681CCD3EEB6 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8B963E2680F1614B9C82085 /* OnboardingView.swift */; };
 		2F050F3BFF7469D85AF5EC4D /* GridMapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 927B65887C66F2E1A15FB150 /* GridMapTests.swift */; };
+		310DA14781FF2E2B643852D1 /* CityArtDirection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A26104D0197597E2E836670 /* CityArtDirection.swift */; };
 		379C75F3E29895381B88D9E5 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9818ABA4195147A46D2CA15C /* RootView.swift */; };
 		3F375EFF0B3948430A705E9B /* BuildStoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FA4CC3DEDC94DD77917EFE0 /* BuildStoreView.swift */; };
 		4DF8DE21F0BD17E71F68B779 /* GuideAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38DE7E3A1FBA33E59A6FC7FA /* GuideAvatarView.swift */; };
 		60F1C990E6F86BC93A2EACD1 /* GuideViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77CB0160CCC35CF15EF7592A /* GuideViews.swift */; };
+		7743E6A6B2393CCA891582B8 /* CityDesignLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = E135DBAF4A85F2C582CE0548 /* CityDesignLab.swift */; };
 		8754463E9946EB0A86194E0F /* GameEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DDFE7321A72E0E6D51F4DA4 /* GameEngine.swift */; };
 		8A44259A134B8A795274F32D /* FacilityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D06844586C7FBAE280FD0BF3 /* FacilityViews.swift */; };
 		9040838EF619B02856AC5667 /* CityMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E28EC484C7566BDF62A0D40 /* CityMapView.swift */; };
@@ -58,11 +60,12 @@
 		38DE7E3A1FBA33E59A6FC7FA /* GuideAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideAvatarView.swift; sourceTree = "<group>"; };
 		412AFB3815F6E33D7B734156 /* OperationsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperationsViews.swift; sourceTree = "<group>"; };
 		467AB062A23FFB7FE409BCBA /* UsedCarCityTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = UsedCarCityTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4A26104D0197597E2E836670 /* CityArtDirection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CityArtDirection.swift; sourceTree = "<group>"; };
 		4E28EC484C7566BDF62A0D40 /* CityMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CityMapView.swift; sourceTree = "<group>"; };
 		50A3F976ABD76CB627DE4EA5 /* TutorialGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialGuide.swift; sourceTree = "<group>"; };
 		50CF6EAF3FF4026F9CC7ED6A /* CityGroundArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CityGroundArt.swift; sourceTree = "<group>"; };
 		5B2A3A2DC8BD6E2140A16037 /* FinanceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinanceViews.swift; sourceTree = "<group>"; };
-		6F61274CC4DE98047FE3A25E /* UsedCarCity.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = UsedCarCity.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6F61274CC4DE98047FE3A25E /* UsedCarCity.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = UsedCarCity.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7096782B05120F5807D91227 /* StoreCommandCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreCommandCenterView.swift; sourceTree = "<group>"; };
 		74048FF6EAF92884804658F0 /* GridMapModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridMapModels.swift; sourceTree = "<group>"; };
 		77CB0160CCC35CF15EF7592A /* GuideViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideViews.swift; sourceTree = "<group>"; };
@@ -75,6 +78,7 @@
 		CB73E465D918E8A8C86961F0 /* LongTermSimulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongTermSimulation.swift; sourceTree = "<group>"; };
 		D06844586C7FBAE280FD0BF3 /* FacilityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FacilityViews.swift; sourceTree = "<group>"; };
 		D5835EE83D490DDA8757F0AB /* CityAssetCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CityAssetCatalog.swift; sourceTree = "<group>"; };
+		E135DBAF4A85F2C582CE0548 /* CityDesignLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CityDesignLab.swift; sourceTree = "<group>"; };
 		F38E41AEC301DF8AE2DB192A /* GridCitySceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridCitySceneView.swift; sourceTree = "<group>"; };
 		F8B963E2680F1614B9C82085 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		FE73B5C41E1720C59FD0FACB /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -115,8 +119,10 @@
 			children = (
 				7E05CB3F0B106E864CD5E80A /* Assets.xcassets */,
 				1FA4CC3DEDC94DD77917EFE0 /* BuildStoreView.swift */,
+				4A26104D0197597E2E836670 /* CityArtDirection.swift */,
 				D5835EE83D490DDA8757F0AB /* CityAssetCatalog.swift */,
 				BD0CBE620733417AC5C421EA /* CityBuildingAssets.swift */,
+				E135DBAF4A85F2C582CE0548 /* CityDesignLab.swift */,
 				50CF6EAF3FF4026F9CC7ED6A /* CityGroundArt.swift */,
 				4E28EC484C7566BDF62A0D40 /* CityMapView.swift */,
 				D06844586C7FBAE280FD0BF3 /* FacilityViews.swift */,
@@ -190,6 +196,7 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					E7B0C0E82CE54E4CEB103AEA = {
+						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -242,8 +249,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				3F375EFF0B3948430A705E9B /* BuildStoreView.swift in Sources */,
+				310DA14781FF2E2B643852D1 /* CityArtDirection.swift in Sources */,
 				986C38B0EF96B2249A269A48 /* CityAssetCatalog.swift in Sources */,
 				285C379BBEF9CA7EDABB2D1C /* CityBuildingAssets.swift in Sources */,
+				7743E6A6B2393CCA891582B8 /* CityDesignLab.swift in Sources */,
 				DFEA3781523209B7D09CAA2A /* CityGroundArt.swift in Sources */,
 				9040838EF619B02856AC5667 /* CityMapView.swift in Sources */,
 				8A44259A134B8A795274F32D /* FacilityViews.swift in Sources */,
@@ -372,7 +381,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = J4SJR8W4AS;
+				DEVELOPMENT_TEAM = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -389,7 +398,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = J4SJR8W4AS;
+				DEVELOPMENT_TEAM = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

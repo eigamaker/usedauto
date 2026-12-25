@@ -6,7 +6,9 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if CommandLine.arguments.contains("-demo-competition") {
+            if CommandLine.arguments.contains("-design-lab") {
+                DesignLabView()
+            } else if CommandLine.arguments.contains("-demo-competition") {
                 CompetitionDemoView()
             } else if CommandLine.arguments.contains("-demo-ending") {
                 GameEndView()

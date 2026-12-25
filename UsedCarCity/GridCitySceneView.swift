@@ -565,7 +565,11 @@ private final class GridCitySceneController {
 
     private func configureView(_ view: SCNView) {
         view.scene = scene
-        view.backgroundColor = UIColor(red: 0.82, green: 0.91, blue: 0.91, alpha: 1)
+        // A graded sky rather than a flat wash: under the fixed isometric
+        // camera the top of the frame is the far distance, so the gradient
+        // also does the work of aerial perspective.
+        scene.background.contents = CitySkyArt.backgroundImage()
+        view.backgroundColor = CitySkyArt.hazeColor
         view.antialiasingMode = .multisampling4X
         view.preferredFramesPerSecond = 30
         // SceneKit can drop the first on-demand frame while SwiftUI is still
@@ -754,7 +758,10 @@ private final class GridCitySceneController {
                 length: CGFloat(bounds.depth),
                 chamferRadius: 0.5
             )
-            geometry.firstMaterial = material(color: baseDistrictColor(parcel.district))
+            // Each plate owns its material: the map layers re-tint plates
+            // individually, so a shared instance would recolour a whole
+            // district at once.
+            geometry.firstMaterial = makeSolidMaterial(color: baseDistrictColor(parcel.district))
             let node = SCNNode(geometry: geometry)
             node.position = SCNVector3(bounds.center.x, 0.20, bounds.center.z)
             node.name = "parcel:\(parcel.id)"
@@ -794,7 +801,7 @@ private final class GridCitySceneController {
         let geometry = makeHorizontalGeometry(
             rectangles: rectangles,
             height: GridSceneElevation.sidewalkSurface,
-            material: texturedMaterial(named: "sidewalk", image: CityGroundArt.sidewalkTexture(), lighting: .lambert),
+            material: texturedMaterial(named: "sidewalk", image: CityGroundArt.sidewalkTexture()),
             uvScale: 1 / map.metrics.cellSize
         )
         let node = SCNNode(geometry: geometry)
@@ -825,7 +832,7 @@ private final class GridCitySceneController {
         let geometry = makeHorizontalGeometry(
             rectangles: rectangles,
             height: GridSceneElevation.pavementSurface,
-            material: texturedMaterial(named: "pavement-\(roadClass.rawValue)", image: image, lighting: .lambert),
+            material: texturedMaterial(named: "pavement-\(roadClass.rawValue)", image: image),
             uvScale: 1 / map.metrics.cellSize
         )
         let node = SCNNode(geometry: geometry)
@@ -1091,76 +1098,86 @@ private final class GridCitySceneController {
         let tree = SCNNode()
 
         let blobGeometry = treeGeometry("blob-\(scale)") {
-            let plane = SCNPlane(width: CGFloat(6.4 * scale), height: CGFloat(6.4 * scale))
-            let material = SCNMaterial()
-            material.diffuse.contents = CityGroundArt.blobShadowTexture()
-            material.lightingModel = .constant
-            material.blendMode = .alpha
-            material.writesToDepthBuffer = false
-            plane.firstMaterial = material
+            let plane = SCNPlane(width: CGFloat(7.4 * scale), height: CGFloat(7.4 * scale))
+            plane.firstMaterial = CityMaterialLibrary.shared.contactShadow()
             return plane
         }
         let blob = SCNNode(geometry: blobGeometry)
         blob.eulerAngles.x = -.pi / 2
-        blob.position = SCNVector3(0.9 * scale, 0.16, 0.9 * scale)
+        blob.position = SCNVector3(0.8 * scale, 0.16, 0.8 * scale)
+        blob.castsShadow = false
         tree.addChildNode(blob)
 
+        // Tapered trunk instead of a straight tube: the flare at the base is
+        // most of what stops a low-poly tree reading as a lollipop.
         let trunkGeometry = treeGeometry("trunk-\(scale)") {
-            let trunk = SCNCylinder(radius: CGFloat(0.55 * scale), height: CGFloat(2.6 * scale))
-            trunk.radialSegmentCount = 6
-            trunk.firstMaterial = self.material(color: UIColor(red: 0.42, green: 0.31, blue: 0.22, alpha: 1))
+            let trunk = SCNCone(
+                topRadius: CGFloat(0.42 * scale),
+                bottomRadius: CGFloat(0.92 * scale),
+                height: CGFloat(3.0 * scale)
+            )
+            trunk.radialSegmentCount = 8
+            trunk.firstMaterial = self.material(color: CityPalette.timber.color)
             return trunk
         }
         let trunkNode = SCNNode(geometry: trunkGeometry)
-        trunkNode.position.y = 1.3 * scale
+        trunkNode.position.y = 1.5 * scale
         tree.addChildNode(trunkNode)
 
         if broadleaf {
+            // Three overlapping lobes give a rounded, hand-modelled canopy.
             let lowerGeometry = treeGeometry("canopyA-\(scale)") {
-                let sphere = SCNSphere(radius: CGFloat(2.9 * scale))
-                sphere.segmentCount = 10
-                sphere.firstMaterial = self.material(color: UIColor(red: 0.24, green: 0.45, blue: 0.22, alpha: 1))
+                let sphere = SCNSphere(radius: CGFloat(3.1 * scale))
+                sphere.segmentCount = 12
+                sphere.firstMaterial = self.material(color: CityPalette.leafDeep.color)
                 return sphere
             }
             let lowerNode = SCNNode(geometry: lowerGeometry)
-            lowerNode.position.y = 4.3 * scale
+            lowerNode.position.y = 4.5 * scale
+            lowerNode.scale = SCNVector3(1.0, 0.84, 1.0)
             tree.addChildNode(lowerNode)
-            let topGeometry = treeGeometry("canopyB-\(scale)") {
-                let sphere = SCNSphere(radius: CGFloat(2.0 * scale))
-                sphere.segmentCount = 8
-                sphere.firstMaterial = self.material(color: UIColor(red: 0.32, green: 0.55, blue: 0.27, alpha: 1))
+
+            let midGeometry = treeGeometry("canopyB-\(scale)") {
+                let sphere = SCNSphere(radius: CGFloat(2.4 * scale))
+                sphere.segmentCount = 10
+                sphere.firstMaterial = self.material(color: CityPalette.leafMid.color)
+                return sphere
+            }
+            let midNode = SCNNode(geometry: midGeometry)
+            midNode.position = SCNVector3(-0.9 * scale, 6.0 * scale, 0.7 * scale)
+            tree.addChildNode(midNode)
+
+            let topGeometry = treeGeometry("canopyC-\(scale)") {
+                let sphere = SCNSphere(radius: CGFloat(1.8 * scale))
+                sphere.segmentCount = 10
+                sphere.firstMaterial = self.material(color: CityPalette.leafLight.color)
                 return sphere
             }
             let topNode = SCNNode(geometry: topGeometry)
-            topNode.position = SCNVector3(0.7 * scale, 6.0 * scale, -0.5 * scale)
+            topNode.position = SCNVector3(0.9 * scale, 6.9 * scale, -0.7 * scale)
             tree.addChildNode(topNode)
         } else {
-            let lowerGeometry = treeGeometry("coneA-\(scale)") {
-                let cone = SCNCone(
-                    topRadius: CGFloat(0.3 * scale),
-                    bottomRadius: CGFloat(2.3 * scale),
-                    height: CGFloat(3.4 * scale)
-                )
-                cone.radialSegmentCount = 7
-                cone.firstMaterial = self.material(color: UIColor(red: 0.16, green: 0.38, blue: 0.24, alpha: 1))
-                return cone
+            // Conifers: three stacked skirts, darkest at the bottom.
+            let tiers: [(String, Float, Float, Float, CityPalette)] = [
+                ("coneA", 2.6, 3.4, 3.4, .leafDeep),
+                ("coneB", 2.0, 2.8, 5.4, .leafDeep),
+                ("coneC", 1.3, 2.4, 7.1, .leafMid)
+            ]
+            for (name, bottom, height, y, paint) in tiers {
+                let geometry = treeGeometry("\(name)-\(scale)") {
+                    let cone = SCNCone(
+                        topRadius: 0.04,
+                        bottomRadius: CGFloat(bottom * scale),
+                        height: CGFloat(height * scale)
+                    )
+                    cone.radialSegmentCount = 9
+                    cone.firstMaterial = self.material(color: paint.color)
+                    return cone
+                }
+                let node = SCNNode(geometry: geometry)
+                node.position.y = y * scale
+                tree.addChildNode(node)
             }
-            let lowerNode = SCNNode(geometry: lowerGeometry)
-            lowerNode.position.y = 3.6 * scale
-            tree.addChildNode(lowerNode)
-            let upperGeometry = treeGeometry("coneB-\(scale)") {
-                let cone = SCNCone(
-                    topRadius: 0.05,
-                    bottomRadius: CGFloat(1.6 * scale),
-                    height: CGFloat(2.6 * scale)
-                )
-                cone.radialSegmentCount = 7
-                cone.firstMaterial = self.material(color: UIColor(red: 0.16, green: 0.38, blue: 0.24, alpha: 1))
-                return cone
-            }
-            let upperNode = SCNNode(geometry: upperGeometry)
-            upperNode.position.y = 5.6 * scale
-            tree.addChildNode(upperNode)
         }
         return tree
     }
@@ -1300,8 +1317,7 @@ private final class GridCitySceneController {
             )
             pad.firstMaterial = texturedMaterial(
                 named: "vacant-pad",
-                image: CityGroundArt.gravelTexture(),
-                lighting: .lambert
+                image: CityGroundArt.gravelTexture()
             )
             let padNode = SCNNode(geometry: pad)
             padNode.position.y = padHeight / 2
@@ -1424,44 +1440,22 @@ private final class GridCitySceneController {
         scene.rootNode.addChildNode(gridNode)
     }
 
+    /// Three axis-aligned lights over a flat ambient floor. They exist only to
+    /// produce `CityShading`'s fixed per-facet tones, so the city reads
+    /// identically at every zoom and nothing ever falls into shadow.
     private func buildLighting() {
-        let ambientLight = SCNLight()
-        ambientLight.type = .ambient
-        // A restrained cool ambient fill; the warm key light carries the
-        // modelling and the soft shadow pass gives the town its depth.
-        ambientLight.intensity = 520
-        ambientLight.color = UIColor(red: 0.74, green: 0.84, blue: 0.94, alpha: 1)
-        let ambient = SCNNode()
-        ambient.light = ambientLight
-        scene.rootNode.addChildNode(ambient)
+        CityShading.installLightRig(in: scene)
+        updateOutlineWidth()
+    }
 
-        let directionalLight = SCNLight()
-        directionalLight.type = .directional
-        directionalLight.intensity = 1_450
-        directionalLight.color = UIColor(red: 1, green: 0.91, blue: 0.71, alpha: 1)
-        // Shadow maps under a fixed orthographic camera produced acne on
-        // faceted roofs while ground shadows stayed invisible, so depth-map
-        // shadows stay off. Grounding comes from baked blob shadows that
-        // every building and tree carries, which is also much cheaper.
-        directionalLight.castsShadow = false
-        let directional = SCNNode()
-        directional.light = directionalLight
-        let mapCenter = map.metrics.worldBounds(of: map.size).center
-        directional.position = SCNVector3(mapCenter.x + 850, 1_150, mapCenter.z + 1_250)
-        directional.look(at: SCNVector3(mapCenter.x, 0, mapCenter.z))
-        scene.rootNode.addChildNode(directional)
-
-        // A weaker opposite fill separates navy roofs and tree silhouettes
-        // from their shaded walls without flattening the warm key light.
-        let fillLight = SCNLight()
-        fillLight.type = .directional
-        fillLight.intensity = 280
-        fillLight.color = UIColor(red: 0.54, green: 0.73, blue: 1.00, alpha: 1)
-        let fill = SCNNode()
-        fill.light = fillLight
-        fill.position = SCNVector3(mapCenter.x - 900, 720, mapCenter.z - 1_050)
-        fill.look(at: SCNVector3(mapCenter.x, 0, mapCenter.z))
-        scene.rootNode.addChildNode(fill)
+    /// Keeps the inverted-hull outline a constant width on screen. The shells
+    /// are pushed out in world units, so the offset has to shrink as the
+    /// orthographic scale does.
+    private func updateOutlineWidth() {
+        let visible = Float(baseOrthographicScale * currentZoomFactor)
+        // Calibrated so the line is a touch under two points at the 100% step.
+        let width = min(2.6, max(0.20, visible * 0.0032))
+        CityOutline.restyle(scene.rootNode, width: width)
     }
 
     private func buildCamera() {
@@ -1476,6 +1470,7 @@ private final class GridCitySceneController {
         cameraNode.name = "fixed-orthographic-camera"
         scene.rootNode.addChildNode(cameraNode)
         sceneView?.pointOfView = cameraNode
+
     }
 
     private func updateStoreNodes(stores: [Store], plotByID: [Int: LandPlot]) {
@@ -1829,6 +1824,7 @@ private final class GridCitySceneController {
                 self.focusPoint.z + cameraOffset.z
             )
             self.cameraNode.look(at: SCNVector3(self.focusPoint.x, 0, self.focusPoint.z))
+            self.updateOutlineWidth()
         }
         SCNTransaction.begin()
         SCNTransaction.animationDuration = animated ? 0.22 : 0
@@ -1858,6 +1854,8 @@ private final class GridCitySceneController {
 
     private var materialCache: [String: SCNMaterial] = [:]
 
+    /// Solid architectural surface — carries the stylised contact occlusion
+    /// and rim shading shared with the building factory.
     private func material(color: UIColor) -> SCNMaterial {
         var red: CGFloat = 0
         var green: CGFloat = 0
@@ -1866,12 +1864,19 @@ private final class GridCitySceneController {
         color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         let key = String(format: "color-%.3f-%.3f-%.3f-%.3f", red, green, blue, alpha)
         if let cached = materialCache[key] { return cached }
+        let result = makeSolidMaterial(color: color)
+        materialCache[key] = result
+        return result
+    }
+
+    /// Uninstanced twin of `material(color:)` for surfaces whose colour is
+    /// re-assigned per node at runtime (parcel plates under the map layers).
+    private func makeSolidMaterial(color: UIColor) -> SCNMaterial {
         let result = SCNMaterial()
         result.diffuse.contents = color
-        result.lightingModel = .blinn
-        result.shininess = 0.08
+        result.lightingModel = .lambert
+        result.locksAmbientWithDiffuse = true
         result.isDoubleSided = false
-        materialCache[key] = result
         return result
     }
 
@@ -1884,18 +1889,16 @@ private final class GridCitySceneController {
         return result
     }
 
-    private func texturedMaterial(
-        named name: String,
-        image: UIImage,
-        lighting: SCNMaterial.LightingModel
-    ) -> SCNMaterial {
+    private func texturedMaterial(named name: String, image: UIImage) -> SCNMaterial {
         if let cached = materialCache[name] { return cached }
         let result = SCNMaterial()
         result.diffuse.contents = image
         result.diffuse.wrapS = .repeat
         result.diffuse.wrapT = .repeat
         result.diffuse.mipFilter = .linear
-        result.lightingModel = lighting
+        result.diffuse.maxAnisotropy = 4
+        result.lightingModel = .lambert
+        result.locksAmbientWithDiffuse = true
         materialCache[name] = result
         return result
     }
@@ -1903,15 +1906,15 @@ private final class GridCitySceneController {
     private func groundMaterial(for kind: GroundKind) -> SCNMaterial {
         switch kind {
         case .grass:
-            return texturedMaterial(named: "ground-grass", image: CityGroundArt.grassTexture(), lighting: .lambert)
+            return texturedMaterial(named: "ground-grass", image: CityGroundArt.grassTexture())
         case .park:
-            return texturedMaterial(named: "ground-park", image: CityGroundArt.parkTexture(), lighting: .lambert)
+            return texturedMaterial(named: "ground-park", image: CityGroundArt.parkTexture())
         case .beach:
-            return texturedMaterial(named: "ground-beach", image: CityGroundArt.sandTexture(), lighting: .lambert)
+            return texturedMaterial(named: "ground-beach", image: CityGroundArt.sandTexture())
         case .plaza:
-            return texturedMaterial(named: "ground-plaza", image: CityGroundArt.plazaTexture(), lighting: .lambert)
+            return texturedMaterial(named: "ground-plaza", image: CityGroundArt.plazaTexture())
         case .water:
-            return texturedMaterial(named: "ground-water", image: CityGroundArt.waterTexture(), lighting: .lambert)
+            return texturedMaterial(named: "ground-water", image: CityGroundArt.waterTexture())
         }
     }
 
@@ -1919,24 +1922,24 @@ private final class GridCitySceneController {
         // Lot aprons stay close to one warm neutral so the buildings, not the
         // ground checkerboard, carry the color of every district.
         switch district {
-        case .downtown: UIColor(red: 0.76, green: 0.70, blue: 0.58, alpha: 1)
-        case .station: UIColor(red: 0.75, green: 0.71, blue: 0.57, alpha: 1)
-        case .emerging: UIColor(red: 0.63, green: 0.70, blue: 0.39, alpha: 1)
-        case .suburb: UIColor(red: 0.60, green: 0.70, blue: 0.35, alpha: 1)
-        case .industrial: UIColor(red: 0.69, green: 0.65, blue: 0.56, alpha: 1)
-        case .highway: UIColor(red: 0.71, green: 0.67, blue: 0.49, alpha: 1)
+        case .downtown: UIColor(red: 0.74, green: 0.69, blue: 0.58, alpha: 1)
+        case .station: UIColor(red: 0.76, green: 0.70, blue: 0.57, alpha: 1)
+        case .emerging: UIColor(red: 0.55, green: 0.72, blue: 0.36, alpha: 1)
+        case .suburb: UIColor(red: 0.50, green: 0.70, blue: 0.32, alpha: 1)
+        case .industrial: UIColor(red: 0.70, green: 0.66, blue: 0.56, alpha: 1)
+        case .highway: UIColor(red: 0.72, green: 0.67, blue: 0.51, alpha: 1)
         }
     }
 
     private func buildingColor(_ style: GridBuildingStyle) -> UIColor {
         switch style {
-        case .generalResidential: UIColor(red: 0.81, green: 0.69, blue: 0.55, alpha: 1)
-        case .luxuryResidential: UIColor(red: 0.83, green: 0.82, blue: 0.72, alpha: 1)
-        case .commercial: UIColor(red: 0.55, green: 0.68, blue: 0.75, alpha: 1)
-        case .industrial: UIColor(red: 0.54, green: 0.56, blue: 0.58, alpha: 1)
-        case .downtown: UIColor(red: 0.63, green: 0.60, blue: 0.70, alpha: 1)
-        case .roadside: UIColor(red: 0.72, green: 0.58, blue: 0.42, alpha: 1)
-        case .parking: UIColor(red: 0.31, green: 0.34, blue: 0.35, alpha: 1)
+        case .generalResidential: CityPalette.wallCream.color
+        case .luxuryResidential: CityPalette.wallIvory.color
+        case .commercial: CityPalette.wallSlate.color
+        case .industrial: CityPalette.wallConcrete.color
+        case .downtown: CityPalette.wallStone.color
+        case .roadside: CityPalette.wallSand.color
+        case .parking: CityPalette.asphalt.color
         }
     }
 

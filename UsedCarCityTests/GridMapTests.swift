@@ -587,7 +587,7 @@ final class GridMapTests: XCTestCase {
         let positionBefore = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size).center
 
         XCTAssertEqual(spec.azimuthDegrees, 45, accuracy: 0.001)
-        XCTAssertEqual(spec.elevationDegrees, 35.26439, accuracy: 0.001)
+        XCTAssertEqual(spec.elevationDegrees, 26.56505, accuracy: 0.001)
         XCTAssertEqual(spec.orthographicScale(baseScale: 2_000, zoomStep: 0), 1_760, accuracy: 0.001)
         XCTAssertEqual(spec.orthographicScale(baseScale: 2_000, zoomStep: GridCameraZoom.defaultStep), 440, accuracy: 0.001)
         XCTAssertLessThan(spec.orthographicScale(baseScale: 2_000, zoomStep: 6), 440)
