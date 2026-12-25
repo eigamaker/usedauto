@@ -11708,16 +11708,22 @@ final class GameEngine: ObservableObject {
         }
     }
 
+    /// 競合が1回の締切で仕入れられる台数と予算。展示枠の6割まで、1店2台、現金の4割を上限にする。
+    private func competitorAuctionPlan(for competitor: Competitor) -> (slots: Int, budget: Int) {
+        let slots = competitor.branches.reduce(0) { total, branch in
+            let target = Int(ceil(Double(branch.capacity) * 0.60))
+            return total + min(2, max(0, target - branch.inventoryCount))
+        }
+        return (slots, max(0, competitor.cash * 40 / 100))
+    }
+
     private func prepareCompetitorAuctionPlans() {
         competitorAuctionSlotsRemaining = [:]
         competitorAuctionBudgetRemaining = [:]
         for competitor in competitors {
-            let slots = competitor.branches.reduce(0) { total, branch in
-                let target = Int(ceil(Double(branch.capacity) * 0.60))
-                return total + min(2, max(0, target - branch.inventoryCount))
-            }
-            competitorAuctionSlotsRemaining[competitor.id] = slots
-            competitorAuctionBudgetRemaining[competitor.id] = max(0, competitor.cash * 40 / 100)
+            let plan = competitorAuctionPlan(for: competitor)
+            competitorAuctionSlotsRemaining[competitor.id] = plan.slots
+            competitorAuctionBudgetRemaining[competitor.id] = plan.budget
         }
     }
 
@@ -11728,29 +11734,23 @@ final class GameEngine: ObservableObject {
     ) -> Bool {
         guard competitors.indices.contains(index) else { return false }
         let competitor = competitors[index]
-        // 成約見込みは「この出品への競争」を示す値なので、直前の週次処理で
-        // 使い切った競合の仕入れ枠には左右させない。実決済時だけ週次枠を使う。
-        guard usesRemainingPlan else { return competitor.cash >= totalCost }
-        let fallbackSlots = competitor.branches.reduce(0) { total, branch in
-            let target = Int(ceil(Double(branch.capacity) * 0.60))
-            return total + min(2, max(0, target - branch.inventoryCount))
+        var plan = competitorAuctionPlan(for: competitor)
+        // 成約見込みは次の締切の競争を示す値なので、直前の週次処理で使い切った
+        // 残り枠ではなく、今の在庫と現金で立てる次の計画を使う。残り枠は実決済だけで使う。
+        if usesRemainingPlan {
+            plan.slots = competitorAuctionSlotsRemaining[competitor.id] ?? plan.slots
+            plan.budget = competitorAuctionBudgetRemaining[competitor.id] ?? plan.budget
         }
-        let fallbackBudget = max(0, competitor.cash * 40 / 100)
-        let slots = competitorAuctionSlotsRemaining[competitor.id] ?? fallbackSlots
-        let budget = competitorAuctionBudgetRemaining[competitor.id] ?? fallbackBudget
-        return slots > 0 && budget >= totalCost
+        return plan.slots > 0 && plan.budget >= totalCost
     }
 
     private func consumeCompetitorAuctionPlan(index: Int, totalCost: Int) {
         guard competitors.indices.contains(index) else { return }
         let competitor = competitors[index]
         let id = competitor.id
-        let fallbackSlots = competitor.branches.reduce(0) { total, branch in
-            let target = Int(ceil(Double(branch.capacity) * 0.60))
-            return total + min(2, max(0, target - branch.inventoryCount))
-        }
-        competitorAuctionSlotsRemaining[id] = max(0, (competitorAuctionSlotsRemaining[id] ?? fallbackSlots) - 1)
-        competitorAuctionBudgetRemaining[id] = max(0, (competitorAuctionBudgetRemaining[id] ?? competitor.cash * 40 / 100) - totalCost)
+        let plan = competitorAuctionPlan(for: competitor)
+        competitorAuctionSlotsRemaining[id] = max(0, (competitorAuctionSlotsRemaining[id] ?? plan.slots) - 1)
+        competitorAuctionBudgetRemaining[id] = max(0, (competitorAuctionBudgetRemaining[id] ?? plan.budget) - totalCost)
     }
 
     private struct AuctionRivalBid {

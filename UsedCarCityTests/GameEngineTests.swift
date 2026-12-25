@@ -989,10 +989,11 @@ final class GameEngineTests: XCTestCase {
     }
 
     func testHotAuctionHasExpandedSupplyAndNamesTheCompetitorThatOutbidsPlayer() throws {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
+        let game = GameEngine(persistenceEnabled: false)
+        startPlayableGame(game, simulationSeed: 1)
         game.cash = 100_000
+        // 競合に仕入れ枠がないと、最低額で必ず競り負ける人気車は出ない。
+        stockCompetitors(game, vehiclesPerBranch: 8)
         let listing = try XCTUnwrap(game.auctionListings.first {
             game.auctionBidWinChance(for: $0, maxPrice: $0.reservePrice) == 0
         })
@@ -1014,6 +1015,59 @@ final class GameEngineTests: XCTestCase {
             purchase.listingID == listing.id && purchase.competitorID == result?.winningCompetitorID
         })
         XCTAssertEqual(game.auctionListings.count, 72)
+    }
+
+    /// 毎週の入札について、画面に出る見込みの平均と、実際に落札できた割合を比べる。
+    private func auctionCalibration(
+        seeds: ClosedRange<Int>, weeks: Int, bidsPerWeek: Int
+    ) -> [(expected: Double, won: Bool)] {
+        var samples: [(expected: Double, won: Bool)] = []
+        for seed in seeds {
+            let game = GameEngine(persistenceEnabled: false)
+            // 乱数はシードと場面の番号の和で決まる。隣り合うシードは同じ目を使い回すので、離して選ぶ。
+            startPlayableGame(game, simulationSeed: seed * 1_000_003)
+            let storeID = game.stores[0].id
+            for week in 0..<weeks {
+                game.cash = 1_000_000
+                game.stores[0].inventory = []
+                game.inboundShipments = []
+                var expected: [UUID: Double] = [:]
+                for offset in 0..<bidsPerWeek {
+                    let index = (week * 7 + offset * 5 + seed) % game.auctionListings.count
+                    let listing = game.auctionListings[index]
+                    let price = listing.reservePrice
+                        + max(0, listing.marketPrice - listing.reservePrice) * ((week + offset) % 5) / 4
+                    let chance = game.auctionBidWinChance(for: listing, maxPrice: price)
+                    // 仕入れ担当の入札として出し、オーナーの週20工数に縛られないようにする。
+                    if game.reserveBid(listingID: listing.id, storeID: storeID, maxPrice: price, instructionID: UUID()) {
+                        expected[listing.id] = chance
+                    }
+                }
+                game.advanceWeek()
+                for result in game.auctionBidResults {
+                    guard let chance = expected.removeValue(forKey: result.listingID) else { continue }
+                    samples.append((chance, result.status == .won))
+                }
+            }
+        }
+        return samples
+    }
+
+    func testAuctionWinChanceMatchesHowOftenBidsActuallyWin() {
+        // 1週に1台だけ入札する場合。競合の枠は、見込みを出したときと締切で同じになる。
+        assertCalibrated(auctionCalibration(seeds: 1...8, weeks: 20, bidsPerWeek: 1), "1台ずつ")
+        // 1週に10台へ入札する場合。先の入札で競合が枠を使うので、後の入札は見込みより少し有利になる。
+        assertCalibrated(auctionCalibration(seeds: 1...5, weeks: 12, bidsPerWeek: 10), "10台ずつ")
+    }
+
+    private func assertCalibrated(_ samples: [(expected: Double, won: Bool)], _ name: String) {
+        for (range, tolerance) in [(0.0..<1.01, 0.08), (0.0..<0.3, 0.25), (0.3..<0.7, 0.15), (0.7..<1.01, 0.12)] {
+            let part = samples.filter { range.contains($0.expected) }
+            XCTAssertGreaterThan(part.count, 10, "\(name)：見込み\(range)の入札が少なすぎる")
+            let expected = part.reduce(0) { $0 + $1.expected } / Double(max(1, part.count))
+            let won = Double(part.filter(\.won).count) / Double(max(1, part.count))
+            XCTAssertEqual(won, expected, accuracy: tolerance, "\(name)：見込み\(range)、\(part.count)件")
+        }
     }
 
     func testOrdinaryAuctionCompetitionIsSelectiveInsteadOfEveryListing() throws {
@@ -1063,9 +1117,10 @@ final class GameEngineTests: XCTestCase {
     }
 
     func testCompetitorAuctionPurchasePaysAllCostsAndAddsActualInventory() throws {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
+        let game = GameEngine(persistenceEnabled: false)
+        startPlayableGame(game, simulationSeed: 1)
+        // 在庫が展示枠の6割以上ある店は仕入れないので、枠を空けておく。
+        stockCompetitors(game, vehiclesPerBranch: 8)
         let listing = try XCTUnwrap(game.auctionListings.first)
         let competitorIndex = try XCTUnwrap(game.competitors.indices.first(where: {
             game.competitors[$0].cash > listing.marketPrice + listing.lane.fee + listing.lane.shippingCost
