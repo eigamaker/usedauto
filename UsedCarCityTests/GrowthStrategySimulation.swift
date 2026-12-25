@@ -16,7 +16,8 @@ enum GrowthPlan: String, Codable, CaseIterable {
     }
 }
 
-/// 投資の判断と、そのときゲームが見せる試算。試算は記録するだけで、判断には使わない。
+/// 投資の判断と、そのときゲームが見せる試算。判断に使うのは、試算のうち在庫の積み増しにかかる資金だけ。
+/// 収支と回収月数は、実績と比べるために記録するだけで、判断には使わない。
 struct GrowthInvestment: Codable, Equatable {
     struct Forecast: Codable, Equatable {
         var monthlyGain: Int
@@ -34,7 +35,14 @@ struct GrowthInvestment: Codable, Equatable {
     var loan: Int
     /// 投資で増える月の固定費と人件費。投資の条件の計算に使った額。
     var addedMonthlyCost: Int
+    /// 試算の台数まで在庫を積み増す資金。投資の条件の計算に使った額。
+    var addedStockCost: Int
     var forecast: Forecast?
+    /// 試算が前提にした台数と、その数え方。固定客の型の試算は在庫を前提にしない。
+    var assumedStock: Int?
+    var stockLabel: String?
+    /// 同じ数え方の、実際の平均の台数。工事が終わってから、次の投資か検証の終わりまで。
+    var actualStock: Double?
     /// 次の投資か検証の終わりまでに、「何も広げない型」との差が月にどれだけ開いたか。
     var actualMonthlyGain: Int?
     /// 差の累計が、ここまでの投資額の合計に初めて届いた週。
@@ -137,7 +145,7 @@ final class GrowthStrategyRunner {
     /// 投資を始めてよい週と、投資後に手元へ残す支出の月数。
     static let firstInvestmentTurn = 24
     static let reserveMonths = 3
-    /// 自社で車検を受け始める固定客の組数。
+    /// 自社で車検を受け始める固定客の組数。HANDOFF.md にある損益の分かれ目（デモの店で約120〜143組）の下限。
     static let customersForWorkshop = 120
     static let specialtyDisplayTarget = 4
     static let maximumStores = 3
@@ -159,6 +167,8 @@ final class GrowthStrategyRunner {
     private var openedStores: Set<UUID> = []
     private var investments: [GrowthInvestment] = []
     private var invested = 0
+    /// 最後の投資の後の在庫。工事中は数えない。
+    private var stockWatch: (count: () -> Int?, total: Int, weeks: Int)?
     private var balances: [Int] = []
     private var operatingProfits: [Int] = []
     private var managers: [GrowthManagerPlacement] = []
@@ -253,7 +263,8 @@ final class GrowthStrategyRunner {
             // 店の方針では車種を絞らないので、仕入れ担当には、地区の需要に合う車種を頼む。
             Shared.manageProcurement(
                 storeID: store.id, game: game, strategy: .adaptive,
-                categories: game.plot(id: store.plotID).map { Shared.openingCategories(for: $0.district, game: game) }
+                categories: game.plot(id: store.plotID).map { Shared.openingCategories(for: $0.district, game: game) },
+                targetStock: targetStock(for: store.type)
             )
         }
     }
@@ -337,7 +348,11 @@ final class GrowthStrategyRunner {
         invest(
             "\(next.name)へ改装", cost: quote.cost,
             addedMonthlyCost: quote.monthlyCostIncrease + (hiresSalesperson ? salary(for: .sales) : 0),
-            forecast: forecast.map { Self.summary(of: $0) }
+            forecast: forecast, assumedStock: targetStock(for: next),
+            countStock: { [game] in
+                game.stores.first { $0.id == store.id && $0.type == next && !$0.isRenovating }
+                    .map { game.displayedStock(of: $0) }
+            }
         ) { game.renovateStore(store.id, to: next) }
     }
 
@@ -353,11 +368,15 @@ final class GrowthStrategyRunner {
             on: plot, type: type, mode: .lease, stock: targetStock(for: type),
             hiresSalesperson: true, hiresManager: true
         )
+        let existing = Set(game.stores.map(\.id))
         let opened = invest(
             "\(game.stores.count + 1)店目を出店", cost: game.totalBuildCost(for: footprint, type: type, mode: .lease),
             addedMonthlyCost: type.monthlyFixedCost + footprint.reduce(0) { $0 + $1.monthlyRent }
                 + salary(for: .sales) + salary(for: .procurement) + salary(for: .manager),
-            forecast: forecast.map { Self.summary(of: $0) }
+            forecast: forecast, assumedStock: targetStock(for: type),
+            countStock: { [game] in
+                game.stores.first { !existing.contains($0.id) && $0.isOperational }.map { game.displayedStock(of: $0) }
+            }
         ) {
             game.buildStore(on: plot, type: type, mode: .lease, marketPolicy: Self.marketPolicy, loanAmount: 0)
         }
@@ -384,7 +403,13 @@ final class GrowthStrategyRunner {
         invest(
             "\(shop.name)（\(facility.name)）", cost: facility.installationCost,
             addedMonthlyCost: facility.monthlyCost + salary(for: .service),
-            forecast: forecast.map { Self.summary(of: $0.growth, weeksToCertification: $0.weeksToCertification) }
+            forecast: forecast?.growth, weeksToCertification: forecast?.weeksToCertification,
+            assumedStock: Self.specialtyDisplayTarget, stockLabel: "改装車",
+            countStock: { [game, shop] in
+                game.stores.first { $0.id == store.id }?.inventory.filter {
+                    !$0.isInWorkshop && !$0.isReserved && shop.productKinds.contains(game.marketProductKind(for: $0))
+                }.reduce(0) { $0 + $1.count }
+            }
         ) {
             guard game.installFacility(facility, at: store.id) else { return false }
             game.focusStore(store.id, on: shop)
@@ -405,7 +430,7 @@ final class GrowthStrategyRunner {
         invest(
             "\(facility.name)で車検を自社対応", cost: facility.installationCost,
             addedMonthlyCost: facility.monthlyCost + salary(for: .service),
-            forecast: forecast.map { Self.summary(of: $0.growth) }
+            forecast: forecast?.growth
         ) {
             guard game.installFacility(facility, at: store.id) else { return false }
             Shared.fillRole(.service, count: 1, storeID: store.id, game: game)
@@ -417,19 +442,35 @@ final class GrowthStrategyRunner {
         game.reports.count >= 12 && Shared.rollingProfit(game: game, weeks: 12) > 0
     }
 
-    /// 4つの戦略で共通の投資の条件。直近12週が黒字で、投資後に、増える費用も含めた支出の
-    /// 3か月分の現金が残ること。足りない分は、借入残高が限度額の半分に届くまで借りる。
+    /// 手元の現金と借りられる額を足した資金で、投資をまかなえない理由。足りていれば nil。
+    static func fundingObstacle(funds: Int, cost: Int, reserve: Int, stockCost: Int) -> String? {
+        if funds < cost + reserve { return "投資後の現金が支出3か月分に足りない" }
+        if funds < cost + reserve + stockCost { return "在庫の資金まで入れると足りない" }
+        return nil
+    }
+
+    /// 4つの戦略で共通の投資の条件。直近12週が黒字で、投資後に、増える費用も含めた支出の3か月分と、
+    /// 試算の台数まで在庫を積み増す資金が残ること。足りない分は、借入残高が限度額の半分に届くまで借りる。
     @discardableResult
     private func invest(
-        _ title: String, cost: Int, addedMonthlyCost: Int, forecast: GrowthInvestment.Forecast?,
+        _ title: String, cost: Int, addedMonthlyCost: Int, forecast: GrowthForecast?, weeksToCertification: Int? = nil,
+        assumedStock: Int? = nil, stockLabel: String = "店頭", countStock: (() -> Int?)? = nil,
         perform: () -> Bool
     ) -> Bool {
         guard isProfitable else { postpone("直近12週が赤字"); return false }
+        // 在庫の資金が分からないまま投資しない。
+        guard let forecast else { postpone("試算が出ない"); return false }
         let reserve = (Shared.companyMonthlyCashCost(game) + addedMonthlyCost) * Self.reserveMonths
-        let shortage = max(0, cost + reserve - game.cash)
+        let stockCost = forecast.addedStockCost
         let credit = max(0, game.borrowingLimit / 2 - game.debt)
+        if let obstacle = Self.fundingObstacle(
+            funds: game.cash + credit, cost: cost, reserve: reserve, stockCost: stockCost
+        ) {
+            postpone(obstacle)
+            return false
+        }
+        let shortage = max(0, cost + reserve + stockCost - game.cash)
         let loan = min(credit, Shared.roundedUpToThousand(shortage))
-        guard loan >= shortage else { postpone("投資後の現金が3か月分に足りない"); return false }
 
         if loan > 0 { game.borrow(loan) }
         let cashBefore = game.cash
@@ -442,8 +483,11 @@ final class GrowthStrategyRunner {
         invested += spent
         investments.append(GrowthInvestment(
             turn: game.turn, title: title, cost: spent, loan: loan, addedMonthlyCost: addedMonthlyCost,
-            forecast: forecast, actualMonthlyGain: nil, recoveredTurn: nil
+            addedStockCost: stockCost, forecast: Self.summary(of: forecast, weeksToCertification: weeksToCertification),
+            assumedStock: assumedStock, stockLabel: assumedStock == nil ? nil : stockLabel, actualStock: nil,
+            actualMonthlyGain: nil, recoveredTurn: nil
         ))
+        stockWatch = countStock.map { ($0, 0, 0) }
         return true
     }
 
@@ -465,7 +509,7 @@ final class GrowthStrategyRunner {
     }
 
     private static func summary(
-        of forecast: GrowthForecast, weeksToCertification: Int? = nil
+        of forecast: GrowthForecast, weeksToCertification: Int?
     ) -> GrowthInvestment.Forecast {
         .init(
             monthlyGain: forecast.expected.monthlyGain,
@@ -543,6 +587,10 @@ final class GrowthStrategyRunner {
             inventory: game.stores.reduce(0) { $0 + $1.inventoryCount },
             sales: report?.sales ?? 0, grossProfit: report?.grossProfit ?? 0
         ))
+        if let watch = stockWatch, let count = watch.count() {
+            stockWatch = (watch.count, watch.total + count, watch.weeks + 1)
+            investments[investments.count - 1].actualStock = Double(watch.total + count) / Double(watch.weeks + 1)
+        }
         for index in managers.indices where managers[index].turn + 12 == game.turn {
             managers[index].profitAfter = operatingProfits.suffix(12).reduce(0, +)
         }
@@ -704,7 +752,7 @@ extension GrowthStrategyReport {
             "- 期間：\(years)年。実行時間：\(Int(elapsedSeconds.rounded()))秒",
             "- 金額の単位は万円。「中央値（最小〜最大）」で示す",
             "- 回収：同じシードの「何も広げない型」との、営業の累計（現金−借入＋在庫の仕入れ値＋投資額）の差が、投資額の合計に初めて届いた週",
-            "- 投資の条件：24週以降、直近12週の合計が黒字、投資後に支出の3か月分の現金が残る。借入は限度額の半分まで",
+            "- 投資の条件：24週以降、直近12週の合計が黒字、投資後に支出の3か月分と、試算の台数まで在庫を積み増す資金が残る。借入は限度額の半分まで",
             "",
             "## 型ごとの結果"
         ]
@@ -792,17 +840,22 @@ extension GrowthStrategyReport {
             "## 投資した時点の試算と、その後の実績",
             "",
             "実績は、次の投資か検証の終わりまでに、「何も広げない型」との差が1か月あたりどれだけ開いたか。",
+            "在庫の資金は、試算の台数まで積み増すのにかかる額。在庫の台数は、投資した店の、試算の前提と実際の平均。",
+            "実際の平均は、工事が終わってから、次の投資か検証の終わりまで。専門店は、並べた改装車の台数で比べる。",
+            "台数が試算に届かなければ在庫不足、届いているのに収支が外れたなら、来店か成約率の見込み違いを疑う。",
             "",
-            "| 型 | シード | 週 | 内容 | 投資額 | 借入 | 試算の月の収支（幅） | 試算の回収 | 実績の月の収支 | 回収した週 |",
-            "|---|---:|---:|---|---:|---:|---:|---:|---:|---:|"
+            "| 型 | シード | 週 | 内容 | 投資額 | 在庫の資金 | 借入 | 在庫の台数（試算→実際） | 試算の月の収支（幅） | 試算の回収 | 実績の月の収支 | 回収した週 |",
+            "|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|"
         ]
         for run in runs {
             for item in run.investments {
                 let forecast = item.forecast.map { "\($0.monthlyGain)（\($0.pessimisticGain)〜\($0.optimisticGain)）" } ?? "—"
                 let payback = item.forecast.map { $0.paybackMonths.map { "\($0)か月" } ?? "回収困難" } ?? "—"
+                let actual = item.actualStock.map { String(format: "%.1f", $0) } ?? "—"
+                let stock = item.assumedStock.map { "\(item.stockLabel ?? "") \($0)→\(actual)" } ?? "—"
                 lines.append(
-                    "| \(run.plan.displayName) | \(run.seed) | \(item.turn) | \(item.title) | \(item.cost) | \(item.loan) | "
-                        + "\(forecast) | \(payback) | \(item.actualMonthlyGain.map(String.init) ?? "—") | "
+                    "| \(run.plan.displayName) | \(run.seed) | \(item.turn) | \(item.title) | \(item.cost) | "
+                        + "\(item.addedStockCost) | \(item.loan) | \(stock) | \(forecast) | \(payback) | \(item.actualMonthlyGain.map(String.init) ?? "—") | "
                         + "\(item.recoveredTurn.map(String.init) ?? "未回収") |"
                 )
             }

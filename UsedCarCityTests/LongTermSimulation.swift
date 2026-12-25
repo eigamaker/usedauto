@@ -993,7 +993,8 @@ final class LongTermSimulationRunner {
         storeID: UUID,
         game: GameEngine,
         strategy: SimulationStrategy,
-        categories chosenCategories: [VehicleCategory]? = nil
+        categories chosenCategories: [VehicleCategory]? = nil,
+        targetStock: Int? = nil
     ) {
         for instruction in game.procurementInstructions(for: storeID) {
             game.deleteProcurementInstruction(instruction.id)
@@ -1001,7 +1002,7 @@ final class LongTermSimulationRunner {
         guard let store = game.stores.first(where: { $0.id == storeID }),
               store.employees.contains(where: { $0.assignment == .procurement }) else { return }
 
-        let target = max(2, Int((Double(store.type.capacity) * strategy.inventoryRatio).rounded()))
+        let target = targetStock ?? max(2, Int((Double(store.type.capacity) * strategy.inventoryRatio).rounded()))
         let availableUnits = store.inventoryCount + game.incomingCount(for: storeID)
         let gap = max(0, target - availableUnits)
         let monthlyCost = companyMonthlyCashCost(game)

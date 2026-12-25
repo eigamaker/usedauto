@@ -77,6 +77,16 @@ final class GrowthStrategySimulationTests: XCTestCase {
             XCTAssertNotNil(result.investments.first?.actualMonthlyGain, name)
         }
 
+        // 投資の条件に使う在庫の資金と、試算が前提にした台数も記録する。
+        XCTAssertEqual(expansion.investments.map(\.assumedStock), [.standard, .roadside].map { OwnerOperations.targetStock(for: $0) })
+        XCTAssertEqual(stores.investments.map(\.assumedStock), [12, 12])
+        XCTAssertEqual(specialty.investments.last?.stockLabel, "改装車")
+        XCTAssertTrue((expansion.investments + stores.investments + specialty.investments).allSatisfy {
+            $0.addedStockCost > 0 && $0.actualStock != nil
+        })
+        XCTAssertEqual(loyalty.investments.map(\.addedStockCost), [0])
+        XCTAssertEqual(loyalty.investments.map(\.assumedStock), [nil])
+
         let runs = [baseline, expansion, stores, specialty, loyalty]
         for run in runs {
             let name = run.plan.displayName
@@ -101,8 +111,8 @@ final class GrowthStrategySimulationTests: XCTestCase {
         }
         func investment(turn: Int, cost: Int) -> GrowthInvestment {
             GrowthInvestment(
-                turn: turn, title: "", cost: cost, loan: 0, addedMonthlyCost: 0, forecast: nil,
-                actualMonthlyGain: nil, recoveredTurn: nil
+                turn: turn, title: "", cost: cost, loan: 0, addedMonthlyCost: 0, addedStockCost: 0, forecast: nil,
+                assumedStock: nil, stockLabel: nil, actualStock: nil, actualMonthlyGain: nil, recoveredTurn: nil
             )
         }
         // 差は4週目まで0、その後は毎週10ずつ開く。
@@ -115,6 +125,17 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertEqual(result.investments.map(\.recoveredTurn), [7, 11, nil])
         XCTAssertEqual(result.investments.map(\.actualMonthlyGain), [40, nil, 40])
         XCTAssertEqual(result.netGain(over: baseline), 80 - 90)
+    }
+
+    /// 投資額と支出3か月分のほかに、増える展示枠を埋める資金も要る。
+    func testInvestmentNeedsCashForTheAddedStock() {
+        func obstacle(funds: Int) -> String? {
+            GrowthStrategyRunner.fundingObstacle(funds: funds, cost: 2_000, reserve: 900, stockCost: 1_500)
+        }
+        XCTAssertEqual(obstacle(funds: 2_899), "投資後の現金が支出3か月分に足りない")
+        XCTAssertEqual(obstacle(funds: 2_900), "在庫の資金まで入れると足りない")
+        XCTAssertEqual(obstacle(funds: 4_399), "在庫の資金まで入れると足りない")
+        XCTAssertNil(obstacle(funds: 4_400))
     }
 
     /// 現金、黒字、固定客がそろった会社にする。
