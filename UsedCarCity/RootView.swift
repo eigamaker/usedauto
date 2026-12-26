@@ -306,15 +306,3 @@ private struct GameSettingsView: View {
         }
     }
 }
-
-extension Int {
-    var currency: String {
-        let sign = self < 0 ? "−" : ""
-        let value = abs(self)
-        if value >= 10_000 {
-            let oku = Double(value) / 10_000
-            return String(format: "%@%.2f億円", sign, oku)
-        }
-        return "\(sign)\(value.formatted())万円"
-    }
-}

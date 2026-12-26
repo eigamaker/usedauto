@@ -22,3 +22,13 @@ struct UsedCarCityApp: App {
     }
 }
 
+
+extension GameEngine {
+    /// アプリが裏に回っても、保存を書き終えるまで動く時間をもらう。
+    func finishPendingSaveInBackground() {
+        guard isSaveQueued else { return }
+        let token = UIApplication.shared.beginBackgroundTask(withName: "Save game")
+        guard token != .invalid else { return }
+        afterQueuedSaves { UIApplication.shared.endBackgroundTask(token) }
+    }
+}
