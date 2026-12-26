@@ -992,9 +992,7 @@ final class LongTermSimulationRunner {
     static func manageProcurement(
         storeID: UUID,
         game: GameEngine,
-        strategy: SimulationStrategy,
-        categories chosenCategories: [VehicleCategory]? = nil,
-        targetStock: Int? = nil
+        strategy: SimulationStrategy
     ) {
         for instruction in game.procurementInstructions(for: storeID) {
             game.deleteProcurementInstruction(instruction.id)
@@ -1002,7 +1000,7 @@ final class LongTermSimulationRunner {
         guard let store = game.stores.first(where: { $0.id == storeID }),
               store.employees.contains(where: { $0.assignment == .procurement }) else { return }
 
-        let target = targetStock ?? max(2, Int((Double(store.type.capacity) * strategy.inventoryRatio).rounded()))
+        let target = max(2, Int((Double(store.type.capacity) * strategy.inventoryRatio).rounded()))
         let availableUnits = store.inventoryCount + game.incomingCount(for: storeID)
         let gap = max(0, target - availableUnits)
         let monthlyCost = companyMonthlyCashCost(game)
@@ -1014,9 +1012,9 @@ final class LongTermSimulationRunner {
         let availableCash = max(0, game.cash - workingCapitalFloor)
         guard gap > 0, availableCash >= 50 else { return }
 
-        let categories = chosenCategories ?? (store.marketPolicy.priorityCategories.isEmpty
+        let categories = store.marketPolicy.priorityCategories.isEmpty
             ? Array(VehicleCategory.allCases.prefix(2))
-            : store.marketPolicy.priorityCategories.sorted { $0.rawValue < $1.rawValue })
+            : store.marketPolicy.priorityCategories.sorted { $0.rawValue < $1.rawValue }
         let perCategoryGap = max(1, Int(ceil(Double(gap) / Double(max(1, categories.count)))))
         var remainingCash = availableCash
         for category in categories where remainingCash >= 50 {
