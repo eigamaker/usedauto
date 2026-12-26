@@ -95,13 +95,18 @@ SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使って�
 
 | ファイル | 行数 | 役割 |
 |---|---:|---|
-| `GameEngine.swift` | 4,230 | ゲームの状態、保存、新規開始、毎週の進行。競合、新聞、市場調査、全国事業などもまだここ。1つの `ObservableObject` |
+| `GameEngine.swift` | 1,134 | ゲームの状態、保存、新規開始、デモの準備、ガイドの進行、マップの初期配置、共通で使う参照（地区の需要、来店客の人数、乱数）。1つの `ObservableObject` |
+| `GameEngine+Week.swift` | 453 | 週の進行（`advanceWeek`）、週と月の成績の表示順、節目の目標 |
 | `GameEngine+Sales.swift` | 2,299 | 来店客、商談、成約率、下取り、口コミ、クレーム、在庫セール、持ち込み改造の注文 |
 | `GameEngine+Procurement.swift` | 1,410 | 店頭の買取、査定、仕入れの指示、社員による自動の仕入れ |
 | `GameEngine+Auctions.swift` | 1,615 | 会場とネットのオークションの出品、入札、落札、委託の出品 |
 | `GameEngine+Workshop.swift` | 896 | 整備、改造、車検、固定客の来店、専門店の認定と知名度 |
 | `GameEngine+Staff.swift` | 889 | 店員、店長、委任、研修、能力と工数の計算 |
 | `GameEngine+Stores.swift` | 623 | 出店、改装、設備、閉店、在庫の移動と入荷 |
+| `GameEngine+Competitors.swift` | 964 | 競合の動き、参入、値下げ競争、引き抜き、店の買収、競合の在庫 |
+| `GameEngine+News.swift` | 990 | 新聞、市場調査、市場の見通しと報告 |
+| `GameEngine+Vehicles.swift` | 166 | 車種の選び方、中古車の年式、距離、状態の作り方 |
+| `GameEngine+Frozen.swift` | 542 | 凍結した機能（法人一括と全国事業）。遊べるまま残し、手を加えない |
 | `GameEngine+Forecasts.swift` | 989 | 4週間の見通しと、出店、大型化、専門店、固定客の試算。来店の割合の計算もここ |
 | `GameEngine+Pricing.swift` | 500 | 車の相場と値付け（卸値、小売値、需要の係数、専門店の値段の上限、改造の価値） |
 | `GameEngine+Economy.swift` | 730 | 景気、流行、地価、地区の変化 |
