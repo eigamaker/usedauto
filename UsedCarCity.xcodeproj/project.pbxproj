@@ -35,6 +35,7 @@
 		8754463E9946EB0A86194E0F /* GameEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DDFE7321A72E0E6D51F4DA4 /* GameEngine.swift */; };
 		F5047235C76833E64CE1BEA2 /* GameEngine+Forecasts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C9682FF7A2D846EC0BFB337 /* GameEngine+Forecasts.swift */; };
 		1E2ADED2905A41D3BF04725A /* GameEngine+Pricing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 431B6DEDC4A992539F744CAC /* GameEngine+Pricing.swift */; };
+		0F93B89B7702DDFD9D80E579 /* GameEngine+Economy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91830AA9247D6B8D060AA4D2 /* GameEngine+Economy.swift */; };
 		8A44259A134B8A795274F32D /* FacilityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D06844586C7FBAE280FD0BF3 /* FacilityViews.swift */; };
 		9040838EF619B02856AC5667 /* CityMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E28EC484C7566BDF62A0D40 /* CityMapView.swift */; };
 		915A34939801912EE62728E4 /* LongTermSimulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB73E465D918E8A8C86961F0 /* LongTermSimulation.swift */; };
@@ -86,6 +87,7 @@
 		2DDFE7321A72E0E6D51F4DA4 /* GameEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameEngine.swift; sourceTree = "<group>"; };
 		6C9682FF7A2D846EC0BFB337 /* GameEngine+Forecasts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Forecasts.swift"; sourceTree = "<group>"; };
 		431B6DEDC4A992539F744CAC /* GameEngine+Pricing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Pricing.swift"; sourceTree = "<group>"; };
+		91830AA9247D6B8D060AA4D2 /* GameEngine+Economy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Economy.swift"; sourceTree = "<group>"; };
 		38DE7E3A1FBA33E59A6FC7FA /* GuideAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideAvatarView.swift; sourceTree = "<group>"; };
 		512F9F69AEFA479884914587 /* ShowroomArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowroomArt.swift; sourceTree = "<group>"; };
 		22F81A37450C4945A6D4FBDE /* VehicleArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleArtwork.swift; sourceTree = "<group>"; };
@@ -169,6 +171,7 @@
 				2DDFE7321A72E0E6D51F4DA4 /* GameEngine.swift */,
 				6C9682FF7A2D846EC0BFB337 /* GameEngine+Forecasts.swift */,
 				431B6DEDC4A992539F744CAC /* GameEngine+Pricing.swift */,
+				91830AA9247D6B8D060AA4D2 /* GameEngine+Economy.swift */,
 				F38E41AEC301DF8AE2DB192A /* GridCitySceneView.swift */,
 				D328799A9D0C499EBD1B184C /* CityLandscape.swift */,
 				74048FF6EAF92884804658F0 /* GridMapModels.swift */,
@@ -316,6 +319,7 @@
 				8754463E9946EB0A86194E0F /* GameEngine.swift in Sources */,
 				F5047235C76833E64CE1BEA2 /* GameEngine+Forecasts.swift in Sources */,
 				1E2ADED2905A41D3BF04725A /* GameEngine+Pricing.swift in Sources */,
+				0F93B89B7702DDFD9D80E579 /* GameEngine+Economy.swift in Sources */,
 				1AC84B5C81F75768AD6A0717 /* GridCitySceneView.swift in Sources */,
 				A6CCB8F248684E80BB2A7594 /* CityLandscape.swift in Sources */,
 				0E28654C0A46E76D3A3B40F8 /* GridMapModels.swift in Sources */,
