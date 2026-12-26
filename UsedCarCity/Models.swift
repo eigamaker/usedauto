@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 enum DistrictKind: String, Codable, CaseIterable, Identifiable {
     case downtown, suburb, station, industrial, emerging, highway
@@ -35,17 +34,6 @@ enum DistrictKind: String, Codable, CaseIterable, Identifiable {
         case .industrial: "gearshape.2.fill"
         case .emerging: "tree.fill"
         case .highway: "road.lanes"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .downtown: Color(red: 0.55, green: 0.37, blue: 0.73)
-        case .suburb: Color(red: 0.19, green: 0.57, blue: 0.43)
-        case .station: Color(red: 0.22, green: 0.48, blue: 0.72)
-        case .industrial: Color(red: 0.45, green: 0.48, blue: 0.50)
-        case .emerging: Color(red: 0.39, green: 0.67, blue: 0.27)
-        case .highway: Color(red: 0.85, green: 0.50, blue: 0.18)
         }
     }
 }
@@ -2479,7 +2467,6 @@ enum AuctionLane: String, Codable, CaseIterable, Identifiable {
         }
     }
     var shippingMonths: Int { 1 }
-    var tint: Color { switch self { case .standard: .indigo; case .logistics: .teal; case .premium: .purple } }
 }
 
 struct AuctionListing: Identifiable, Codable, Hashable {
@@ -5081,4 +5068,16 @@ struct VehicleMarketForecast: Hashable {
     let retailPriceRange: ClosedRange<Int>
     let auctionPriceRange: ClosedRange<Int>
     let directionPercent: Int
+}
+
+extension Int {
+    var currency: String {
+        let sign = self < 0 ? "−" : ""
+        let value = abs(self)
+        if value >= 10_000 {
+            let oku = Double(value) / 10_000
+            return String(format: "%@%.2f億円", sign, oku)
+        }
+        return "\(sign)\(value.formatted())万円"
+    }
 }

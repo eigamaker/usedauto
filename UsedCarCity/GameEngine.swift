@@ -1,5 +1,5 @@
+import Combine
 import Foundation
-import SwiftUI
 
 struct SimulationVehicleTransaction {
     enum Kind {
@@ -293,12 +293,13 @@ final class GameEngine: ObservableObject {
         saveQueue.async(execute: task)
     }
 
-    func finishPendingSaveInBackground() {
-        guard persistenceEnabled, Self.queuedSave != nil else { return }
-        let token = UIApplication.shared.beginBackgroundTask(withName: "Save game")
-        guard token != .invalid else { return }
+    /// 書き終えていない保存があるか。
+    var isSaveQueued: Bool { persistenceEnabled && Self.queuedSave != nil }
+
+    /// 今ある保存をすべて書き終えた後に、メインスレッドで `completion` を呼ぶ。
+    func afterQueuedSaves(_ completion: @escaping @MainActor @Sendable () -> Void) {
         Self.saveQueue.async {
-            DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(token) }
+            DispatchQueue.main.async { completion() }
         }
     }
 

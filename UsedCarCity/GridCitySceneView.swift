@@ -136,25 +136,8 @@ private struct GridCameraButton: View {
     }
 }
 
-enum GridCameraZoom {
-    static let scaleFactors = GridOrthographicCameraSpec.foundation.zoomScaleFactors.map(CGFloat.init)
-    static let defaultStep = 3
-    static var baselineFactor: CGFloat { scaleFactors[clamped(defaultStep)] }
+extension GridCameraZoom {
     static let demoFocusRequestID = UUID()
-
-    static func clamped(_ step: Int) -> Int {
-        min(scaleFactors.count - 1, max(0, step))
-    }
-
-    static func percentage(for step: Int) -> Int {
-        Int((baselineFactor / scaleFactors[clamped(step)] * 100).rounded())
-    }
-
-    static func nearestStep(to factor: CGFloat) -> Int {
-        scaleFactors.indices.min {
-            abs(scaleFactors[$0] - factor) < abs(scaleFactors[$1] - factor)
-        } ?? 0
-    }
 
     static func demoInitialStep(arguments: [String] = CommandLine.arguments) -> Int {
         if let argument = arguments.first(where: { $0.hasPrefix("-demo-map-zoom-step=") }),

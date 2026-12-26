@@ -158,6 +158,26 @@ struct CityAssetLODVisibility: Equatable, Sendable {
     let showsProps: Bool
 }
 
+enum GridCameraZoom {
+    static let scaleFactors = GridOrthographicCameraSpec.foundation.zoomScaleFactors.map(CGFloat.init)
+    static let defaultStep = 3
+    static var baselineFactor: CGFloat { scaleFactors[clamped(defaultStep)] }
+
+    static func clamped(_ step: Int) -> Int {
+        min(scaleFactors.count - 1, max(0, step))
+    }
+
+    static func percentage(for step: Int) -> Int {
+        Int((baselineFactor / scaleFactors[clamped(step)] * 100).rounded())
+    }
+
+    static func nearestStep(to factor: CGFloat) -> Int {
+        scaleFactors.indices.min {
+            abs(scaleFactors[$0] - factor) < abs(scaleFactors[$1] - factor)
+        } ?? 0
+    }
+}
+
 enum CityAssetLODPolicy {
     static func visibility(zoomFactor: CGFloat) -> CityAssetLODVisibility {
         // The new baseline is already as close as the former inspection view,

@@ -2,13 +2,14 @@
 
 作成日：2026-12-25。新しい Claude Code プロジェクトで立て直すときに、最初に読む資料。
 数値と仕様は、作成日時点の `main`（`9786536`）のコードで確認した。確認できていないことは「未確認」と書いた。
+2026-12-26 に、1、4、5、7、8、9章の古くなった記述を直した。
 
 ## 1. 先に知っておくこと
 
 - **フォルダ名が変わった。** 2026-12-25 の19時台に `usedcarbusiness_chatGPT` から `usedauto` になった。中身は同じリポジトリ。以前の会話や Claude Code のメモリは旧フォルダ名にひも付くため、新しいプロジェクトには引き継がれない。メモリにあった内容のうち必要なものは、この資料に書き写した。
-- **未コミットの変更がある。** 単体テストの修正（`UsedCarCityTests/GameEngineTests.swift`、`LongTermSimulation.swift`）と、この資料。このフォルダで続けるなら、そのまま残っている。別の場所にクローンする場合は、先にコミットしてプッシュしないと引き継がれない。
-- **テストは合否不明。** テスト用ターゲットは 2026-12-25 にビルドできる状態へ戻したが、その後一度も実行していない。
-- **長期のバランスは未検証。** 成長戦略の4段階で経済の計算が大きく変わったが、10年通しの検証は回していない（ユーザーの判断は「今は回さない」）。
+- **短いテストは、全部通った回がまだない。** 最後に全部を動かした回は、成功272、失敗3、スキップ9。失敗した3件は偶然に左右されるテストで、直した後は20回続けて成功した（`77cbfb1`）。全部の回し直しはしていない。
+- **長期のバランスは、1回目の検証が済んでいる。** 10シード×10年×6つの型で、結果は `Reports/2026-12-26-growth-baseline`。ゲームの数値を直す前の、比べる元になる記録。
+- **計算は、画面なしで Mac 上でもビルドできる。** 方法は7章。
 - **保存データの互換性は持たない。** 保存する型を変えたら `GameEngine.saveKey` を上げる。今は `UsedCarCity.save.v62`。
 - **`xcodegen generate` を実行しない。** `project.yml` の `DEVELOPMENT_TEAM` が空なので、Xcode で設定した開発チームが消える。
 - リポジトリは公開されている（https://github.com/eigamaker/usedauto ）。個人情報や鍵を入れない。
@@ -79,8 +80,10 @@
 | 「今後4週間の見通し」が来店数を約2倍に見積もる | 未修正。`fourWeekForecast` が、計算上の来客のうち実際に来る割合（`visitRealization` = 0.5）を掛けていない |
 | 序盤は出店も大型化も「回収困難」と出やすい | 未調整。小型店を出しても増える販売は月4〜5台ほどで、固定費の増加（月200万円強）に届かない（デモの会社での試算） |
 | 専門店がほかの案より有利に見えやすい | 未調整。3店舗のデモでは、スポーツ専門店が月+482万円、出店と大型化は赤字の見込みだった |
-| 店長は小さい店には割高 | 長期の採算は未検証 |
-| `testVersion52SaveIsNotLoaded…` が古い保存番号を前提にしている | 未修正。実行すると、ほかのテストが残した保存データの影響を受ける可能性がある |
+| 店長は小さい店には割高 | 未調整。長期検証では、多店舗の型で「何も広げない型」を上回ったのは、出店した9社中2社 |
+| 社員に任せきりにすると、多くの会社が倒産する | 未調整。長期検証では10社中7社が倒産し、残りの3社も緊急融資を受けた |
+| 出店とカスタム工房の試算が、実績より大きく良く出る | 未修正。長期検証の月の収支は、2店目が試算+649に対して実績−35、カスタム工房が試算+446に対して実績−532（中央値、万円） |
+| 専門店の仕入れの「推奨」が、改装前提の車の在庫の多さを見ない | 未修正。長期検証では、改装車が目標4台の1.1〜3.2倍たまった |
 
 画面で一度も見ていないもの：アウトドア以外の6種類の認定が実際に出るところ、クラシックの買取査定、固定客を提携工場に回す設定、店舗間で移した車の状態。
 
@@ -88,18 +91,20 @@
 
 SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使っていない。
 
+ファイルは「計算側」と「画面側」に分かれる。計算側は `GameEngine`、`Models`、`GridMapModels`、`SuihamaCityMap`、`CityAssetCatalog`、`TutorialGuide` の6つで、SwiftUI、UIKit、SceneKit を使わない。色など画面だけで使うものは、画面側の `extension` に書く（例：地区の色は `Theme.swift`）。
+
 | ファイル | 行数 | 役割 |
 |---|---:|---|
-| `GameEngine.swift` | 14,379 | ゲームの状態と計算のほぼすべて。1つの `ObservableObject` |
-| `Models.swift` | 5,073 | 型と定数、車種データ |
+| `GameEngine.swift` | 14,419 | ゲームの状態と計算のほぼすべて。1つの `ObservableObject` |
+| `Models.swift` | 5,083 | 型と定数、車種データ |
 | `StoreCommandCenterView.swift` | 2,956 | 店の画面（販売、買取、在庫・整備、オークション、店員、市場、経営、店舗詳細） |
-| `GridCitySceneView.swift` | 2,646 | 街の3D表示、道路、交通、水面 |
+| `GridCitySceneView.swift` | 2,629 | 街の3D表示、道路、交通、水面 |
 | `CityBuildingAssets.swift` / `CityLandscape.swift` / `CityGroundArt.swift` | 2,261 / 735 / 389 | 建物の読み込み、景観、地面 |
-| `GridMapModels.swift` / `SuihamaCityMap.swift` / `CityAssetCatalog.swift` | 1,438 / 758 / 410 | マップの型、街のデータ、建物の一覧 |
+| `GridMapModels.swift` / `SuihamaCityMap.swift` / `CityAssetCatalog.swift` | 1,438 / 758 / 430 | マップの型、街のデータ、建物の一覧 |
 | `ManagementDesk.swift` / `BusinessAnalysis.swift` / `ResultViews.swift` | 822 / 526 / 673 | 経営分析、グラフ、週・月の成績 |
 | `VehicleArtwork.swift` | 934 | 車のイラストをコードで描く |
 | `TutorialGuide.swift` / `GuideViews.swift` | 460 / 806 | 案内役「浜岡ナオ」のガイド |
-| `Theme.swift` | 441 | 色、ボタン、カードなどの共通デザイン |
+| `Theme.swift` | 458 | 色、ボタン、カードなどの共通デザイン |
 
 計算を変えるときに、対で直す場所：
 
@@ -147,6 +152,23 @@ xcodebuild -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'plat
 xcodebuild build-for-testing -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' -derivedDataPath build/DerivedData
 ```
 
+計算だけのビルド（Mac 上で直接。シミュレータは使わない）：
+
+```bash
+swift build
+```
+
+計算側のテストのビルドだけ（実行はしない）：
+
+```bash
+swift build --build-tests
+```
+
+- 設定は一番上の `Package.swift`。アプリの Xcode プロジェクトは、このパッケージを使わない。
+- 計算側のファイルを増やしたら、`Package.swift` の `sources` と `project.pbxproj` の両方に足す。
+- 画面側のファイルについて「unhandled files」の警告が出るが、対象外にしているだけなので問題ない。
+- `GridMapTests.swift` は画面側の型と SceneKit を使うので、シミュレータのテストだけに入る。
+
 デモ状態で起動する引数（`xcrun simctl launch <端末> jp.co.usedcarcity.game <引数>`、デバッグビルドのみ）：
 
 | 引数 | 開く状態 |
@@ -176,23 +198,28 @@ xcodebuild build-for-testing -project UsedCarCity.xcodeproj -scheme UsedCarCity 
 
 ## 8. Git の状態
 
-2026-12-25 19:26 時点。GitHub に残っているブランチは `main` だけ。
+2026-12-26 時点。
 
 | 場所 | 状態 |
 |---|---|
-| `main` | GitHub と同じ `9786536`。PR 2 のマージ済み |
-| `codex/city-map-rebuild` | `main` にないコミットが1つ。**このMacにしかない** |
-| `claude/lowpoly-city-rebuild` | `main` にないコミットが1つ。GitHub 側は削除済みで、**このMacにしかない** |
-| `growth-strategy`、`game-style-visual-overhaul`、`claude/isometric-city-map-ui-e72eba` | 中身はすべて `main` に入っている |
-| `.claude/worktrees/eloquent-gates-15382b` | 別作業の作業フォルダ。未コミットの変更が残っている。中身は未確認 |
+| `main` | `33c20b0`。PR 4（テストの土台と不具合3件の修正）のマージ済み |
+| `codex/city-map-rebuild`、`claude/lowpoly-city-rebuild`、`archive/city-design-lab-2026-07` | `main` にないコミットが1つずつ。GitHub にもある |
+| `growth-strategy`、`game-style-visual-overhaul`、`claude/isometric-city-map-ui-e72eba` | 中身はすべて `main` に入っている。GitHub にはない |
+| `.claude/worktrees/eloquent-gates-15382b` | `archive/city-design-lab-2026-07` の作業フォルダ。未コミットの変更はない |
 
-フォルダの改名で、別の作業フォルダ2つ（上の `eloquent-gates-15382b` と、Codex の `6cf6`）から Git が使えなくなっている。ファイルは残っている。必要なら、`usedauto` で `git worktree repair <作業フォルダのパス>` を実行すると直せる見込み（未実行）。中身を確かめる前に `git worktree prune` を実行しない。
+Codex の作業フォルダ（`6cf6`）にも未コミットの変更はなく、開いているコミットは `main` に入っている。作業フォルダの中身を確かめる前に `git worktree prune` を実行しない。
 
-`build/` は約5.7GBの生成物で、引き継ぐ必要はない。
+`build/` は約6GBの生成物で、引き継ぐ必要はない。
 
-## 9. 立て直しの提案（未決定）
+## 9. 立て直しの提案
 
-ここは提案で、ユーザーはまだ何も決めていない。
+「最初に決めること」の3つは、ユーザーが決めた。
+
+- 今のリポジトリを整理して続ける。
+- 成長戦略を軸に絞り、ほかの機能は凍結する（消さずに、手を加えない）。
+- テストとバランス検証は、計画に書いた回だけ動かす。
+
+段階1（確かめる土台を作り、不具合3件を直す）は終わった。段階2（計算を画面から切り離す）を進めている。以下は、決める前に書いた提案。
 
 **そのまま使えるもの**：街のデータ、建物と画像の素材、車の描画、共通デザイン、車種データ、ゲームのルールと数値、`AGENTS.md`。
 
@@ -203,7 +230,7 @@ xcodebuild build-for-testing -project UsedCarCity.xcodeproj -scheme UsedCarCity 
 3. **調整用の数値を1か所に集める。** 今は計算式の中に散らばっている。
 4. **先にバランスの目標を決める。** 例：何年目に2店目を出せるか、4つの戦略の回収期間をどの範囲にするか。決めてから検証を回すと、調整の良し悪しを判断できる。
 
-**最初に決めること**：
+**最初に決めること**（上のとおり決定済み）：
 
 - このリポジトリを整理して続けるか、新しいリポジトリに必要なものだけ移すか。
 - 遊びの範囲。今の機能をすべて残すか、成長戦略を軸に絞るか。

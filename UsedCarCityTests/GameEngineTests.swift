@@ -241,11 +241,6 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(occupiedDistricts, Set(DistrictKind.allCases))
     }
 
-    func testMapFocusRequestsCarryGridSemanticTargets() {
-        XCTAssertEqual(MapFocusRequest(plotID: 42).target, .plot(42))
-        XCTAssertEqual(MapFocusRequest(district: .industrial).target, .district(.industrial))
-    }
-
     func testInitialVacancyMatchesTheAuthoritativeGridMap() throws {
         let game = GameEngine()
         game.resetGame()
@@ -317,18 +312,6 @@ final class GameEngineTests: XCTestCase {
             Set(parcels.map { $0.rect.minRow }).count == 1
                 || Set(parcels.map { $0.rect.minColumn }).count == 1
         )
-    }
-
-    func testFacilitiesUseNamedGridAnchorsSeparateFromStoreParcels() throws {
-        let map = CityMapDefinition.suihama
-        let coordinates = try MapFacility.allCases.map { facility in
-            try XCTUnwrap(map.coordinate(for: facility.gridAnchorID))
-        }
-        XCTAssertEqual(Set(coordinates).count, MapFacility.allCases.count)
-        for coordinate in coordinates {
-            XCTAssertTrue(map.size.contains(coordinate))
-            XCTAssertNil(map.parcel(at: coordinate))
-        }
     }
 
     func testStartupBeginsWithLocationSelectionOnMap() {

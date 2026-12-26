@@ -10,6 +10,23 @@ final class GridMapTests: XCTestCase {
         XCTAssertEqual(GridMapValidator.validate(map), [])
     }
 
+    func testMapFocusRequestsCarryGridSemanticTargets() {
+        XCTAssertEqual(MapFocusRequest(plotID: 42).target, .plot(42))
+        XCTAssertEqual(MapFocusRequest(district: .industrial).target, .district(.industrial))
+    }
+
+    func testFacilitiesUseNamedGridAnchorsSeparateFromStoreParcels() throws {
+        let map = CityMapDefinition.suihama
+        let coordinates = try MapFacility.allCases.map { facility in
+            try XCTUnwrap(map.coordinate(for: facility.gridAnchorID))
+        }
+        XCTAssertEqual(Set(coordinates).count, MapFacility.allCases.count)
+        for coordinate in coordinates {
+            XCTAssertTrue(map.size.contains(coordinate))
+            XCTAssertNil(map.parcel(at: coordinate))
+        }
+    }
+
     func testGridAndWorldCoordinatesRoundTripWithoutDrift() {
         for row in 0..<map.size.rows {
             for column in 0..<map.size.columns {
