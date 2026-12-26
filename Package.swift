@@ -1,0 +1,33 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+// ゲームの計算だけを、画面とシミュレータなしで Mac 上でビルドするためのもの。
+// アプリは今までどおり UsedCarCity.xcodeproj でビルドし、このパッケージは使わない。
+// 計算側のファイルを増やしたら、下の sources にも足す。
+let package = Package(
+    name: "UsedCarCity",
+    platforms: [.macOS(.v14)],
+    targets: [
+        .target(
+            name: "UsedCarCity",
+            path: "UsedCarCity",
+            exclude: ["Art.scnassets", "Assets.xcassets"],
+            sources: [
+                "CityAssetCatalog.swift",
+                "GameEngine.swift",
+                "GridMapModels.swift",
+                "Models.swift",
+                "SuihamaCityMap.swift",
+                "TutorialGuide.swift"
+            ]
+        ),
+        .testTarget(
+            name: "UsedCarCityTests",
+            dependencies: ["UsedCarCity"],
+            path: "UsedCarCityTests",
+            // 画面側の型と SceneKit を使うので、シミュレータのテストだけで動かす。
+            exclude: ["GridMapTests.swift"]
+        )
+    ],
+    swiftLanguageModes: [.v6]
+)
