@@ -24,6 +24,7 @@ let package = Package(
                 "GameEngine+Auctions.swift",
                 "GameEngine+Workshop.swift",
                 "GameEngine+Staff.swift",
+                "GameEngine+Stores.swift",
                 "GridMapModels.swift",
                 "Models.swift",
                 "SuihamaCityMap.swift",
