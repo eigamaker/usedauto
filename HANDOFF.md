@@ -91,11 +91,15 @@
 
 SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使っていない。
 
-ファイルは「計算側」と「画面側」に分かれる。計算側は `GameEngine`、`Models`、`GridMapModels`、`SuihamaCityMap`、`CityAssetCatalog`、`TutorialGuide` の6つで、SwiftUI、UIKit、SceneKit を使わない。色など画面だけで使うものは、画面側の `extension` に書く（例：地区の色は `Theme.swift`）。
+ファイルは「計算側」と「画面側」に分かれる。計算側は `GameEngine`（分野ごとに分けた `GameEngine+…` を含む）、`Models`、`GridMapModels`、`SuihamaCityMap`、`CityAssetCatalog`、`TutorialGuide` で、SwiftUI、UIKit、SceneKit を使わない。色など画面だけで使うものは、画面側の `extension` に書く（例：地区の色は `Theme.swift`）。
 
 | ファイル | 行数 | 役割 |
 |---|---:|---|
-| `GameEngine.swift` | 14,419 | ゲームの状態と計算のほぼすべて。1つの `ObservableObject` |
+| `GameEngine.swift` | 11,943 | ゲームの状態、保存、新規開始、毎週の処理。1つの `ObservableObject` |
+| `GameEngine+Forecasts.swift` | 989 | 4週間の見通しと、出店、大型化、専門店、固定客の試算。来店の割合の計算もここ |
+| `GameEngine+Pricing.swift` | 500 | 車の相場と値付け（卸値、小売値、需要の係数、専門店の値段の上限、改造の価値） |
+| `GameEngine+Economy.swift` | 730 | 景気、流行、地価、地区の変化 |
+| `GameEngine+Finance.swift` | 269 | 決算、資産、借入と返済、最終評価 |
 | `Models.swift` | 5,083 | 型と定数、車種データ |
 | `StoreCommandCenterView.swift` | 2,956 | 店の画面（販売、買取、在庫・整備、オークション、店員、市場、経営、店舗詳細） |
 | `GridCitySceneView.swift` | 2,629 | 街の3D表示、道路、交通、水面 |

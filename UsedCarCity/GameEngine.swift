@@ -95,14 +95,14 @@ final class GameEngine: ObservableObject {
     @Published var regionalOperations: [RegionalOperation] = []
     @Published var intercityShipments: [IntercityShipment] = []
     @Published var nationalBrandStrength: Double = 0.48
-    @Published private(set) var gasolinePrice: Double = 155
-    @Published private(set) var nikkeiAverage: Double = 60_000
-    @Published private(set) var classicMarketIndex: Double = 1.0
-    @Published private(set) var marketDemandIndex: Double = 1.0
-    @Published private(set) var economicState = EconomicState()
-    @Published private(set) var economicHistory: [EconomicWeekRecord] = []
+    @Published var gasolinePrice: Double = 155
+    @Published var nikkeiAverage: Double = 60_000
+    @Published var classicMarketIndex: Double = 1.0
+    @Published var marketDemandIndex: Double = 1.0
+    @Published var economicState = EconomicState()
+    @Published var economicHistory: [EconomicWeekRecord] = []
     @Published private(set) var scheduledEconomicEvents: [ScheduledEconomicEvent] = []
-    @Published private(set) var activeEconomicEvents: [ActiveEconomicEvent] = []
+    @Published var activeEconomicEvents: [ActiveEconomicEvent] = []
     @Published var careerStatistics = CareerStatistics()
     @Published var priceWarChallenges: [PriceWarChallenge] = []
     @Published var financialDistressWeeks = 0
@@ -116,7 +116,7 @@ final class GameEngine: ObservableObject {
     @Published private(set) var ownerWorkEffortUsed = 0
     @Published private(set) var simulationSeed = 1
     var simulationTransactionHandler: ((SimulationVehicleTransaction) -> Void)?
-    private var openSegmentWeek: [MarketSegmentKey: SegmentWeekRecord] = [:]
+    var openSegmentWeek: [MarketSegmentKey: SegmentWeekRecord] = [:]
     private var procurementWeekActivities: [ProcurementActivityKey: ProcurementWeekActivity] = [:]
     private var competitorAuctionSlotsRemaining: [UUID: Int] = [:]
     private var competitorAuctionBudgetRemaining: [UUID: Int] = [:]
@@ -303,10 +303,10 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    private static let gasolineBaseline = 155.0
+    static let gasolineBaseline = 155.0
     private static let gasolineRange = 95.0...240.0
-    private static let nikkeiBaseline = 60_000.0
-    private static let nikkeiRange = 15_000.0...120_000.0
+    static let nikkeiBaseline = 60_000.0
+    static let nikkeiRange = 15_000.0...120_000.0
     private static let employeeRoster = [
         StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000001")!, name: "山田 悠斗", salesSkill: 62, appraisalSkill: 48, procurementSkill: 55, marketingSkill: 58, serviceSkill: 45, marketResearchSkill: 52, managementSkill: 44, compensation: .fixed),
         StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000002")!, name: "小林 美月", salesSkill: 74, appraisalSkill: 55, procurementSkill: 61, marketingSkill: 70, serviceSkill: 48, marketResearchSkill: 68, managementSkill: 58, compensation: .balanced),
@@ -535,29 +535,6 @@ final class GameEngine: ObservableObject {
         ]
     }
 
-    var endingEvaluation: EndingEvaluation {
-        let assetScore = min(45, max(0, Int(Double(companyValue) / 100_000.0 * 45.0)))
-        let nationalComponent = min(20, max(0, Int((nationalBrandStrength - 0.48) / 0.97 * 20.0)))
-        let averageReputation = stores.isEmpty ? 0.65 : stores.reduce(0.0) { $0 + $1.reputation } / Double(stores.count)
-        let localComponent = min(10, max(0, Int((averageReputation - 0.65) / 0.60 * 10.0)))
-        let brandScore = nationalComponent + localComponent
-        let salesScore = min(25, max(0, careerStatistics.totalSales / 20))
-        let total = min(100, assetScore + brandScore + salesScore)
-        let rank: EndingRank
-        switch total {
-        case 85...: rank = .s
-        case 70...: rank = .a
-        case 55...: rank = .b
-        case 35...: rank = .c
-        default: rank = .d
-        }
-        return EndingEvaluation(rank: rank, totalScore: total, assetScore: assetScore, brandScore: brandScore, salesScore: salesScore)
-    }
-
-    var milestoneCreditBonus: Int {
-        careerStatistics.completedMilestones.contains(.annualSales100) ? 10_000 : 0
-    }
-
     var activePriceWars: [PriceWarChallenge] {
         priceWarChallenges.filter { $0.isActive(at: turn) }
     }
@@ -691,7 +668,7 @@ final class GameEngine: ObservableObject {
         return response == .counterSale ? 0.96 : 1
     }
 
-    private func competitiveStoreMarketFactor(in district: DistrictKind) -> Double {
+    func competitiveStoreMarketFactor(in district: DistrictKind) -> Double {
         guard let challenge = activePriceWars.first(where: { $0.district == district }) else { return 1 }
         switch challenge.response {
         case .none: return max(0.76, 1 - challenge.intensity * 0.16)
@@ -700,7 +677,7 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    private func competitiveRivalMarketFactor(_ competitorID: UUID, in district: DistrictKind) -> Double {
+    func competitiveRivalMarketFactor(_ competitorID: UUID, in district: DistrictKind) -> Double {
         guard let challenge = activePriceWars.first(where: { $0.district == district && $0.competitorID == competitorID }) else { return 1 }
         switch challenge.response {
         case .none: return 1 + challenge.intensity * 0.18
@@ -1049,679 +1026,8 @@ final class GameEngine: ObservableObject {
 
     func weeklyProcurementCapacity(storeID: UUID) -> Int { weeklyOpportunityCapacity(storeID: storeID) }
 
-    func catalogMarketIndex(for model: VehicleCatalogEntry, in kind: DistrictKind) -> Double {
-        let identifierSeed = model.id.unicodeScalars.reduce(0) { $0 + Int($1.value) }
-        let movement = deterministicVariation(seed: (turn / 13) * 97 + identifierSeed)
-        let age = max(0, turn - model.launchTurn)
-        let newModelLift = age <= 13 ? 1.22 : age <= 39 ? 1.12 : age <= 78 ? 1.05 : 1.0
-        let economyEffect: Double
-        switch model.category {
-        case .suv, .sports, .sedan:
-            economyEffect = min(1.35, max(0.65,
-                1 + (householdPurchasingPowerIndex - 1) * 0.85
-                    + (economicState.consumerConfidenceIndex - 1) * 0.35
-            ))
-        case .kei, .compact:
-            economyEffect = min(1.28, max(0.82,
-                1 - (householdPurchasingPowerIndex - 1) * 0.45
-            ))
-        case .pickup:
-            economyEffect = min(1.30, max(0.70,
-                1 + (economicState.realActivityIndex - 1) * 0.70
-                    + (economicState.creditAvailabilityIndex - 1) * 0.30
-            ))
-        case .minivan:
-            economyEffect = min(1.20, max(0.80,
-                1 + (householdPurchasingPowerIndex - 1) * 0.30
-            ))
-        }
-        let newerGenerations = VehicleCatalog.newerGenerationCount(for: model, through: turn)
-        let replacementEffect = max(0.70, pow(0.93, Double(newerGenerations)))
-        return min(1.85, max(0.38, vehicleDemand(model.category, in: kind) * model.customerDemandIndex * movement * newModelLift * economyEffect * powertrainDemandFactor(for: model, in: kind) * replacementEffect))
-    }
-
-    func powertrainDemandFactor(for model: VehicleCatalogEntry, in kind: DistrictKind) -> Double {
-        let transition = min(1, max(0, Double(turn) / Double(maxTurns)))
-        let fuelSignal = min(1.5, max(-1.0, (gasolinePrice - Self.gasolineBaseline) / 45))
-        switch model.powertrain {
-        case .electric:
-            let infrastructure: Double
-            switch kind {
-            case .emerging: infrastructure = 1.14
-            case .downtown: infrastructure = 1.10
-            case .station: infrastructure = 1.06
-            case .suburb: infrastructure = 1.00
-            case .highway: infrastructure = 0.92
-            case .industrial: infrastructure = 0.88
-            }
-            let commercialPenalty = [.minivan, .pickup].contains(model.category) ? 0.90 + transition * 0.10 : 1.0
-            return min(1.85, max(0.48, (0.82 + transition * 0.50 + fuelSignal * 0.30) * infrastructure * commercialPenalty))
-        case .hybrid:
-            return min(1.45, max(0.78, 1.00 + transition * 0.12 + fuelSignal * 0.16))
-        case .gasoline:
-            let efficientSegment = [.kei, .compact].contains(model.category) ? 0.08 : 0
-            return min(1.32, max(0.55, 1.06 - transition * 0.20 - fuelSignal * 0.22 + efficientSegment))
-        case .diesel:
-            let workVehicle = [.minivan, .pickup].contains(model.category) ? 0.13 : 0
-            return min(1.30, max(0.60, 1.00 - transition * 0.16 - fuelSignal * 0.10 + workVehicle))
-        }
-    }
-
-    func electricTrendIndex(in kind: DistrictKind) -> Int {
-        let electricModels = VehicleCatalog.releasedNewCars(through: turn).filter { $0.isEV && !$0.isRareClassic }
-        guard !electricModels.isEmpty else { return 0 }
-        let average = electricModels.reduce(0.0) { $0 + powertrainDemandFactor(for: $1, in: kind) } / Double(electricModels.count)
-        return Int((average * 100).rounded())
-    }
-
-    var usedMarketEVShare: Int {
-        let available = VehicleCatalog.available(through: turn).filter { !$0.isRareClassic }
-        guard !available.isEmpty else { return 0 }
-        return Int((Double(available.filter(\.isEV).count) / Double(available.count) * 100).rounded())
-    }
-
-    func usedMarketSupplyFactor(for model: VehicleCatalogEntry) -> Double {
-        if model.launchTurn == 0 { return 1 }
-        let weeks = turn - model.usedMarketTurn
-        guard weeks >= 0 else { return 0 }
-        return min(1, 0.12 + Double(weeks) / 56.0)
-    }
-
-    private func usedMarketScarcityPriceFactor(for model: VehicleCatalogEntry) -> Double {
-        if model.launchTurn == 0 { return 1 }
-        let weeks = max(0, turn - model.usedMarketTurn)
-        return 1 + max(0, 1 - Double(weeks) / 52.0) * 0.18
-    }
-
-    private func normalMarketPressure(_ category: VehicleCategory, in kind: DistrictKind) -> Double {
-        let demand = vehicleDemand(category, in: kind)
-        let supply = vehicleSupply(category, in: kind)
-        let imbalance = demand / max(0.20, supply) - 1
-        return min(1.06, max(0.94, 1 + imbalance * 0.08))
-    }
-
-    private func catalogGenerationDepreciation(for model: VehicleCatalogEntry) -> Double {
-        if model.isRareClassic {
-            return 1.0
-        }
-        let yearsSinceLaunch = Double(max(0, turn - model.launchTurn)) / 48.0
-        return max(0.58, pow(0.94, yearsSinceLaunch))
-    }
-
-    func catalogWholesalePrice(for model: VehicleCatalogEntry, in kind: DistrictKind) -> Int {
-        if model.isRareClassic {
-            return max(25, Int(Double(model.baseWholesalePrice) * classicMarketIndex))
-        }
-        let index = catalogMarketIndex(for: model, in: kind)
-        let aging = catalogGenerationDepreciation(for: model)
-        let scarcity = usedMarketScarcityPriceFactor(for: model)
-        let pressure = normalMarketPressure(model.category, in: kind)
-        let wholesale = Int(
-            Double(model.baseWholesalePrice)
-                * (0.86 + index * 0.14)
-                * aging
-                * scarcity
-                * pressure
-        )
-        let retail = rawCatalogRetailPrice(
-            for: model,
-            in: kind,
-            index: index,
-            aging: aging,
-            scarcity: scarcity,
-            pressure: pressure
-        )
-        return max(25, min(wholesale, retail * 80 / 100))
-    }
-
-    func catalogRetailPrice(for model: VehicleCatalogEntry, in kind: DistrictKind) -> Int {
-        if model.isRareClassic {
-            return max(35, Int(Double(model.referenceRetailPrice) * classicMarketIndex))
-        }
-        let index = catalogMarketIndex(for: model, in: kind)
-        let aging = catalogGenerationDepreciation(for: model)
-        let scarcity = usedMarketScarcityPriceFactor(for: model)
-        let pressure = normalMarketPressure(model.category, in: kind)
-        return rawCatalogRetailPrice(
-            for: model,
-            in: kind,
-            index: index,
-            aging: aging,
-            scarcity: scarcity,
-            pressure: pressure
-        )
-    }
-
-    private func rawCatalogRetailPrice(
-        for model: VehicleCatalogEntry,
-        in kind: DistrictKind,
-        index: Double,
-        aging: Double,
-        scarcity: Double,
-        pressure: Double
-    ) -> Int {
-        // 軽・コンパクトは高回転型。需要は厚い一方、1台あたりの値付け余地を抑える。
-        let volumeSegmentPriceFactor: Double = switch model.category {
-        case .kei: 0.92
-        case .compact: 0.95
-        default: 1.0
-        }
-        return max(
-            35,
-            Int(
-                Double(model.referenceRetailPrice)
-                    * volumeSegmentPriceFactor
-                    * (0.78 + index * 0.22)
-                    * aging
-                    * scarcity
-                    * pressure
-            )
-        )
-    }
-
-    func vehicleWholesaleValue(modelID: String, category: VehicleCategory, modelYear: Int, mileage: Int, quality: Double, in kind: DistrictKind) -> Int {
-        vehicleMarketValue(modelID: modelID, category: category, modelYear: modelYear, mileage: mileage, quality: quality, in: kind, retail: false)
-    }
-
-    func vehicleRetailValue(modelID: String, category: VehicleCategory, modelYear: Int, mileage: Int, quality: Double, in kind: DistrictKind) -> Int {
-        vehicleMarketValue(modelID: modelID, category: category, modelYear: modelYear, mileage: mileage, quality: quality, in: kind, retail: true)
-    }
-
-    private func trendProcurementPriceFactor(category: VehicleCategory, district: DistrictKind) -> Double {
-        segmentTrends.reduce(1.0) { result, trend in
-            guard turn >= trend.startTurn + 2,
-                  trend.districts.contains(district),
-                  trend.categories.contains(category) else { return result }
-            let representative = MarketSegmentKey(
-                district: district,
-                category: category,
-                purpose: trend.kind.productKind.customerPurpose,
-                productKind: trend.kind.productKind
-            )
-            let multiplier = trend.multiplier(at: turn)
-            guard trend.affects(representative) else { return result }
-            return max(result, 1 + max(0, multiplier - 1) * 0.18)
-        }
-    }
-
-    private func vehicleMarketValue(modelID: String, category: VehicleCategory, modelYear: Int, mileage: Int, quality: Double, in kind: DistrictKind, retail: Bool) -> Int {
-        let base: Int
-        let model = VehicleCatalog.entry(id: modelID)
-        if let model {
-            base = retail ? catalogRetailPrice(for: model, in: kind) : catalogWholesalePrice(for: model, in: kind)
-        } else {
-            base = retail ? Int(Double(category.purchaseCost) * 1.38) : category.purchaseCost
-        }
-        let age = max(0, year - min(year, modelYear))
-        let ageFactor: Double
-        let mileageFactor: Double
-        if model?.isRareClassic == true {
-            ageFactor = 1.0
-            mileageFactor = max(0.72, 1.0 - Double(max(0, mileage)) / 500_000.0 * 0.30)
-        } else if model?.origin == .imported {
-            // 高額輸入車は残価が高い一方、仕入れにも同じ残価を払う。
-            ageFactor = max(0.52, pow(0.925, Double(age)))
-            mileageFactor = max(0.68, 1.0 - Double(max(0, mileage)) / 300_000.0 * 0.36)
-        } else {
-            ageFactor = max(0.38, pow(0.91, Double(age)))
-            mileageFactor = max(0.56, 1.0 - Double(max(0, mileage)) / 280_000.0 * 0.45)
-        }
-        let qualityFactor = model?.isRareClassic == true
-            ? max(0.54, 0.35 + min(0.90, max(0.35, quality)) * 0.90)
-            : max(0.64, 0.42 + min(0.94, max(0.40, quality)) * 0.72)
-        let procurementTrend = retail ? 1.0 : trendProcurementPriceFactor(category: category, district: kind)
-        return max(retail ? 30 : 22, Int(Double(base) * ageFactor * mileageFactor * qualityFactor * procurementTrend))
-    }
-
-    func catalogPriceTrendPercent(for model: VehicleCatalogEntry, in kind: DistrictKind) -> Int {
-        let current = catalogRetailPrice(for: model, in: kind)
-        return Int(((Double(current) / Double(max(1, model.referenceRetailPrice))) - 1) * 100)
-    }
-
     func inventoryCount(modelID: String, storeID: UUID? = nil) -> Int {
         stores.filter { storeID == nil || $0.id == storeID }.flatMap(\.inventory).filter { $0.modelID == modelID }.reduce(0) { $0 + $1.count }
-    }
-
-    func inventoryAgeWeeks(for batch: InventoryBatch) -> Int {
-        max(0, turn - batch.acquiredTurn)
-    }
-
-    func inventoryAgingValueFactor(for batch: InventoryBatch) -> Double {
-        let age = inventoryAgeWeeks(for: batch)
-        guard age > 4 else { return 1.0 }
-        return max(0.82, 1.0 - Double(age - 4) * 0.004)
-    }
-
-    func inventoryFreshnessCloseAdjustment(for batch: InventoryBatch) -> Double {
-        let age = inventoryAgeWeeks(for: batch)
-        if age <= 2 { return 0.08 }
-        if age <= 4 { return 0.04 }
-        if age <= 12 { return 0 }
-        return -min(0.12, Double(age - 12) * 0.005)
-    }
-
-    func inventoryAgeLabel(for batch: InventoryBatch) -> String {
-        let age = inventoryAgeWeeks(for: batch)
-        if age <= 2 { return "新入荷" }
-        if age <= 12 { return "在庫\(age)週" }
-        if age <= 25 { return "滞留\(age)週" }
-        return "長期在庫\(age)週"
-    }
-
-    func marketProductKind(for batch: InventoryBatch) -> MarketProductKind {
-        MarketProductKind.resolve(productState: batch.productState, isRareClassic: batch.isRareClassic)
-    }
-
-    private func marketProductMatches(actual: MarketProductKind, desired: MarketProductKind) -> Bool {
-        switch desired {
-        case .standard:
-            [.standard, .repaired, .refurbished].contains(actual)
-        case .repaired:
-            [.repaired, .refurbished].contains(actual)
-        case .refurbished:
-            actual == .refurbished
-        case .camper, .workCargo, .outdoor, .collector, .sportTuned, .welfare, .mobileSales, .kitchenCar:
-            actual == desired
-        }
-    }
-
-    func marketSegmentKey(for batch: InventoryBatch, purpose: CustomerPurpose, district: DistrictKind) -> MarketSegmentKey {
-        MarketSegmentKey(
-            district: district,
-            category: batch.category,
-            purpose: purpose,
-            productKind: marketProductKind(for: batch)
-        )
-    }
-
-    func activeTrendMultiplier(for key: MarketSegmentKey, at evaluatedTurn: Int? = nil) -> Double {
-        let targetTurn = evaluatedTurn ?? turn
-        return segmentTrends.reduce(1.0) { result, trend in
-            trend.affects(key) ? max(result, trend.multiplier(at: targetTurn)) : result
-        }
-    }
-
-    func activeTrendPhaseStrength(for key: MarketSegmentKey, at evaluatedTurn: Int? = nil) -> Double {
-        let targetTurn = evaluatedTurn ?? turn
-        return segmentTrends.reduce(0.0) { result, trend in
-            trend.affects(key) ? max(result, trend.phaseStrength(at: targetTurn)) : result
-        }
-    }
-
-    func specialtyGradeDemandShares(for key: MarketSegmentKey) -> [SpecialtyProductGrade: Double] {
-        guard key.productKind.supportsGrades else { return [:] }
-        let strength = activeTrendPhaseStrength(for: key)
-        return [
-            .low: 0.65 + (0.15 - 0.65) * strength,
-            .middle: 0.30 + (0.35 - 0.30) * strength,
-            .high: 0.05 + (0.50 - 0.05) * strength
-        ]
-    }
-
-    private func requestedSpecialtyGrade(for key: MarketSegmentKey, seed: Int) -> SpecialtyProductGrade? {
-        guard key.productKind.supportsGrades else { return nil }
-        let shares = specialtyGradeDemandShares(for: key)
-        let lowShare = shares[.low] ?? 0.65
-        let middleShare = shares[.middle] ?? 0.30
-        let roll = transactionRoll(seed: seed)
-        if roll < lowShare { return .low }
-        if roll < lowShare + middleShare { return .middle }
-        return .high
-    }
-
-    private func gradeMatches(actual: SpecialtyProductGrade?, desired: SpecialtyProductGrade?) -> Bool {
-        guard let desired else { return true }
-        return (actual ?? .low) >= desired
-    }
-
-    private func specialtyPriceCeiling(
-        for productKind: MarketProductKind,
-        productState: VehicleProductState? = nil,
-        grade: SpecialtyProductGrade? = nil
-    ) -> Double {
-        let stateBase: Double? = switch productState {
-        case .sportStreet: 1.45
-        case .sportDrift: 1.75
-        case .sportCircuit: 2.00
-        case .welfareLiftSeat: 1.30
-        case .welfareWheelchair: 1.60
-        case .mobileSales: 1.45
-        case .kitchenCar: 1.90
-        default: nil
-        }
-        if let stateBase {
-            return stateBase * (grade ?? .low).priceCeilingMultiplier
-        }
-        let base: Double = switch productKind {
-        case .standard: 1.10
-        case .repaired: 1.30
-        case .refurbished: 1.75
-        case .camper: 2.00
-        case .workCargo: 1.55
-        case .outdoor: 1.60
-        case .collector: 2.20
-        case .sportTuned: 2.00
-        case .welfare: 1.60
-        case .mobileSales: 1.45
-        case .kitchenCar: 1.90
-        }
-        return base * (productKind.supportsGrades ? (grade ?? .low).priceCeilingMultiplier : 1)
-    }
-
-    private func specialtyReferenceRetail(for model: VehicleCatalogEntry) -> Double {
-        Double(model.referenceRetailPrice) * (model.isRareClassic ? classicMarketIndex : 1)
-    }
-
-    func specialtyReadiness(for store: Store, productKind: MarketProductKind) -> Double {
-        guard productKind.isNiche else { return 1 }
-        let categories = Set(nicheCategories(for: productKind))
-        let policyPurpose = productKind != .collector
-            && store.marketPolicy.targetPurpose == productKind.customerPurpose
-        let categoryFit = !store.marketPolicy.priorityCategories.isDisjoint(with: categories)
-        let project = brandProjectKind(for: productKind)
-        let facilityReady = project.usesCustomizationBay
-            ? store.facilities.contains(.customWorkshop)
-            : store.facilities.contains(.serviceWorkshop)
-        let staffReady = store.employees.contains { $0.assignment == .service }
-        let expertise = min(1, (store.expertise.project(project) + companyExpertise.project(project) * 0.25) / 50)
-        let recognition = Double(specialtyBrandProfile(for: store, productKind: productKind).recognition) / 100
-        return min(1,
-            (policyPurpose ? 0.25 : 0)
-            + (categoryFit ? 0.15 : 0)
-            + (facilityReady ? 0.20 : 0)
-            + (staffReady ? 0.10 : 0)
-            + expertise * 0.20
-            + recognition * 0.10
-        )
-    }
-
-    private func segmentWillingnessFactor(
-        for key: MarketSegmentKey,
-        store: Store? = nil,
-        productState: VehicleProductState? = nil,
-        grade: SpecialtyProductGrade? = nil
-    ) -> Double {
-        let normalizedTrend = activeTrendPhaseStrength(for: key)
-        let readiness = store.map { specialtyReadiness(for: $0, productKind: key.productKind) } ?? 0.65
-        let ceiling = specialtyPriceCeiling(for: key.productKind, productState: productState, grade: grade)
-        return 1 + (ceiling - 1) * normalizedTrend * readiness
-    }
-
-    func specialtyMarketFactor(for batch: InventoryBatch, in district: DistrictKind) -> Double {
-        let productFactor: Double
-        switch batch.productState {
-        case .stock: productFactor = 1.0
-        case .serviced: productFactor = 1.02
-        case .repaired: productFactor = 1.04
-        case .refurbished: productFactor = batch.isRareClassic ? 1.32 : 1.08
-        case .camper, .workCargo, .outdoor,
-             .sportStreet, .sportDrift, .sportCircuit,
-             .welfareLiftSeat, .welfareWheelchair,
-             .mobileSales, .kitchenCar:
-            // 用途改装の価値は来店客の用途と一致した時にのみ上乗せする。
-            productFactor = 1.0
-        }
-        let districtFactor: Double
-        if batch.isRareClassic {
-            switch district {
-            case .emerging: districtFactor = 1.18
-            case .downtown: districtFactor = 1.14
-            case .industrial, .highway: districtFactor = 1.02
-            case .suburb: districtFactor = 0.88
-            case .station: districtFactor = 0.82
-            }
-        } else {
-            districtFactor = 1.0
-        }
-        return productFactor * districtFactor
-    }
-
-    func productPurposeValueFactor(for batch: InventoryBatch, purpose: CustomerPurpose) -> Double {
-        switch batch.productState {
-        case .camper: return purpose == .camper ? 1.30 : 0.85
-        case .workCargo: return [.work, .corporate].contains(purpose) ? 1.22 : 0.90
-        case .outdoor: return purpose == .outdoor ? 1.15 : 0.95
-        case .sportStreet, .sportDrift, .sportCircuit: return purpose == .performance ? 1.0 : 0.70
-        case .welfareLiftSeat, .welfareWheelchair: return purpose == .welfare ? 1.0 : 0.78
-        case .mobileSales, .kitchenCar: return purpose == .mobileBusiness ? 1.0 : 0.72
-        default: return 1.0
-        }
-    }
-
-    func productizationMarketValueAddition(for batch: InventoryBatch) -> Int {
-        let recoveryRate: Double = switch batch.productState {
-        case .stock: 0
-        case .serviced: 0.30
-        case .repaired: 0.50
-        case .refurbished: 0.65
-        case .camper, .workCargo, .outdoor,
-             .sportStreet, .sportDrift, .sportCircuit,
-             .welfareLiftSeat, .welfareWheelchair,
-             .mobileSales, .kitchenCar:
-            // 用途改装はまず架装費を全額回収する。付加価値による粗利の増加は
-            // customizationValueSupportedPrice で、改造前の車両粗利を基準に加える。
-            1.0
-        }
-        return Int((Double(batch.valueAddedInvestment) * recoveryRate).rounded())
-    }
-
-    private func customizationValueSupportedPrice(
-        for batch: InventoryBatch,
-        baseVehiclePrice: Int
-    ) -> Int? {
-        guard batch.valueAddedInvestment > 0 else { return nil }
-        switch batch.productState {
-        case .camper, .workCargo, .outdoor,
-             .sportStreet, .sportDrift, .sportCircuit,
-             .welfareLiftSeat, .welfareWheelchair,
-             .mobileSales, .kitchenCar:
-            break
-        case .stock, .serviced, .repaired, .refurbished:
-            return nil
-        }
-
-        let originalVehicleCost = max(0, batch.averageCost - batch.valueAddedInvestment)
-        let baseGrossProfit = max(0, baseVehiclePrice - originalVehicleCost)
-        let grade = batch.productGrade ?? .low
-        let valueAddedProfit = max(
-            5,
-            max(
-                Int((Double(baseGrossProfit) * grade.customizationBaseGrossProfitGrowthRate).rounded()),
-                Int((Double(batch.valueAddedInvestment) * grade.customizationInvestmentMarginRate).rounded())
-            )
-        )
-        return baseVehiclePrice + batch.valueAddedInvestment + valueAddedProfit
-    }
-
-    func specialtyCloseAdjustment(for batch: InventoryBatch, purpose: CustomerPurpose, in district: DistrictKind) -> Double {
-        if let productPurpose = batch.productState.purpose {
-            let matches = productPurpose == purpose || (productPurpose == .work && purpose == .corporate)
-            return matches ? 0.14 : -0.18
-        }
-        if batch.isRareClassic {
-            switch district {
-            case .emerging: return 0.10
-            case .downtown: return 0.07
-            case .industrial, .highway: return -0.02
-            case .suburb: return -0.16
-            case .station: return -0.22
-            }
-        }
-        return 0
-    }
-
-    func averageInventoryWeeks(storeID: UUID? = nil) -> Double {
-        let inventory = stores
-            .filter { storeID == nil || $0.id == storeID }
-            .flatMap(\.inventory)
-            .filter { $0.count > 0 }
-        let units = inventory.reduce(0) { $0 + $1.count }
-        guard units > 0 else { return 0 }
-        let weightedWeeks = inventory.reduce(0) { $0 + inventoryAgeWeeks(for: $1) * $1.count }
-        return Double(weightedWeeks) / Double(units)
-    }
-
-    /// 社員運用の店で、店員が1週間に接客へ回せる工数。店長は決まった仕事の残りで手伝う。
-    private func staffSalesWorkCapacity(of store: Store) -> Int {
-        guard store.salesControlMode == .employee else { return 0 }
-        return store.employees.reduce(0) { total, employee in
-            switch employee.assignment {
-            case .sales: total + employee.weeklyWorkCapacity
-            case .manager: total + employee.weeklyWorkCapacity - ManagerDuty.routineEffort
-            default: total
-            }
-        }
-    }
-
-    func fourWeekForecast(for storeID: UUID) -> FourWeekForecast? {
-        guard let store = stores.first(where: { $0.id == storeID }),
-              store.isOperational,
-              let plot = plot(id: store.plotID) else { return nil }
-        let discount = store.inventorySaleCampaign?.tier.discountRate ?? 0
-        let currentQuotes = store.inventory.compactMap { batch -> (batch: InventoryBatch, price: Int, margin: Int, count: Int, effort: Int)? in
-            guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved else { return nil }
-            let quote = saleQuote(for: batch, store: store, district: plot.district)
-            let price = Int(Double(quote.price) * (1 - discount))
-            return (batch, price, price - batch.averageCost, batch.count, salesWorkEffort(for: batch.category))
-        }
-        let incoming = inboundShipments.filter { $0.storeID == storeID }
-        let currentUnits = currentQuotes.reduce(0) { $0 + $1.count }
-        let sellableUnits = currentUnits + incoming.reduce(0) { $0 + $1.count }
-        let normalDemand = marketEntrant(store).map {
-            expectedWeeklyVisits(to: $0, among: operatingEntrants) { Double(weeklyBuyerPool(in: $0)) }
-        } ?? 0
-        let fourWeekDemand = store.buyerArrivalsThisWeek + Int((normalDemand * 3).rounded())
-        let incomingUnits = incoming.reduce(0) { $0 + $1.count }
-        let forecastUnits = currentUnits + incomingUnits
-        let forecastEffort = currentQuotes.reduce(0) { $0 + $1.effort * $1.count }
-            + incoming.reduce(0) { $0 + salesWorkEffort(for: $1.category) * $1.count }
-        let averageSalesEffort = forecastUnits > 0
-            ? Double(forecastEffort) / Double(forecastUnits)
-            : Double(salesWorkEffort(for: recommendedCategories(for: plot.district).first ?? .compact))
-        let automaticSalesWorkCapacity = staffSalesWorkCapacity(of: store)
-        // オーナーの工数は全店で共有。営業枠は商談数を制限し、成約はその一部だけ。
-        let ownerShare = Double(ownerWeeklyWorkCapacity) / Double(max(1, stores.filter(\.isOperational).count))
-        let weeklySalesWorkCapacity = ownerShare + Double(automaticSalesWorkCapacity)
-        let fourWeekCapacity = Int(weeklySalesWorkCapacity * 4 / max(1, averageSalesEffort))
-        let meetings = min(fourWeekDemand, fourWeekCapacity)
-
-        // 今週の客層と在庫の相性を、小標本では中立の見込みに寄せて使う。
-        let leads = buyerLeads.lazy.filter { $0.storeID == storeID }.prefix(16)
-        var coverage = 0.0
-        var observations = 0
-        for lead in leads where !currentQuotes.isEmpty {
-            var best = 0.0
-            for quote in currentQuotes {
-                let payment = quote.price - (lead.tradeInVehicle?.appraisedValue ?? 0)
-                let budget = budgetAcceptance(payment: payment, lead: lead)
-                if budget <= best { continue }
-                best = max(best, budget * vehicleAcceptance(lead: lead, batch: quote.batch).factor)
-                if best >= 1 { break }
-            }
-            coverage += best
-            observations += 1
-        }
-        let fit = (coverage + 4 * 0.40) / Double(observations + 4)
-        let skillLift = employeeSalesCloseAdjustment(for: storeID)
-        let pricing = (1 - store.priceIndex) + (store.inventorySaleCampaign?.tier.closeBonus ?? 0)
-        let conversion = min(0.90, max(0.30, 0.64 + skillLift + pricing + (store.reputation - 0.65) * 0.10))
-        let closeLow = max(0, fit * conversion - 0.08)
-        let closeHigh = min(0.93, fit * conversion + 0.10)
-        let salesLow = min(sellableUnits, Int((Double(meetings) * closeLow).rounded(.down)))
-        let salesHigh = min(sellableUnits, Int((Double(meetings) * closeHigh).rounded(.up)))
-
-        let fallbackPrice = Int(Double((recommendedCategories(for: plot.district).first ?? .compact).purchaseCost) * 1.35)
-        let fallbackMargin = max(10, fallbackPrice / 5)
-        let currentPriceTotal = currentQuotes.reduce(0) { $0 + $1.price * $1.count }
-        let currentMarginTotal = currentQuotes.reduce(0) { $0 + $1.margin * $1.count }
-        let incomingPriceTotal = incoming.reduce(0) { total, shipment in
-            let estimatedPrice = max(shipment.unitCost + 8, Int(Double(shipment.unitCost) * 1.30))
-            return total + estimatedPrice * shipment.count
-        }
-        let incomingMarginTotal = incoming.reduce(0) { total, shipment in
-            let estimatedPrice = max(shipment.unitCost + 8, Int(Double(shipment.unitCost) * 1.30))
-            return total + (estimatedPrice - shipment.unitCost) * shipment.count
-        }
-        let pricedUnits = currentUnits + incomingUnits
-        let averagePrice = pricedUnits > 0 ? (currentPriceTotal + incomingPriceTotal) / pricedUnits : fallbackPrice
-        let averageMargin = pricedUnits > 0 ? (currentMarginTotal + incomingMarginTotal) / pricedUnits : fallbackMargin
-        let grossProfitLow = salesLow * averageMargin
-        let grossProfitHigh = salesHigh * averageMargin
-        let monthlyRent = store.acquisition == .lease
-            ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
-            : 0
-        let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent + store.advertising + store.overheadMonthlyCost
-        let fourWeekDepreciation = (store.type.buildCost + store.facilityInvestment) / 240
-        let fourWeekOperatingExpenses = fourWeekCashExpenses + fourWeekDepreciation
-        let serviceGrossProfit = expectedServiceGrossProfit(for: store, weeks: 4)
-        let operatingProfitLow = grossProfitLow + serviceGrossProfit - fourWeekOperatingExpenses
-        let operatingProfitHigh = grossProfitHigh + serviceGrossProfit - fourWeekOperatingExpenses
-        let endingCashLow = cash + salesLow * averagePrice + serviceGrossProfit - fourWeekCashExpenses
-        let endingCashHigh = cash + salesHigh * averagePrice + serviceGrossProfit - fourWeekCashExpenses
-        let inventoryCapital = store.inventory.reduce(0) { $0 + $1.averageCost * $1.count }
-            + incoming.reduce(0) { $0 + $1.unitCost * $1.count }
-        let estimatedInventoryMarketValue = currentPriceTotal + incomingPriceTotal
-        let bottleneck: String
-        if sellableUnits == 0 {
-            bottleneck = "販売可能な在庫がありません"
-        } else if observations >= 3 && fit < 0.28 {
-            bottleneck = "来店客の予算・希望条件に合う在庫が不足"
-        } else if sellableUnits < Int((Double(meetings) * closeLow).rounded(.down)) {
-            bottleneck = "需要に対して仕入れ・入庫が不足"
-        } else if fourWeekCapacity < fourWeekDemand {
-            bottleneck = "来店需要に対して営業枠が不足"
-        } else if fourWeekDemand < max(2, sellableUnits / 2) {
-            bottleneck = "在庫に対して来店需要が不足"
-        } else if cash < fourWeekCashExpenses {
-            bottleneck = "固定費に対して現金余力が不足"
-        } else {
-            bottleneck = "需要・在庫・営業枠は概ね均衡"
-        }
-        return FourWeekForecast(
-            salesLow: salesLow,
-            salesHigh: salesHigh,
-            grossProfitLow: grossProfitLow,
-            grossProfitHigh: grossProfitHigh,
-            serviceGrossProfit: serviceGrossProfit,
-            operatingProfitLow: operatingProfitLow,
-            operatingProfitHigh: operatingProfitHigh,
-            endingCashLow: endingCashLow,
-            endingCashHigh: endingCashHigh,
-            inventoryCapital: inventoryCapital,
-            estimatedInventoryMarketValue: estimatedInventoryMarketValue,
-            bottleneck: bottleneck
-        )
-    }
-
-    var companyFourWeekForecast: FourWeekForecast {
-        let forecasts = stores.compactMap { fourWeekForecast(for: $0.id) }
-        let salesLow = forecasts.reduce(0) { $0 + $1.salesLow }
-        let salesHigh = forecasts.reduce(0) { $0 + $1.salesHigh }
-        let grossLow = forecasts.reduce(0) { $0 + $1.grossProfitLow }
-        let grossHigh = forecasts.reduce(0) { $0 + $1.grossProfitHigh }
-        let interest = weeklyInterestExpense * 4
-        let profitLow = forecasts.reduce(0) { $0 + $1.operatingProfitLow } - interest
-        let profitHigh = forecasts.reduce(0) { $0 + $1.operatingProfitHigh } - interest
-        let cashDeltaLow = forecasts.reduce(0) { $0 + ($1.endingCashLow - cash) } - interest
-        let cashDeltaHigh = forecasts.reduce(0) { $0 + ($1.endingCashHigh - cash) } - interest
-        let inventoryCapital = forecasts.reduce(0) { $0 + $1.inventoryCapital }
-        let marketValue = forecasts.reduce(0) { $0 + $1.estimatedInventoryMarketValue }
-        let bottleneck = forecasts.first(where: { !$0.bottleneck.contains("概ね均衡") })?.bottleneck
-            ?? (forecasts.isEmpty ? "営業中の店舗がありません" : "全店舗で大きな制約はありません")
-        return FourWeekForecast(
-            salesLow: salesLow,
-            salesHigh: salesHigh,
-            grossProfitLow: grossLow,
-            grossProfitHigh: grossHigh,
-            serviceGrossProfit: forecasts.reduce(0) { $0 + $1.serviceGrossProfit },
-            operatingProfitLow: profitLow,
-            operatingProfitHigh: profitHigh,
-            endingCashLow: cash + cashDeltaLow,
-            endingCashHigh: cash + cashDeltaHigh,
-            inventoryCapital: inventoryCapital,
-            estimatedInventoryMarketValue: marketValue,
-            bottleneck: bottleneck
-        )
     }
 
     func remainingWeeklyOpportunities(storeID: UUID) -> Int {
@@ -1761,824 +1067,12 @@ final class GameEngine: ObservableObject {
         ]
     }
 
-    func marketShare(for store: Store) -> Double {
-        guard let plot = plot(id: store.plotID) else { return 0 }
-        return visitShare(for: store, in: plot.district)
-    }
-
-    /// 地区の購入検討客のうち、その店へ来る割合。離れた地区の客は広域集客の分だけ。
-    func visitShare(for store: Store, in kind: DistrictKind) -> Double {
-        guard store.isOperational, let entrant = marketEntrant(store) else { return 0 }
-        let weight = visitWeight(of: entrant, in: kind)
-        return weight > 0 ? weight / totalMarketWeight(in: kind) : 0
-    }
-
-    func competitorMarketShare(_ competitor: Competitor, in kind: DistrictKind) -> Double {
-        let weight = competitor.plotIDs.compactMap { plot(id: $0) }.filter { $0.district == kind }.reduce(0.0) {
-            $0 + competitorMarketWeight(competitor, plot: $1)
-        }
-        let total = totalMarketWeight(in: kind)
-        return total > 0 ? weight / total : 0
-    }
-
     // 比較だけで終える客もいる。競合がいない地区でも全員が来店するわけではない。
-    private let deferredVisitWeight = 0.35
-
-    /// 商圏で客を取り合う自社の店。投資の試算では、仮の店や仮の在庫台数も同じ計算に載せる。
-    private struct MarketEntrant {
-        let store: Store
-        let plot: LandPlot
-        let displayedStock: Int
-    }
-
-    private func marketEntrant(_ store: Store, displayedStock: Int? = nil) -> MarketEntrant? {
-        plot(id: store.plotID).map {
-            MarketEntrant(store: store, plot: $0, displayedStock: displayedStock ?? self.displayedStock(of: store))
-        }
-    }
-
-    private var operatingEntrants: [MarketEntrant] {
-        stores.compactMap { $0.isOperational ? marketEntrant($0) : nil }
-    }
-
-    /// 客が店頭で選べる台数。作業中と取り置きの車は数えない。
-    func displayedStock(of store: Store) -> Int {
-        store.inventory.reduce(0) { $1.isInWorkshop || $1.isReserved ? $0 : $0 + $1.count }
-    }
-
-    /// 品ぞろえの集客倍率。10台までは等倍で、増やすほど伸びは小さくなる（35台で約1.34倍、70台で約1.52倍）。
-    private func assortmentAttraction(displayedStock count: Int) -> Double {
-        1 + 0.60 * (1 - exp(-Double(max(0, count - 10)) / 30))
-    }
-
-    /// 離れた地区の客に候補として見てもらえる度合い。30台を超えると広がり、60台で頭打ち。
-    private func wideAreaReach(displayedStock count: Int) -> Double {
-        0.22 * min(1, Double(max(0, count - 30)) / 30)
-    }
-
-    private func visitWeight(of entrant: MarketEntrant, in kind: DistrictKind) -> Double {
-        let reach = entrant.plot.district == kind ? 1 : wideAreaReach(displayedStock: entrant.displayedStock)
-        guard reach > 0 else { return 0 }
-        return storeMarketWeight(entrant, for: kind) * reach
-    }
-
-    private func expectedWeeklyVisits(
-        to entrant: MarketEntrant,
-        among entrants: [MarketEntrant],
-        from kinds: [DistrictKind] = DistrictKind.allCases,
-        pool: (DistrictKind) -> Double
-    ) -> Double {
-        kinds.reduce(0.0) { result, kind in
-            let weight = visitWeight(of: entrant, in: kind)
-            guard weight > 0 else { return result }
-            return result + pool(kind) * weight / totalMarketWeight(in: kind, among: entrants)
-        }
-    }
+    let deferredVisitWeight = 0.35
 
     /// 商圏の計算上の来客のうち、実際に来店する割合。希望の車がない客や口コミを見てやめる客がいる。
     /// バランス検証の1年目の記録では、在庫10台前後の店で0.41〜0.67（地区ごとの平均）だった。
-    private let visitRealization = 0.5
-
-    struct AssortmentDraw {
-        let displayedStock: Int
-        /// 同じ地区での集客の上乗せ（0.34なら+34%）。
-        let localLift: Double
-        /// ほかの地区から来る客の週あたりの見込み。
-        let wideAreaVisitors: Double
-    }
-
-    func assortmentDraw(for store: Store) -> AssortmentDraw? {
-        guard store.isOperational, let entrant = marketEntrant(store) else { return nil }
-        return AssortmentDraw(
-            displayedStock: entrant.displayedStock,
-            localLift: assortmentAttraction(displayedStock: entrant.displayedStock) - 1,
-            wideAreaVisitors: expectedWeeklyVisits(
-                to: entrant,
-                among: operatingEntrants,
-                from: DistrictKind.allCases.filter { $0 != entrant.plot.district },
-                pool: typicalWeeklyBuyers
-            ) * visitRealization
-        )
-    }
-
-    private func totalMarketWeight(in kind: DistrictKind, among entrants: [MarketEntrant]? = nil) -> Double {
-        let playerWeight = (entrants ?? operatingEntrants).reduce(0.0) { $0 + visitWeight(of: $1, in: kind) }
-        let rivalWeight = competitors.reduce(0.0) { result, competitor in
-            result + competitor.plotIDs.compactMap { plot(id: $0) }.filter { $0.district == kind }.reduce(0.0) {
-                $0 + competitorMarketWeight(competitor, plot: $1)
-            }
-        }
-        return playerWeight + rivalWeight + deferredVisitWeight
-    }
-
-    private func storeMarketWeight(_ entrant: MarketEntrant, for kind: DistrictKind) -> Double {
-        let store = entrant.store
-        let plot = entrant.plot
-        let district = districts.first(where: { $0.kind == kind }) ?? district(for: plot)
-        let inventoryFit = demandFit(store: store, district: district)
-            * assortmentAttraction(displayedStock: entrant.displayedStock)
-        let location = plot.visibility * plot.access * plot.traffic
-        let campaign = store.inventorySaleCampaign?.tier.trafficMultiplier ?? 1
-        let marketing = advertisingAttractionFactor(store.advertising)
-            * employeeMarketingEfficiency(for: store.id, buyers: true)
-        let priceAppeal = 1 - (store.priceIndex - 1) * 1.35
-        let reviews = store.customerReviewAttraction(for: .buyer)
-        return max(0.08, inventoryFit * facilityMarketFactor(store) * location * marketing * campaign * priceAppeal * reviews * competitiveStoreMarketFactor(in: plot.district))
-    }
-
-    private func competitorMarketWeight(_ competitor: Competitor, plot: LandPlot) -> Double {
-        guard let branch = competitor.branches.first(where: { $0.plotID == plot.id }) else { return 0 }
-        let inventoryFit = branch.inventory.reduce(0.0) { result, bucket in
-            result + vehicleDemand(bucket.category, in: plot.district) * Double(bucket.count)
-        } / Double(max(1, branch.inventoryCount))
-        let stockFactor = min(1.25, Double(branch.inventoryCount) / Double(max(4, branch.capacity / 2)))
-        let advertising = 0.78 + min(0.48, Double(branch.advertising) / 500)
-        let priceAppeal = max(0.60, 1.72 - branch.priceIndex * 0.72)
-        let expertise = 1 + min(0.20, (branch.expertise.categories.values.max() ?? 0) * 0.002)
-        return max(0.01, competitor.strength * inventoryFit * stockFactor * advertising * priceAppeal * branch.reputation * expertise * plot.visibility * plot.access * plot.traffic * competitiveRivalMarketFactor(competitor.id, in: plot.district))
-    }
-
-    func estimatedSales(for plot: LandPlot, type: StoreType = .standard, marketPolicy: StoreMarketPolicy = StoreMarketPolicy()) -> ClosedRange<Int> {
-        if let existing = store(at: plot.id) {
-            let mid = max(1, Int(Double(weeklyBuyerPool(in: plot.district) * 4) * marketShare(for: existing)))
-            return max(1, Int(Double(mid) * 0.78))...max(2, Int(Double(mid) * 1.18))
-        }
-        let district = district(for: plot)
-        let demand = district.demands.values.reduce(0, +) / Double(max(1, district.demands.count))
-        let location = plot.visibility * plot.access * plot.traffic
-        let focusedDemand: Double
-        if marketPolicy.priorityCategories.isEmpty {
-            focusedDemand = demand
-        } else {
-            focusedDemand = marketPolicy.priorityCategories.reduce(0) { $0 + (district.demands[$1] ?? demand) }
-                / Double(marketPolicy.priorityCategories.count)
-        }
-        let candidateWeight = max(0.08, focusedDemand * location * type.serviceQuality)
-        let share = candidateWeight / max(0.01, totalMarketWeight(in: plot.district) + candidateWeight)
-        let mid = max(1, Int(Double(weeklyBuyerPool(in: plot.district) * 4) * share))
-        return max(1, Int(Double(mid) * 0.78))...max(2, Int(Double(mid) * 1.18))
-    }
-
-    /// 競合がこの地区で直近4週に売った台数の推定。調査担当の能力が高いほど幅が狭まる。
-    func competitorFourWeekSales(_ competitor: Competitor, in kind: DistrictKind) -> ClosedRange<Int>? {
-        let weeks = min(4, turn)
-        guard weeks > 0 else { return nil }
-        let sold = competitor.segmentRecords.reduce(0) { total, item in
-            guard item.key.district == kind else { return total }
-            return total + item.value.reduce(0) {
-                (turn - weeks..<turn).contains($1.turn) ? $0 + $1.competitorSales : $0
-            }
-        }
-        return competitorEstimateRange(value: sold * 4 / weeks, storeID: leadResearchStoreID, seed: competitor.name.count + 31)
-    }
-
-    /// 市場調査がもっとも正確な店。全社の投資判断と競合の推定に使う。
-    var leadResearchStoreID: UUID? {
-        stores.min { marketForecastErrorRate(for: $0.id) < marketForecastErrorRate(for: $1.id) }?.id
-    }
-
-    // MARK: 成長投資の試算
-
-    /// 開店直後に無理なくそろえられる台数。新店の試算の初期値。
-    nonisolated static let plannedOpeningStock = 10
-
-    struct OpeningCandidate: Identifiable {
-        let plot: LandPlot
-        let forecast: GrowthForecast
-        var id: Int { plot.id }
-    }
-
-    /// 地区ごとに、立地の良い空き区画のうち収支の見込みがもっとも良いものを1つ選ぶ。
-    func openingCandidates(
-        type: StoreType,
-        mode: AcquisitionMode,
-        stock: Int,
-        hiresSalesperson: Bool,
-        hiresManager: Bool
-    ) -> [OpeningCandidate] {
-        let byID = Dictionary(uniqueKeysWithValues: plots.map { ($0.id, $0) })
-        return DistrictKind.allCases.compactMap { kind in
-            let options = plots
-                .filter { $0.district == kind && $0.development == nil && isAvailable($0.occupant) }
-                .sorted { $0.visibility * $0.access * $0.traffic > $1.visibility * $1.access * $1.traffic }
-                .lazy
-                .filter {
-                    GridStorePlacementAdapter.footprintPlots(
-                        startingAt: $0, type: type, plotByID: byID,
-                        map: CityMapDefinition.suihama, acquisitionMode: mode
-                    ).count == type.requiredGridCells
-                }
-                .prefix(5)
-            return Array(options).compactMap { plot in
-                openingForecast(
-                    on: plot, type: type, mode: mode, stock: stock,
-                    hiresSalesperson: hiresSalesperson, hiresManager: hiresManager
-                ).map { OpeningCandidate(plot: plot, forecast: $0) }
-            }.max { $0.forecast.expected.monthlyGain < $1.forecast.expected.monthlyGain }
-        }
-    }
-
-    func openingForecast(
-        on plot: LandPlot,
-        type: StoreType,
-        mode: AcquisitionMode,
-        stock: Int,
-        hiresSalesperson: Bool,
-        hiresManager: Bool
-    ) -> GrowthForecast? {
-        let footprint = footprintPlots(startingAt: plot, type: type, mode: mode)
-        guard footprint.count == type.requiredGridCells else { return nil }
-        let store = Store(
-            name: "", plotID: plot.id, plotIDs: footprint.map(\.id), type: type, acquisition: mode,
-            inventory: assumedInventory(in: plot.district, count: stock)
-        )
-        let present = planningEntrants
-        let rent = mode == .lease ? footprint.reduce(0) { $0 + $1.monthlyRent } : 0
-        let salesperson = hiresSalesperson ? salespersonOutlook : (salary: 0, capacity: 0)
-        let manager = hiresManager ? managerOutlook : (salary: 0, capacity: 0)
-        let unmanaged = stores.filter { $0.manager == nil }.count
-        let addedOversight = hiresManager
-            ? 0 : Self.oversightEffort(unmanagedStores: unmanaged + 1) - Self.oversightEffort(unmanagedStores: unmanaged)
-        return growthForecast(
-            investment: totalBuildCost(for: footprint, type: type, mode: mode),
-            weeks: type.constructionMonths,
-            premisesCost: Int((Double(type.monthlyFixedCost) * economicCostMultipliers.storeOverhead).rounded()) + rent,
-            addedStock: stock,
-            payroll: salesperson.salary + manager.salary,
-            addedCapacity: salesperson.capacity + manager.capacity - addedOversight,
-            present: present,
-            before: present,
-            after: present + [MarketEntrant(store: store, plot: plot, displayedStock: stock)]
-        )
-    }
-
-    /// 大型化の効果は、今の広さで展示枠を埋めきった場合との差で測る。
-    /// 改装しなくても在庫を増やすだけで得られる分は、投資の成果に数えない。
-    func expansionForecast(
-        storeID: UUID,
-        to type: StoreType,
-        stock: Int,
-        hiresSalesperson: Bool
-    ) -> GrowthForecast? {
-        guard let quote = renovationQuote(for: storeID, to: type), quote.obstacle == nil else { return nil }
-        let present = planningEntrants
-        guard let index = present.firstIndex(where: { $0.store.id == storeID }) else { return nil }
-        let current = present[index]
-        var store = current.store
-        if current.displayedStock == 0, stock > 0 {
-            store.inventory = assumedInventory(in: current.plot.district, count: stock)
-        }
-        var before = present
-        before[index] = MarketEntrant(store: store, plot: current.plot, displayedStock: min(stock, store.type.capacity))
-        var after = present
-        after[index] = MarketEntrant(store: store, plot: current.plot, displayedStock: stock)
-        let salesperson = hiresSalesperson ? salespersonOutlook : (salary: 0, capacity: 0)
-        return growthForecast(
-            investment: quote.cost,
-            weeks: quote.weeks,
-            premisesCost: quote.monthlyCostIncrease,
-            addedStock: max(0, stock - current.displayedStock),
-            payroll: salesperson.salary,
-            addedCapacity: salesperson.capacity,
-            present: present,
-            before: before,
-            after: after
-        )
-    }
-
-    /// なじみの店で買い替える客の、成約率の上乗せ。
-    private static let returningCustomerCloseBonus = 0.10
-    /// 買い替えに来た固定客1組あたりの成約率。希望の車が店頭にない場合も含めた目安。
-    private static let returningCustomerCloseRate = 0.40
-
-    /// 専門の車を求める来店客1組あたりの成約率。希望の車種や仕上げの在庫がない場合も含めた目安。
-    private static let specialtyCloseRate = 0.30
-
-    /// 専門店に育てたときの効果を、今の方針と設備を続けた場合との差で測る。
-    /// 持ち込み改造の件数と代金は、毎週の依頼を作る計算と同じものを使う。
-    func specialtyForecast(
-        storeID: UUID,
-        shop: SpecialtyShop,
-        stock: Int,
-        technicians: Int
-    ) -> SpecialtyForecast? {
-        guard let store = stores.first(where: { $0.id == storeID }), store.isOperational,
-              let district = plot(id: store.plotID)?.district,
-              shop.facility.minimumGridCells <= store.plotIDs.count else { return nil }
-        let progress = specialtyProgress(for: store, shop: shop)
-        let hired = max(0, technicians - store.employees.filter { $0.assignment == .service }.count)
-        let technician = technicianOutlook
-
-        var prepared = store
-        prepared.marketPolicy = focused(store.marketPolicy, on: shop)
-        prepared.facilities.insert(shop.facility)
-        if let technician { prepared.employees += Array(repeating: technician, count: hired) }
-        let product = specialtyProduct(of: shop, at: prepared)
-        var certified = prepared
-        certified.expertise.productization[brandProjectKind(for: product), default: 0] = max(
-            Double(shop.requiredExpertise), prepared.expertise.project(brandProjectKind(for: product))
-        )
-
-        let pool = referralModelPool(for: product, store: prepared)
-        guard !pool.isEmpty else { return nil }
-        let draws = (0..<36).map {
-            drawCustomizationOrder(for: product, from: pool, store: certified, district: district, seed: 23_123 + $0 * 97)
-        }
-        let orderGross = draws.reduce(0) { $0 + $1.terms.revenue - $1.terms.cost } / draws.count
-        let averageWork = Double(draws.reduce(0) { $0 + $1.terms.work }) / Double(draws.count)
-        // 1件に投入できるのは週20工数まで。
-        let averageWeeks = draws.reduce(0.0) {
-            $0 + (Double($1.terms.work) / 20).rounded(.up) + Double($1.kind.completionInspectionWeeks)
-        } / Double(draws.count)
-        let nicheBuyers = typicalWeeklyBuyers(in: district)
-            * shop.productKinds.reduce(0.0) { $0 + baseNicheDemandShare(for: $1, in: district) }
-        let visitShare = visitShare(for: store, in: district)
-
-        func outlook(_ store: Store, tier: Int, stock: Int) -> (orders: Double, sales: Double, isShorthanded: Bool) {
-            // 用途が合い、専門の車が並ぶ店ほど選ばれやすい。客の行き先を決める計算と同じ倍率。
-            let appeal = 1.18 * (1 + min(0.60, Double(stock) * 0.16))
-            let localBuyers = nicheBuyers * visitShare * appeal / (1 + visitShare * (appeal - 1))
-            let sales = min(
-                Double(stock),
-                (localBuyers + Double(tier)) * 4 * (Self.specialtyCloseRate + shop.closeBonus(tier: tier))
-            )
-            let readiness = specialtyReadiness(for: store, productKind: product)
-            guard store.facilities.contains(shop.facility), readiness >= 0.50,
-                  specialtyReferralProduct(for: store) == product else { return (0, sales, false) }
-            let wanted = 4 * expectedCustomizationOrders(
-                for: product, in: district, weeklyBuyers: typicalWeeklyBuyers(in: district),
-                readiness: readiness, trend: 1, tier: tier
-            )
-            let labor = store.employees.reduce(0) { $0 + ($1.assignment == .service ? $1.weeklyWorkCapacity : 0) }
-            // 店頭に並べる車の改装は外注でも費用を回収できるので、工房は持ち込みに充てる。
-            let laborLimit = Double(labor * 4) / averageWork
-            let bayLimit = Double(store.bays(for: shop.projects[0]) * 4) / averageWeeks
-            return (min(wanted, laborLimit, bayLimit), sales, laborLimit < min(wanted, bayLimit) * 0.95)
-        }
-
-        let displayed = store.inventory.reduce(0) {
-            shop.productKinds.contains(marketProductKind(for: $1)) && !$1.isInWorkshop && !$1.isReserved ? $0 + $1.count : $0
-        }
-        let categories = specialtyCategories(for: shop)
-        let baseCost = Double(categories.reduce(0) { $0 + $1.purchaseCost }) / Double(categories.count)
-        let retail = retailGrossPerCar
-        // 改装車は普通の車の粗利に、仕上げに応じた上乗せがつく。旧車は市場価格の幅で見積もる。
-        let saleGross = shop == .classic
-            ? Int(baseCost * segmentMarginRate(for: product))
-            : Int(Double(retail.amount) * 1.14)
-        func gross(_ outlook: (orders: Double, sales: Double, isShorthanded: Bool)) -> Double {
-            outlook.orders * Double(orderGross) + outlook.sales * Double(saleGross)
-        }
-
-        let now = outlook(store, tier: progress.tier, stock: displayed)
-        let beforeCertification = outlook(prepared, tier: progress.tier, stock: stock)
-        let planned = outlook(certified, tier: max(1, progress.tier), stock: stock)
-        let addedJobs = max(0, planned.orders + planned.sales - now.orders - now.sales)
-        let addedGross = gross(planned) - gross(now)
-        let needsFacility = !store.facilities.contains(shop.facility)
-        let addedStock = max(0, stock - displayed)
-        let present = planningEntrants
-        let visitors = present.reduce(0.0) {
-            $0 + expectedWeeklyVisits(to: $1, among: present, pool: typicalWeeklyBuyers)
-        } * visitRealization
-        let growth = GrowthForecast(
-            investment: needsFacility ? shop.facility.installationCost : 0,
-            weeks: 0,
-            addedStock: addedStock,
-            addedStockCost: Int(Double(addedStock) * baseCost * segmentCapitalMultiplier(for: product)),
-            premisesCost: needsFacility ? shop.facility.monthlyCost : 0,
-            payroll: hired * (technician?.monthlySalary ?? 0),
-            grossPerCar: addedJobs > 0 ? Int((addedGross / addedJobs).rounded()) : orderGross,
-            usesRecordedGross: retail.isRecorded,
-            weeklyVisitorsBefore: visitors,
-            weeklyVisitorsAfter: visitors + Double(max(1, progress.tier) - progress.tier),
-            addedMonthlySales: addedJobs,
-            stockOnlySales: 0,
-            errorRate: min(0.60, (leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25) * 2),
-            lacksSalesCapacity: planned.isShorthanded
-        )
-        return SpecialtyForecast(
-            growth: growth,
-            monthlyOrders: planned.orders,
-            orderGross: orderGross,
-            monthlySales: planned.sales,
-            saleGross: saleGross,
-            gainBeforeCertification: Int((gross(beforeCertification) - gross(now)).rounded()) - growth.monthlyCostIncrease,
-            weeksToCertification: weeksToCertification(
-                progress,
-                recentSales: shop.productKinds.map { specialtyBrandProfile(for: store, productKind: $0).recentSales }.max() ?? 0,
-                weeklyOrders: beforeCertification.orders / 4,
-                weeklySales: beforeCertification.sales / 4
-            )
-        )
-    }
-
-    /// 今いる固定客が、これから数週間の車検と点検で生む粗利の見込み。
-    private func expectedServiceGrossProfit(for store: Store, weeks: Int) -> Int {
-        let returnRates = [false, true].map(store.inspectionReturnRate(hadCheckup:))
-        let total = store.customers.reduce(0.0) { result, customer in
-            let isPremium = isPremiumVehicle(customer.modelID)
-            if customer.inspectionTurn - turn <= weeks {
-                let ticket = ServiceTicket.inspection(customer.category, isPremium: isPremium)
-                return result + returnRates[customer.hadCheckup ? 1 : 0] * (1 - customer.replacementRate)
-                    * Double(store.handlesInspections ? ticket.gross : ticket.outsourced.gross)
-            }
-            guard store.handlesInspections, (1...weeks).contains(where: { customer.isCheckupDue(at: turn + $0) }) else { return result }
-            let ticket = ServiceTicket.checkup(customer.category, isPremium: isPremium)
-            return result + store.carePlan.checkupRate * Double(ticket.gross)
-        }
-        return Int(total.rounded())
-    }
-
-    /// 固定客を育てたときの効果を、今の体制を続けた場合との差で測る。
-    /// 毎週の車検と同じ割合を使い、10年先までの来店を期待値で積み上げる。
-    func afterServiceForecast(
-        storeID: UUID,
-        care: CustomerCarePlan,
-        technicians: Int,
-        installsWorkshop: Bool
-    ) -> AfterServiceForecast? {
-        guard let store = stores.first(where: { $0.id == storeID }), store.isOperational else { return nil }
-        let hired = max(0, technicians - store.headcount(.service))
-        let technician = inspectionTechnicianOutlook
-        let needsWorkshop = installsWorkshop && !store.facilities.contains(.serviceWorkshop)
-        var planned = store
-        planned.carePlan = care
-        if needsWorkshop { planned.facilities.insert(.serviceWorkshop) }
-        if let technician { planned.employees += Array(repeating: technician, count: hired) }
-
-        let retail = retailGrossPerCar
-        let pace = weeklySalesPace(of: store)
-        let now = afterServiceOutlook(for: store, weeklySales: pace, grossPerSale: retail.amount)
-        let next = afterServiceOutlook(for: planned, weeklySales: pace, grossPerSale: retail.amount)
-        let gains = zip(next, now).map { $0.gross - $1.gross }
-        let thirdYear = 24..<36
-        func average(_ months: [AfterServiceMonth], _ value: (AfterServiceMonth) -> Double) -> Double {
-            months[thirdYear].reduce(0) { $0 + value($1) } / Double(thirdYear.count)
-        }
-        // 提携工場へ回す車検は紹介料だけなので、自社で受ける計画では件数に数えない。
-        func jobs(_ month: AfterServiceMonth) -> Double {
-            month.inspections + month.checkups + month.replacementSales
-                + (planned.handlesInspections ? 0 : month.outsourcedInspections)
-        }
-        let addedJobs = average(next, jobs) - average(now, jobs)
-        let addedGross = gains[thirdYear].reduce(0, +) / Double(thirdYear.count)
-        let payroll = hired * (technician?.monthlySalary ?? 0)
-        let premisesCost = planned.overheadMonthlyCost - store.overheadMonthlyCost
-        let customers = average(next) { $0.customers }
-        let tickets = averageTickets(at: store, handled: planned.handlesInspections)
-        let checkupShare = planned.handlesInspections ? 1 - pow(1 - care.checkupRate, Double(ServiceCustomer.checkupLeads.count)) : 0
-        let growth = GrowthForecast(
-            investment: needsWorkshop ? StoreFacility.serviceWorkshop.installationCost : 0,
-            weeks: 0,
-            addedStock: 0,
-            addedStockCost: 0,
-            premisesCost: premisesCost,
-            payroll: payroll,
-            grossPerCar: abs(addedJobs) > 0.01 ? Int((addedGross / addedJobs).rounded()) : 0,
-            usesRecordedGross: retail.isRecorded,
-            weeklyVisitorsBefore: 0,
-            weeklyVisitorsAfter: 0,
-            addedMonthlySales: addedJobs,
-            stockOnlySales: 0,
-            errorRate: min(0.60, (leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25) * 2),
-            lacksSalesCapacity: planned.handlesInspections && average(next) { $0.outsourcedInspections } > 0.25,
-            grossByMonth: gains
-        )
-        return AfterServiceForecast(
-            growth: growth,
-            years: (1...5).map { year in
-                let months = (year - 1) * 12..<year * 12
-                return .init(
-                    year: year,
-                    customers: Int(next[year * 12 - 1].customers.rounded()),
-                    gross: Int((next[months].reduce(0) { $0 + $1.gross } / 12).rounded()),
-                    addedGross: Int((gains[months].reduce(0, +) / 12).rounded())
-                )
-            },
-            monthlyInspections: average(next) { $0.inspections + $0.outsourcedInspections },
-            monthlyCheckups: average(next) { $0.checkups },
-            monthlyReplacements: average(next) { $0.replacementSales },
-            inspectionGross: Int(tickets.inspection.rounded()),
-            checkupGross: Int(tickets.checkup.rounded()),
-            returnRate: planned.inspectionReturnRate(hadCheckup: false) * (1 - checkupShare)
-                + planned.inspectionReturnRate(hadCheckup: true) * checkupShare,
-            handlesInspections: planned.handlesInspections,
-            breakEvenCustomers: addedGross > 0 && customers > 0
-                ? Int((Double(premisesCost + payroll) / (addedGross / customers)).rounded(.up)) : nil
-        )
-    }
-
-    private struct AfterServiceMonth {
-        var inspections = 0.0
-        var outsourcedInspections = 0.0
-        var checkups = 0.0
-        var replacementSales = 0.0
-        var gross = 0.0
-        var customers = 0.0
-    }
-
-    /// 固定客が乗る車から見た、車検と点検1件の粗利。客がまだ少ない店は在庫の車種で見積もる。
-    private func averageTickets(at store: Store, handled: Bool) -> (inspection: Double, checkup: Double) {
-        var cars = store.customers.map { ($0.category, isPremiumVehicle($0.modelID)) }
-        if cars.count < 5 { cars += store.inventory.filter { $0.count > 0 }.map { ($0.category, isPremiumVehicle($0.modelID)) } }
-        if cars.isEmpty { cars = [(.compact, false)] }
-        let inspection = cars.reduce(0) {
-            let ticket = ServiceTicket.inspection($1.0, isPremium: $1.1)
-            return $0 + (handled ? ticket.gross : ticket.outsourced.gross)
-        }
-        let checkup = handled ? cars.reduce(0) { $0 + ServiceTicket.checkup($1.0, isPremium: $1.1).gross } : 0
-        return (Double(inspection) / Double(cars.count), Double(checkup) / Double(cars.count))
-    }
-
-    /// 直近12週の販売ペース。実績が短いうちは、週1台を4週分混ぜて振れを抑える。
-    private func weeklySalesPace(of store: Store) -> Double {
-        let results = reports.prefix(12).flatMap(\.storeResults).filter {
-            $0.storeID == store.id && ($0.revenue != 0 || $0.operatingProfit != 0)
-        }
-        return Double(results.reduce(4) { $0 + $1.sales }) / Double(results.count + 4)
-    }
-
-    private func afterServiceOutlook(for store: Store, weeklySales: Double, grossPerSale: Int) -> [AfterServiceMonth] {
-        let interval = ServiceCustomer.inspectionInterval
-        let remaining = ServiceCustomer.remainingInspection
-        let rates = ServiceCustomer.replacementRates
-        let handled = store.handlesInspections
-        let tickets = averageTickets(at: store, handled: handled)
-        let labor = handled
-            ? Double(store.employees.reduce(0) { $0 + ($1.assignment == .service ? $1.weeklyWorkCapacity : 0) }) : 0
-        let returnRates = [false, true].map(store.inspectionReturnRate(hadCheckup:))
-        let checkupRate = store.carePlan.checkupRate
-        // 車検を重ねた回数ごとに、車検までの残り週数で客を並べる。次の車検までに点検を受けた客は別に数える。
-        var waiting = rates.map { _ in Array(repeating: 0.0, count: interval + 1) }
-        var checked = waiting
-        for customer in store.customers {
-            let level = min(customer.inspections, rates.count - 1)
-            let week = min(interval, max(1, customer.inspectionTurn - turn))
-            if customer.hadCheckup { checked[level][week] += 1 } else { waiting[level][week] += 1 }
-        }
-        var months: [AfterServiceMonth] = []
-        for _ in 0..<120 {
-            var month = AfterServiceMonth()
-            for _ in 0..<4 {
-                var inspected = Array(repeating: 0.0, count: rates.count)
-                var sales = weeklySales
-                var checkups = 0.0
-                for level in rates.indices {
-                    waiting[level].removeFirst()
-                    checked[level].removeFirst()
-                    waiting[level].append(0)
-                    checked[level].append(0)
-                    let returned = waiting[level][0] * returnRates[0] + checked[level][0] * returnRates[1]
-                    waiting[level][0] = 0
-                    checked[level][0] = 0
-                    inspected[level] = returned * (1 - rates[level])
-                    let replaced = returned * rates[level] * Self.returningCustomerCloseRate
-                    month.replacementSales += replaced
-                    sales += replaced
-                    guard handled else { continue }
-                    for lead in ServiceCustomer.checkupLeads {
-                        let first = waiting[level][lead] * checkupRate
-                        checkups += first + checked[level][lead] * checkupRate
-                        waiting[level][lead] -= first
-                        checked[level][lead] += first
-                    }
-                }
-                let inspections = inspected.reduce(0, +)
-                let inHouse = min(inspections, max(0, labor - checkups) / 2)
-                month.inspections += inHouse
-                month.outsourcedInspections += inspections - inHouse
-                month.checkups += checkups
-                month.gross += inHouse * tickets.inspection
-                    + (inspections - inHouse) * Double(ServiceTicket.referralFee)
-                    + checkups * tickets.checkup
-                for level in rates.indices {
-                    waiting[min(level + 1, rates.count - 1)][interval] += inspected[level]
-                }
-                for week in remaining { waiting[0][week] += sales / Double(remaining.count) }
-            }
-            month.gross += month.replacementSales * Double(grossPerSale)
-            month.customers = (waiting + checked).reduce(0) { $0 + $1.reduce(0, +) }
-            months.append(month)
-        }
-        return months
-    }
-
-    /// 設備と人をそろえた後、今の見込みのペースで認定の条件が満ちるまでの週数。
-    private func weeksToCertification(
-        _ progress: SpecialtyProgress,
-        recentSales: Int,
-        weeklyOrders: Double,
-        weeklySales: Double
-    ) -> Int? {
-        guard !progress.isCertified else { return 0 }
-        func remaining(_ kind: SpecialtyRequirement.Kind) -> Double {
-            progress.requirements.first { $0.kind == kind }.map { Double(max(0, $0.target - $0.current)) } ?? 0
-        }
-        // 内製1件で店の技術が2、会社の技術が2の4分の1だけ伸びる。販売する車の改装も数える。
-        let weeklyProjects = weeklyOrders + weeklySales
-        func salesPoints(after week: Int) -> Double {
-            let kept = Double(recentSales) * max(0, 1 - Double(week) / 12)
-            return min(25, (kept + weeklySales * Double(min(12, week))) * 2.5)
-        }
-        return (1...96).first { week in
-            let projects = weeklyProjects * Double(week)
-            let sales = weeklySales * Double(week)
-            let recognition = projects * 2.5 * 0.35 + salesPoints(after: week) - salesPoints(after: 0)
-            return projects >= remaining(.projects) && projects * 2.5 >= remaining(.expertise)
-                && sales >= remaining(.sales) && recognition >= remaining(.recognition)
-        }
-    }
-
-    /// 今週の求人で整備の腕がもっとも良い人を、整備担当にした場合の姿。
-    private var technicianOutlook: StoreEmployee? {
-        var person = stores.first.flatMap { employeeCandidates(for: $0.id).max { $0.serviceSkill < $1.serviceSkill } }
-        person?.assignment = .service
-        return person
-    }
-
-    /// 今週の求人で、月給の割にもっとも多くの工数をこなす整備士。車検と点検には、改装ほどの腕は要らない。
-    private var inspectionTechnicianOutlook: StoreEmployee? {
-        let candidates = (stores.first.map { employeeCandidates(for: $0.id) } ?? []).filter { $0.serviceSkill >= 60 }
-        // 今週の整備士をもう雇っていれば、社内の整備士と同じ条件で見積もる。
-        let people = candidates.isEmpty ? stores.flatMap(\.employees).filter { $0.serviceSkill >= 60 } : candidates
-        return people.map {
-            var person = $0
-            person.assignment = .service
-            return person
-        }.max { $0.weeklyWorkCapacity * $1.monthlySalary < $1.weeklyWorkCapacity * $0.monthlySalary }
-    }
-
-    /// 採用候補の平均から見た、販売担当1名分の月給と週の工数。
-    private var salespersonOutlook: (salary: Int, capacity: Int) {
-        let candidates = stores.first.map { employeeCandidates(for: $0.id) } ?? []
-        guard !candidates.isEmpty else { return (0, 0) }
-        return (
-            candidates.reduce(0) { $0 + $1.monthlySalary } / candidates.count,
-            candidates.reduce(0) { $0 + employeeWeeklyWorkCapacity(for: $1, assignment: .sales) } / candidates.count
-        )
-    }
-
-    /// 今週の求人で統率がもっとも高い人を店長にした場合の、手当込みの月給と接客に回せる工数。
-    var managerOutlook: (salary: Int, capacity: Int) {
-        guard var manager = stores.first.flatMap({
-            employeeCandidates(for: $0.id).max { $0.managementSkill < $1.managementSkill }
-        }) else { return (0, 0) }
-        manager.assignment = .manager
-        return (manager.monthlyPay, manager.weeklyWorkCapacity - ManagerDuty.routineEffort)
-    }
-
-    /// 地区で売れ筋の3車種をそろえた想定在庫。
-    private func assumedInventory(in kind: DistrictKind, count: Int) -> [InventoryBatch] {
-        let categories = recommendedCategories(for: kind).prefix(3)
-        return categories.enumerated().compactMap { offset, category in
-            let units = count / categories.count + (offset < count % categories.count ? 1 : 0)
-            guard units > 0 else { return nil }
-            return InventoryBatch(modelID: "", category: category, count: units, modelYear: year - 3, mileage: 40_000, acquiredTurn: turn)
-        }
-    }
-
-    /// 建設中の店も開店後の姿で数え、続けて投資するときの客の取り合いを見落とさない。
-    private var planningEntrants: [MarketEntrant] {
-        stores.compactMap { store in
-            guard !store.isOperational, let plot = plot(id: store.plotID) else { return marketEntrant(store) }
-            var opened = store
-            opened.inventory = assumedInventory(in: plot.district, count: Self.plannedOpeningStock)
-            return marketEntrant(opened)
-        }
-    }
-
-    /// 来店1人あたりの成約率。直近12週の実績に、標準の18%を4週分混ぜて振れを抑える。
-    private func visitCloseRate(for storeID: UUID?, weeklyVisits: Double) -> Double {
-        let standard = 0.18
-        guard weeklyVisits > 0 else { return standard }
-        let results = reports.prefix(12).flatMap { report in
-            report.storeResults.filter {
-                (storeID == nil || $0.storeID == storeID) && ($0.revenue != 0 || $0.operatingProfit != 0)
-            }
-        }
-        let storeCount = storeID == nil ? max(1, stores.filter(\.isOperational).count) : 1
-        let weeks = Double(results.count) / Double(storeCount)
-        let sales = Double(results.reduce(0) { $0 + $1.sales })
-        let rate = (sales + standard * weeklyVisits * 4) / (weeklyVisits * (weeks + 4))
-        return min(0.60, max(0.08, rate))
-    }
-
-    /// 店頭での1台あたり粗利。直近12週に3台以上売れていれば実績、なければ在庫の売値から見積もる。
-    private var retailGrossPerCar: (amount: Int, isRecorded: Bool) {
-        let gross = reports.prefix(12).flatMap(\.vehicleTransactions).compactMap { record -> (count: Int, gross: Int)? in
-            guard case .sale(_, _, _, _, _, _, _, _, let count, let detail) = record,
-                  !["AA出品", "法人一括販売"].contains(detail.channel) else { return nil }
-            return (count, detail.grossProfit)
-        }
-        let units = gross.reduce(0) { $0 + $1.count }
-        if units >= 3 { return (gross.reduce(0) { $0 + $1.gross } / units, true) }
-        let margins = stores.flatMap { store -> [Int] in
-            guard let plot = plot(id: store.plotID) else { return [] }
-            return store.inventory.filter { $0.count > 0 && !$0.isInWorkshop }.map {
-                saleQuote(for: $0, store: store, district: plot.district).price - $0.averageCost
-            }
-        }
-        if !margins.isEmpty { return (margins.reduce(0, +) / margins.count, false) }
-        return (averageStockCost / 4, false)
-    }
-
-    private var averageStockCost: Int {
-        let inventory = stores.flatMap(\.inventory)
-        let units = inventory.reduce(0) { $0 + $1.count }
-        guard units > 0 else {
-            return stores.first.flatMap { plot(id: $0.plotID) }
-                .flatMap { recommendedCategories(for: $0.district).first?.purchaseCost } ?? VehicleCategory.compact.purchaseCost
-        }
-        return inventory.reduce(0) { $0 + $1.averageCost * $1.count } / units
-    }
-
-    private func growthForecast(
-        investment: Int,
-        weeks: Int,
-        premisesCost: Int,
-        addedStock: Int,
-        payroll: Int,
-        addedCapacity: Int,
-        present: [MarketEntrant],
-        before: [MarketEntrant],
-        after: [MarketEntrant]
-    ) -> GrowthForecast {
-        func visits(_ entrants: [MarketEntrant]) -> [Double] {
-            entrants.map { expectedWeeklyVisits(to: $0, among: entrants, pool: typicalWeeklyBuyers) * visitRealization }
-        }
-        let visitsNow = visits(present)
-        let visitsBefore = visits(before)
-        let visitsAfter = visits(after)
-        let companyRate = visitCloseRate(for: nil, weeklyVisits: visitsNow.reduce(0, +))
-        let rates = Dictionary(uniqueKeysWithValues: zip(present, visitsNow).map {
-            ($0.store.id, $0.store.isOperational ? visitCloseRate(for: $0.store.id, weeklyVisits: $1) : companyRate)
-        })
-        // 来店と同じく、建設中の店も開店後の姿で数える。
-        let currentCapacity = Self.ownerBaseWorkCapacity
-            - Self.oversightEffort(unmanagedStores: stores.filter { $0.manager == nil }.count)
-            + stores.reduce(0) { $0 + staffSalesWorkCapacity(of: $1) }
-
-        // 商談の工数が足りない分は接客できず、販売にならない。
-        func outlook(_ entrants: [MarketEntrant], _ visits: [Double], extraCapacity: Int) -> (sales: Double, handled: Double) {
-            let workload = zip(entrants, visits).reduce(0.0) { result, item in
-                let stock = item.0.store.inventory.filter { $0.count > 0 }
-                let units = stock.reduce(0) { $0 + $1.count }
-                let effort = units > 0
-                    ? Double(stock.reduce(0) { $0 + salesWorkEffort(for: $1.category) * $1.count }) / Double(units)
-                    : 1.5
-                return result + item.1 * effort
-            }
-            let capacity = Double(max(0, currentCapacity + extraCapacity))
-            let handled = min(1, capacity / max(1, workload))
-            let sales = zip(entrants, visits).reduce(0.0) { result, item in
-                let rate = rates[item.0.store.id] ?? companyRate
-                return result + min(Double(item.0.displayedStock), item.1 * 4 * rate * handled)
-            }
-            return (sales, handled)
-        }
-        let now = outlook(present, visitsNow, extraCapacity: 0)
-        let unchanged = outlook(before, visitsBefore, extraCapacity: 0)
-        let planned = outlook(after, visitsAfter, extraCapacity: addedCapacity)
-        let weeklyError = leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25
-        let gross = retailGrossPerCar
-        return GrowthForecast(
-            investment: investment,
-            weeks: weeks,
-            addedStock: addedStock,
-            addedStockCost: addedStock * averageStockCost,
-            premisesCost: premisesCost,
-            payroll: payroll,
-            grossPerCar: gross.amount,
-            usesRecordedGross: gross.isRecorded,
-            weeklyVisitorsBefore: visitsBefore.reduce(0, +),
-            weeklyVisitorsAfter: visitsAfter.reduce(0, +),
-            addedMonthlySales: max(0, planned.sales - unchanged.sales),
-            stockOnlySales: max(0, unchanged.sales - now.sales),
-            // 投資の回収は先の長い予測なので、週次予測の2倍の誤差を見込む。
-            errorRate: min(0.60, weeklyError * 2),
-            lacksSalesCapacity: planned.handled < 0.95
-        )
-    }
-
-    func breakEvenSales(
-        for plot: LandPlot,
-        type: StoreType,
-        mode: AcquisitionMode,
-        facilities: Set<StoreFacility> = []
-    ) -> Int {
-        let footprint = footprintPlots(startingAt: plot, type: type, mode: mode)
-        let cells = footprint.count == type.requiredGridCells ? footprint : [plot]
-        let occupancy: Int
-        switch mode {
-        case .lease:
-            occupancy = cells.reduce(0) { $0 + $1.monthlyRent }
-        case .purchase:
-            occupancy = max(12, cells.reduce(0) { $0 + $1.price } / 360)
-        }
-        let facilityCost = facilities.reduce(0) { $0 + $1.monthlyCost }
-        return max(3, Int(ceil(Double(type.monthlyFixedCost + facilityCost + occupancy + 80) / 32.0)))
-    }
+    let visitRealization = 0.5
 
     func canBuild(on plot: LandPlot, type: StoreType, mode: AcquisitionMode) -> Bool {
         let footprint = footprintPlots(startingAt: plot, type: type, mode: mode)
@@ -3820,12 +2314,12 @@ final class GameEngine: ObservableObject {
     }
 
     // 来店先、希望条件、査定、成否の抽選を分離。隣り合う種でも固定の差にならない。
-    private func marketRoll(seed: Int) -> Double {
+    func marketRoll(seed: Int) -> Double {
         let bits = mixed(UInt64(truncatingIfNeeded: simulationSeed &+ seed))
         return Double(bits >> 11) / 9_007_199_254_740_992
     }
 
-    private func deterministicEmployeeID(seed: Int) -> UUID {
+    func deterministicEmployeeID(seed: Int) -> UUID {
         let first = mixed(UInt64(bitPattern: Int64(truncatingIfNeeded: seed)))
         let second = mixed(first ^ UInt64(bitPattern: Int64(truncatingIfNeeded: simulationSeed)))
         return UUID(uuid: (
@@ -4271,7 +2765,7 @@ final class GameEngine: ObservableObject {
         )
     }
 
-    private func segmentMarginRate(for kind: MarketProductKind) -> Double {
+    func segmentMarginRate(for kind: MarketProductKind) -> Double {
         switch kind {
         case .standard: 0.10
         case .repaired: 0.18
@@ -4287,7 +2781,7 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    private func segmentCapitalMultiplier(for kind: MarketProductKind) -> Double {
+    func segmentCapitalMultiplier(for kind: MarketProductKind) -> Double {
         switch kind {
         case .standard: 8.0
         case .repaired: 1.2
@@ -5369,7 +3863,7 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    private func saleQuote(for batch: InventoryBatch, store: Store, district: DistrictKind) -> (price: Int, grossProfit: Int) {
+    func saleQuote(for batch: InventoryBatch, store: Store, district: DistrictKind) -> (price: Int, grossProfit: Int) {
         let baseVehicleMarketValue = vehicleRetailValue(
             modelID: batch.modelID,
             category: batch.category,
@@ -5441,14 +3935,14 @@ final class GameEngine: ObservableObject {
     }
 
     // 成約の上限は顧客側の制約。接客、専門性、セール等の効果を合算した後にも残す。
-    private func budgetAcceptance(payment: Int, lead: BuyerLead) -> Double {
+    func budgetAcceptance(payment: Int, lead: BuyerLead) -> Double {
         let excess = Double(max(0, payment - lead.budget)) / Double(max(1, lead.budget))
         let flexibility = lead.preference == .budgetFirst ? 0.06 : 0.16 / max(0.6, lead.priceSensitivity)
         let remaining = max(0, 1 - excess / flexibility)
         return remaining * (0.55 + remaining * 0.45)
     }
 
-    private func vehicleAcceptance(lead: BuyerLead, batch: InventoryBatch) -> (factor: Double, concern: String?) {
+    func vehicleAcceptance(lead: BuyerLead, batch: InventoryBatch) -> (factor: Double, concern: String?) {
         var factor = 1.0
         var concern: String?
         if !marketProductMatches(actual: marketProductKind(for: batch), desired: lead.desiredProductKind) {
@@ -6819,71 +5313,6 @@ final class GameEngine: ObservableObject {
         refreshCompetitorPurchaseOffers()
     }
 
-    func borrow(_ amount: Int) {
-        guard amount > 0, debt + amount <= borrowingLimit else { return }
-        debt += amount; cash += amount; finance.financingCF += amount
-        if cash >= -2_000 { financialDistressWeeks = 0 }
-        save()
-    }
-
-    func repay(_ amount: Int) {
-        let actual = min(amount, debt, cash)
-        debt -= actual; cash -= actual; finance.financingCF -= actual
-        save()
-    }
-
-    var borrowingLimit: Int {
-        let creditMarketMultiplier = 0.65
-            + (economicState.creditAvailabilityIndex - 0.55) / (1.25 - 0.55) * 0.50
-        let base = Int((Double(borrowingLimitBeforeCredit) * creditMarketMultiplier).rounded())
-        switch creditRating {
-        case "C": return base * 3 / 4
-        case "B": return base * 9 / 10
-        default: return base
-        }
-    }
-
-    var effectiveAnnualBorrowingRatePercent: Double {
-        let spread: Double = switch creditRating {
-        case "C": 5.0
-        case "B": 3.0
-        default: 1.5
-        }
-        return min(13, economicState.baseInterestRatePercent + spread)
-    }
-
-    var creditMarketConditionLabel: String {
-        switch economicState.creditAvailabilityIndex {
-        case ..<0.82: "信用収縮"
-        case ..<0.95: "融資慎重"
-        case 1.08...: "融資積極"
-        default: "通常"
-        }
-    }
-
-    private var weeklyInterestExpense: Int {
-        max(0, Int((Double(debt) * effectiveAnnualBorrowingRatePercent / 100 / 52).rounded()))
-    }
-
-    private var borrowingLimitBeforeCredit: Int {
-        let collateral = finance.landAssets * 6 / 10 + finance.buildingAssets * 3 / 10
-        return max(15_000, collateral + 12_000) + milestoneCreditBonus
-    }
-
-    var creditRating: String {
-        let utilization = Double(debt) / Double(max(1, borrowingLimitBeforeCredit))
-        let recent = reports.prefix(4)
-        let losses = recent.filter { $0.operatingProfit < 0 }.count
-        if financialDistressWeeks > 0 || utilization >= 0.90 || losses >= 3 { return "C" }
-        if utilization >= 0.60 || losses >= 2 { return "B" }
-        return "A"
-    }
-
-    var financialDistressMessage: String? {
-        guard financialDistressWeeks > 0 else { return nil }
-        return "資金危機 \(financialDistressWeeks)/2週：次の週間処理までに借入、在庫売却、固定費削減で現金を回復してください"
-    }
-
     func advanceWeek() {
         guard !gameOver, !isAdvancingWeek else { return }
         // Automated orders call the same commands as interactive play. Only
@@ -7197,143 +5626,6 @@ final class GameEngine: ObservableObject {
         )
     }
 
-    private func makeVehicleCashSummary(from transactions: [VehicleTransactionRecord]) -> WeeklyVehicleCashSummary {
-        var salesRevenue = 0
-        var salesCash = 0
-        var acquisitionValue = 0
-        var acquisitionCash = 0
-        var tradeInAllowance = 0
-        for transaction in transactions {
-            switch transaction {
-            case .sale(_, _, _, _, _, _, _, _, let count, let detail):
-                salesRevenue += detail.salePrice * count
-                salesCash += detail.cashImpact
-            case .acquisition(_, _, _, _, _, _, _, let count, let detail):
-                acquisitionValue += detail.paidAmount * count
-                acquisitionCash += detail.cashImpact
-                if detail.source == .tradeIn {
-                    tradeInAllowance += detail.paidAmount * count
-                }
-            }
-        }
-        return WeeklyVehicleCashSummary(
-            salesRevenue: salesRevenue,
-            salesCashReceived: salesCash,
-            acquisitionValue: acquisitionValue,
-            acquisitionCashPaid: acquisitionCash,
-            tradeInAllowance: tradeInAllowance,
-            netVehicleCash: salesCash - acquisitionCash
-        )
-    }
-
-    private func recordVehicleAcquisition(
-        storeID: UUID,
-        source: ProcurementSource,
-        modelID: String,
-        category: VehicleCategory,
-        count: Int,
-        unitCost: Int,
-        cashImpact: Int,
-        modelYear: Int,
-        mileage: Int,
-        quality: Double,
-        arrivalTurn: Int?,
-        dispositionPlan: InventoryDispositionPlan
-    ) {
-        guard let store = stores.first(where: { $0.id == storeID }) else { return }
-        let baseRetail = plot(id: store.plotID).map {
-            vehicleRetailValue(modelID: modelID, category: category, modelYear: modelYear, mileage: mileage, quality: quality, in: $0.district)
-        } ?? max(unitCost, category.purchaseCost * 13 / 10)
-        let customizationCost: Int
-        let valueMultiplier: Double
-        switch dispositionPlan.plannedProject {
-        case .camperConversion: customizationCost = Int(Double(unitCost) * 0.75); valueMultiplier = 1.65
-        case .refurbishment: customizationCost = Int(Double(unitCost) * 0.35); valueMultiplier = 1.42
-        case .streetTuning, .driftTuning, .circuitTuning: customizationCost = Int(Double(unitCost) * 0.30); valueMultiplier = 1.38
-        case .mobileSalesConversion, .kitchenCarConversion: customizationCost = Int(Double(unitCost) * 0.55); valueMultiplier = 1.55
-        case .wheelchairConversion, .liftSeatConversion: customizationCost = Int(Double(unitCost) * 0.38); valueMultiplier = 1.45
-        case .workConversion, .outdoorConversion: customizationCost = Int(Double(unitCost) * 0.22); valueMultiplier = 1.32
-        case .basicService, .repair: customizationCost = Int(Double(unitCost) * 0.12); valueMultiplier = 1.18
-        case nil: customizationCost = 0; valueMultiplier = 1
-        }
-        let expectedSale = Int(Double(baseRetail) * valueMultiplier)
-        pendingVehicleTransactions.append(.acquisition(
-            id: UUID(), turn: turn, storeID: storeID, storeName: store.name,
-            modelID: modelID, category: category,
-            powertrain: VehicleCatalog.entry(id: modelID)?.powertrain ?? .gasoline,
-            count: count,
-            detail: .init(
-                source: source,
-                paidAmount: unitCost,
-                cashImpact: cashImpact,
-                expectedSalePrice: expectedSale,
-                expectedCustomizationCost: customizationCost,
-                expectedGrossProfit: expectedSale - unitCost - customizationCost,
-                arrivalTurn: arrivalTurn,
-                dispositionPlan: dispositionPlan
-            )
-        ))
-    }
-
-    private func recordVehicleSale(
-        storeID: UUID,
-        batch: InventoryBatch,
-        count: Int,
-        channel: String,
-        unitPrice: Int,
-        totalCashImpact: Int
-    ) {
-        guard let store = stores.first(where: { $0.id == storeID }) else { return }
-        pendingVehicleTransactions.append(.sale(
-            id: UUID(), turn: turn, storeID: storeID, storeName: store.name,
-            modelID: batch.modelID, category: batch.category,
-            powertrain: VehicleCatalog.entry(id: batch.modelID)?.powertrain ?? .gasoline,
-            productState: batch.productState, count: count,
-            detail: .init(channel: channel, salePrice: unitPrice, bookCost: batch.averageCost, cashImpact: totalCashImpact)
-        ))
-    }
-
-    private func makeMonthlyPLReport(year: Int, month: Int) -> MonthlyPLReport {
-        let weeks = reports
-            .filter { $0.year == year && $0.month == month }
-            .sorted { $0.week < $1.week }
-        return monthlySummary(id: UUID(), year: year, month: month, weeks: weeks,
-                              endingCash: cash, debt: debt, inventoryAssets: inventoryAssetValue(),
-                              companyValue: companyValue)
-    }
-
-    private func monthlySummary(
-        id: UUID, year: Int, month: Int, weeks: [MonthlyReport],
-        endingCash: Int, debt: Int, inventoryAssets: Int, companyValue: Int
-    ) -> MonthlyPLReport {
-        MonthlyPLReport(
-            id: id,
-            year: year,
-            month: month,
-            weeklyReports: weeks,
-            sales: weeks.reduce(0) { $0 + $1.sales },
-            revenue: weeks.reduce(0) { $0 + $1.revenue },
-            costOfSales: weeks.reduce(0) { $0 + $1.costOfSales },
-            grossProfit: weeks.reduce(0) { $0 + $1.grossProfit },
-            personnel: weeks.reduce(0) { $0 + $1.personnel },
-            rent: weeks.reduce(0) { $0 + $1.rent },
-            advertising: weeks.reduce(0) { $0 + $1.advertising },
-            depreciation: weeks.reduce(0) { $0 + $1.depreciation },
-            fixedCosts: weeks.reduce(0) { $0 + $1.fixedCosts },
-            interest: weeks.reduce(0) { $0 + $1.interest },
-            customerClaims: weeks.reduce(0) { $0 + $1.customerClaims },
-            operatingProfit: weeks.reduce(0) { $0 + $1.operatingProfit },
-            cashChange: weeks.reduce(0) { $0 + $1.cashChange },
-            averageInventoryWeeks: weeks.isEmpty
-                ? averageInventoryWeeks()
-                : weeks.reduce(0) { $0 + $1.averageInventoryWeeks } / Double(weeks.count),
-            endingCash: endingCash,
-            debt: debt,
-            inventoryAssets: inventoryAssets,
-            companyValue: companyValue
-        )
-    }
-
     private func applyPendingMarketPolicies() {
         for index in stores.indices {
             if var policy = stores[index].pendingMarketPolicy {
@@ -7384,7 +5676,7 @@ final class GameEngine: ObservableObject {
         return Double(sales * 35) / max(1, cost)
     }
 
-    private func isAvailable(_ occupant: PlotOccupant) -> Bool {
+    func isAvailable(_ occupant: PlotOccupant) -> Bool {
         if case .available = occupant { return true }
         return false
     }
@@ -7414,11 +5706,11 @@ final class GameEngine: ObservableObject {
         )
     }
 
-    private func competitorCount(in district: DistrictKind) -> Int {
+    func competitorCount(in district: DistrictKind) -> Int {
         competitors.reduce(0) { $0 + $1.plotIDs.compactMap { plot(id: $0) }.filter { $0.district == district }.count }
     }
 
-    private func demandFit(store: Store, district: District) -> Double {
+    func demandFit(store: Store, district: District) -> Double {
         let stocked = store.inventory.filter { $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }
         guard !stocked.isEmpty else { return 0.45 }
         let weighted = stocked.reduce(0.0) { $0 + (district.demands[$1.category] ?? 0.7) * Double($1.count) }
@@ -7447,7 +5739,7 @@ final class GameEngine: ObservableObject {
         min(100, store.expertise.source(source) + companyExpertise.source(source) * 0.25)
     }
 
-    private func brandProjectKind(for productKind: MarketProductKind) -> WorkshopProjectKind {
+    func brandProjectKind(for productKind: MarketProductKind) -> WorkshopProjectKind {
         switch productKind {
         case .standard: .basicService
         case .repaired: .repair
@@ -7540,7 +5832,7 @@ final class GameEngine: ObservableObject {
     }
 
     /// 狙う用途と重点車種だけを、専門店に合わせて変える。
-    private func focused(_ policy: StoreMarketPolicy, on shop: SpecialtyShop) -> StoreMarketPolicy {
+    func focused(_ policy: StoreMarketPolicy, on shop: SpecialtyShop) -> StoreMarketPolicy {
         guard !receivesOrders(policy, for: shop) else { return policy }
         var focused = policy
         if !shop.orderPurposes.contains(policy.targetPurpose) { focused.targetPurpose = shop.orderPurposes[0] }
@@ -7740,7 +6032,7 @@ final class GameEngine: ObservableObject {
         return isCorporateFleet ? 2 + abs(seed % 3) : 1
     }
 
-    private func facilityMarketFactor(_ store: Store) -> Double {
+    func facilityMarketFactor(_ store: Store) -> Double {
         1 + min(0.24, Double(store.facilities.count) * 0.06)
             // 固定客の紹介。50組で上限に届く。
             + min(0.20, Double(store.customers.count) * 0.004)
@@ -7769,587 +6061,17 @@ final class GameEngine: ObservableObject {
         facilityCloseAdjustment(store: store, category: category, origin: origin, purpose: purpose)
     }
 
-    private func deterministicVariation(seed: Int) -> Double {
+    func deterministicVariation(seed: Int) -> Double {
         let value = abs((seed &* 1_103_515_245 &+ 12_345) % 100)
         return 0.88 + Double(value) / 420.0
     }
 
-    private func transactionRoll(seed: Int) -> Double {
+    func transactionRoll(seed: Int) -> Double {
         let value = abs((seed &* 1_664_525 &+ 1_013_904_223) % 10_000)
         return Double(value) / 10_000.0
     }
 
-    private func makeEconomicEventSchedule() -> [ScheduledEconomicEvent] {
-        let majorKinds: [EconomicEventKind] = [
-            .globalEquityCrash, .housingCreditCrisis, .broadEconomicBoom,
-            .aiInvestmentBoom, .aiValuationCorrection, .geopoliticalOilCrisis
-        ]
-        let mediumKinds: [EconomicEventKind] = [
-            .newCarSupplyShortage, .exportDemandSurge, .monetaryTightening,
-            .monetaryEasing, .logisticsDisruption, .regionalFactoryInvestment
-        ]
-        let majorCount = 3 + Int(transactionRoll(seed: simulationSeed &+ 701_003) * 3)
-        let mediumCount = 8 + Int(transactionRoll(seed: simulationSeed &+ 701_009) * 5)
-        var result: [ScheduledEconomicEvent] = []
-        var majorStarts: [Int] = []
-
-        for index in 0..<majorCount {
-            let slotStart = 24 + index * (432 / majorCount)
-            let slotWidth = max(24, 432 / majorCount)
-            var start = slotStart + Int(transactionRoll(seed: simulationSeed &+ 701_101 + index * 37) * Double(slotWidth))
-            start = min(maxTurns - 24, max(24, start))
-            if let prior = majorStarts.last, start - prior < 48 {
-                start = min(maxTurns - 24, prior + 48)
-            }
-            majorStarts.append(start)
-            let kindIndex = min(
-                majorKinds.count - 1,
-                Int(transactionRoll(seed: simulationSeed &+ 701_201 + index * 41) * Double(majorKinds.count))
-            )
-            let kind = majorKinds[kindIndex]
-            let duration = eventDuration(kind, seed: 701_301 + index * 43)
-            let signalWeeks = eventSignalWeeks(kind, seed: 701_401 + index * 47)
-            result.append(ScheduledEconomicEvent(
-                id: deterministicEmployeeID(seed: simulationSeed &+ 900_000 + index),
-                kind: kind,
-                startTurn: start,
-                durationWeeks: duration,
-                signalStartTurn: max(0, start - signalWeeks),
-                severity: 0.85 + transactionRoll(seed: simulationSeed &+ 701_501 + index * 53) * 0.30
-            ))
-        }
-
-        for index in 0..<mediumCount {
-            let rawStart = 8 + Int(transactionRoll(seed: simulationSeed &+ 702_101 + index * 59) * Double(maxTurns - 16))
-            var start = rawStart
-            while result.contains(where: { $0.startTurn == start }) {
-                start = min(maxTurns - 4, start + 1)
-            }
-            let kindIndex = min(
-                mediumKinds.count - 1,
-                Int(transactionRoll(seed: simulationSeed &+ 702_201 + index * 61) * Double(mediumKinds.count))
-            )
-            let kind = mediumKinds[kindIndex]
-            let duration = eventDuration(kind, seed: 702_301 + index * 67)
-            for _ in 0..<120 where result.contains(where: { existing in
-                let overlaps = start < existing.startTurn + existing.durationWeeks
-                    && existing.startTurn < start + duration
-                return overlaps && economicEventsConflict(kind, existing.kind)
-            }) {
-                let next = min(maxTurns - duration, start + 4)
-                guard next != start else { break }
-                start = next
-            }
-            result.append(ScheduledEconomicEvent(
-                id: deterministicEmployeeID(seed: simulationSeed &+ 910_000 + index),
-                kind: kind,
-                startTurn: start,
-                durationWeeks: duration,
-                signalStartTurn: max(0, start - eventSignalWeeks(kind, seed: 702_401 + index * 71)),
-                severity: 0.70 + transactionRoll(seed: simulationSeed &+ 702_501 + index * 73) * 0.35
-            ))
-        }
-        return result.sorted { $0.startTurn < $1.startTurn }
-    }
-
-    private func economicEventsConflict(_ lhs: EconomicEventKind, _ rhs: EconomicEventKind) -> Bool {
-        let pair = Set([lhs, rhs])
-        return pair == Set([.broadEconomicBoom, .housingCreditCrisis])
-            || pair == Set([.broadEconomicBoom, .globalEquityCrash])
-            || pair == Set([.aiInvestmentBoom, .aiValuationCorrection])
-            || pair == Set([.monetaryTightening, .monetaryEasing])
-    }
-
-    private func eventDuration(_ kind: EconomicEventKind, seed: Int) -> Int {
-        let range = kind.durationWeeks
-        return range.lowerBound + Int(
-            transactionRoll(seed: simulationSeed &+ seed)
-                * Double(range.upperBound - range.lowerBound + 1)
-        )
-    }
-
-    private func eventSignalWeeks(_ kind: EconomicEventKind, seed: Int) -> Int {
-        let range = kind.signalWeeks
-        return range.lowerBound + Int(
-            transactionRoll(seed: simulationSeed &+ seed)
-                * Double(range.upperBound - range.lowerBound + 1)
-        )
-    }
-
-    private func weeklyMarketShock(seed: Int) -> Double {
-        let roll = marketRoll(seed: seed)
-        if roll < 0.06 { return 0.32 }
-        if roll < 0.18 { return 0.55 }
-        if roll > 0.92 { return 1.45 }
-        return 0.62 + roll * 0.80
-    }
-
-    private func updateMarketConditions(notes: inout [String]) {
-        let previousGasoline = gasolinePrice
-        let previousNikkei = nikkeiAverage
-        let previousDemand = marketDemandIndex
-        let resolvingTurn = turn + 1
-        activateEconomicEvents(at: resolvingTurn, notes: &notes)
-        economicState = nextEconomicState(
-            from: economicState,
-            at: resolvingTurn,
-            activeEvents: activeEconomicEvents
-        )
-        gasolinePrice = economicState.gasolinePrice
-        nikkeiAverage = economicState.nikkeiAverage
-        marketDemandIndex = economicState.usedCarDemandIndex
-        let nikkeiReturn = previousNikkei > 0 ? (nikkeiAverage - previousNikkei) / previousNikkei : 0
-        classicMarketIndex = min(
-            4.0,
-            max(0.85, classicMarketIndex * Self.classicMarketChangeFactor(forNikkeiReturn: nikkeiReturn))
-        )
-
-        let gasolineChange = gasolinePrice - previousGasoline
-        let nikkeiChange = nikkeiAverage - previousNikkei
-        let demandChange = marketDemandIndex - previousDemand
-        if abs(gasolineChange) >= 3 {
-            notes.append("ガソリン価格が前週から\(signedYen(gasolineChange))/L動き、\(gasolinePricePerLiter)円/Lになりました")
-        }
-        if abs(nikkeiChange / max(1, previousNikkei)) >= 0.02 {
-            notes.append("日経平均が前週から\(signedYen(nikkeiChange))動き、\(nikkeiAverageYen.formatted())円になりました")
-        }
-        if abs(demandChange) >= 0.03 {
-            notes.append("中古車需要は前週比\(String(format: "%+.0f", demandChange * 100))ポイント、現在\(marketDemandPercentage)%です")
-        }
-
-        let strongestSeverity = economicSeverity(
-            gasolineChange: gasolineChange,
-            nikkeiChange: nikkeiChange,
-            previousNikkei: previousNikkei,
-            demandChange: demandChange
-        )
-        economicHistory.append(EconomicWeekRecord(
-            turn: resolvingTurn,
-            state: economicState,
-            cityLandPriceIndex: cityLandPriceIndex,
-            strongestSeverity: strongestSeverity,
-            activeEventIDs: activeEconomicEvents.map(\.id)
-        ))
-        economicHistory = Array(economicHistory.suffix(52))
-        activeEconomicEvents = activeEconomicEvents.compactMap { event in
-            var updated = event
-            updated.elapsedWeeks += 1
-            return updated.elapsedWeeks < updated.durationWeeks ? updated : nil
-        }
-
-        if turn.isMultiple(of: 12), activeEconomicEvents.isEmpty {
-            let direction = gasolineChange >= 0 ? "上昇" : "下落"
-            let detail = "ガソリン\(gasolinePricePerLiter)円/L・日経平均\(nikkeiAverageYen.formatted())円・中古車需要\(marketDemandPercentage)%"
-            recordCityEvent(CityEvent(turn: turn + 1, kind: .fuelPrice, title: "市場トレンド：燃料価格が\(direction)", detail: detail, isPositive: gasolinePrice <= Self.gasolineBaseline))
-        }
-    }
-
-    private struct EconomicImpact {
-        var realActivity = 0.0
-        var confidence = 0.0
-        var credit = 0.0
-        var costPressure = 0.0
-        var interestRate = 0.0
-        var gasoline = 0.0
-        var nikkei = 0.0
-    }
-
-    private func activateEconomicEvents(at resolvingTurn: Int, notes: inout [String]) {
-        let starting = scheduledEconomicEvents.filter { $0.startTurn == resolvingTurn }
-        for event in starting where !activeEconomicEvents.contains(where: { $0.id == event.id }) {
-            let active = ActiveEconomicEvent(
-                id: event.id,
-                kind: event.kind,
-                startedTurn: resolvingTurn,
-                durationWeeks: event.durationWeeks,
-                elapsedWeeks: 0,
-                severity: event.severity
-            )
-            activeEconomicEvents.append(active)
-            notes.append("経済イベント：\(event.kind.title)")
-            recordCityEvent(CityEvent(
-                turn: resolvingTurn,
-                kind: event.kind.cityEventKind,
-                title: event.kind.title,
-                detail: economicEventDetail(event.kind, durationWeeks: event.durationWeeks),
-                isPositive: event.kind.isPositive
-            ))
-        }
-    }
-
-    private func economicEventDetail(_ kind: EconomicEventKind, durationWeeks: Int) -> String {
-        let effect: String = switch kind {
-        case .globalEquityCrash: "株価と消費者心理が急落します。信用市場へ波及しなければ、実体経済への影響は比較的短期に留まります"
-        case .housingCreditCrisis: "信用収縮が企業活動、家計、自動車需要、地価へ段階的に波及します"
-        case .broadEconomicBoom: "企業活動と家計需要が伸び、遅れて物価、金利、地価、人件費も上向きます"
-        case .aiInvestmentBoom: "株価と法人投資が先行し、工業地・都心部へ強く波及しますが、家計への恩恵は限定的です"
-        case .aiValuationCorrection: "先行して上昇した株価と投資計画が調整され、法人需要が弱まります"
-        case .geopoliticalOilCrisis: "燃料と物流費が上昇し、家計余力と総需要には下押し圧力がかかります"
-        case .newCarSupplyShortage: "若年中古車の供給が減り、中古車価格と需要が上向きます"
-        case .exportDemandSurge: "輸出向け需要が国内の中古車供給を引き締めます"
-        case .monetaryTightening: "金利上昇と信用条件の厳格化が借入と地価を抑えます"
-        case .monetaryEasing: "借入条件が緩み、企業活動と地価を下支えします"
-        case .logisticsDisruption: "陸送費と仕入れ日数が増加し、流通在庫が不足します"
-        case .regionalFactoryInvestment: "法人需要、人口流入、周辺交通量と地価が段階的に上向きます"
-        }
-        return "\(effect)。影響は約\(durationWeeks)週間続く見込みです"
-    }
-
-    private func nextEconomicState(
-        from current: EconomicState,
-        at projectedTurn: Int,
-        activeEvents: [ActiveEconomicEvent]
-    ) -> EconomicState {
-        let regimeWindow = projectedTurn / 32
-        let regimeRoll = transactionRoll(seed: simulationSeed &+ regimeWindow * 810_013)
-        let regime = (regimeRoll - 0.5) * 0.28
-        var impact = EconomicImpact()
-        for event in activeEvents {
-            let eventImpact = economicImpact(for: event)
-            impact.realActivity += eventImpact.realActivity
-            impact.confidence += eventImpact.confidence
-            impact.credit += eventImpact.credit
-            impact.costPressure += eventImpact.costPressure
-            impact.interestRate += eventImpact.interestRate
-            impact.gasoline += eventImpact.gasoline
-            impact.nikkei += eventImpact.nikkei
-        }
-
-        let gasolineTarget = 155 + impact.gasoline + regime * 18
-        let fuelBurdenAtTarget = min(1.5, max(-0.8, (gasolineTarget - 155) / 45))
-        let realTarget = 1 + regime * 0.72 + impact.realActivity - max(0, fuelBurdenAtTarget) * 0.08
-        let confidenceTarget = 1 + regime * 0.85 + impact.confidence - max(0, fuelBurdenAtTarget) * 0.07
-        let creditTarget = 1 + regime * 0.42 + impact.credit
-        let costTarget = 1 + max(0, regime) * 0.22 + impact.costPressure + max(0, fuelBurdenAtTarget) * 0.13
-        let rateTarget = 1 + max(0, costTarget - 1) * 9 + impact.interestRate
-        let nikkeiTarget = 60_000 + regime * 105_000 + impact.nikkei
-
-        var next = current
-        next.realActivityIndex += (realTarget - current.realActivityIndex) * 0.08
-        next.consumerConfidenceIndex += (confidenceTarget - current.consumerConfidenceIndex) * 0.25
-        next.creditAvailabilityIndex += (creditTarget - current.creditAvailabilityIndex) * 0.15
-        next.costPressureIndex += (costTarget - current.costPressureIndex) * 0.10
-        next.baseInterestRatePercent += (rateTarget - current.baseInterestRatePercent) * 0.15
-        next.gasolinePrice += (gasolineTarget - current.gasolinePrice) * 0.35
-        next.nikkeiAverage += (nikkeiTarget - current.nikkeiAverage) * 0.40
-
-        if activeEvents.contains(where: { $0.kind == .globalEquityCrash && $0.elapsedWeeks == 0 }) {
-            next.nikkeiAverage *= 0.84
-        }
-        let fuelBurden = min(1.5, max(-0.8, (next.gasolinePrice - 155) / 45))
-        let householdPower = min(1.35, max(0.65,
-            1
-                + (next.realActivityIndex - 1) * 0.45
-                + (next.consumerConfidenceIndex - 1) * 0.25
-                - (next.costPressureIndex - 1) * 0.25
-                - fuelBurden * 0.15
-        ))
-        let demandTarget = min(1.45, max(0.60,
-            1
-                + (next.realActivityIndex - 1) * 0.35
-                + (next.consumerConfidenceIndex - 1) * 0.30
-                + (householdPower - 1) * 0.20
-                + (next.creditAvailabilityIndex - 1) * 0.15
-        ))
-        next.usedCarDemandIndex += (demandTarget - current.usedCarDemandIndex) * 0.20
-
-        let commonNoise = (transactionRoll(seed: simulationSeed &+ projectedTurn * 810_019) - 0.5)
-        next.nikkeiAverage += commonNoise * 180
-        next.gasolinePrice += commonNoise * 0.45
-        next.consumerConfidenceIndex += commonNoise * 0.0015
-        next.clampToGameplayRanges()
-        return next
-    }
-
-    private func economicImpact(for event: ActiveEconomicEvent) -> EconomicImpact {
-        let severity = event.severity
-        let progress = Double(event.elapsedWeeks) / Double(max(1, event.durationWeeks))
-        let phaseStrength = progress < 0.35 ? 1.0 : progress < 0.75 ? 0.72 : 0.35
-        let strength = severity * phaseStrength
-        return switch event.kind {
-        case .globalEquityCrash:
-            EconomicImpact(realActivity: -0.03 * strength, confidence: -0.14 * strength, credit: -0.06 * strength, nikkei: -12_000 * strength)
-        case .housingCreditCrisis:
-            EconomicImpact(realActivity: -0.24 * strength, confidence: -0.25 * strength, credit: -0.40 * strength, costPressure: -0.04 * strength, interestRate: -0.4 * strength, nikkei: -28_000 * strength)
-        case .broadEconomicBoom:
-            EconomicImpact(realActivity: 0.18 * strength, confidence: 0.18 * strength, credit: 0.14 * strength, costPressure: 0.10 * strength, interestRate: 0.8 * strength, gasoline: 8 * strength, nikkei: 24_000 * strength)
-        case .aiInvestmentBoom:
-            EconomicImpact(realActivity: 0.07 * strength, confidence: 0.05 * strength, credit: 0.08 * strength, costPressure: 0.05 * strength, gasoline: 4 * strength, nikkei: 22_000 * strength)
-        case .aiValuationCorrection:
-            EconomicImpact(realActivity: -0.05 * strength, confidence: -0.10 * strength, credit: -0.07 * strength, nikkei: -16_000 * strength)
-        case .geopoliticalOilCrisis:
-            EconomicImpact(realActivity: -0.10 * strength, confidence: -0.10 * strength, credit: -0.03 * strength, costPressure: 0.24 * strength, interestRate: 0.5 * strength, gasoline: 55 * strength, nikkei: -6_000 * strength)
-        case .newCarSupplyShortage:
-            EconomicImpact(confidence: -0.02 * strength, costPressure: 0.08 * strength, nikkei: -1_000 * strength)
-        case .exportDemandSurge:
-            EconomicImpact(realActivity: 0.06 * strength, confidence: 0.03 * strength, costPressure: 0.05 * strength, gasoline: 5 * strength, nikkei: 5_000 * strength)
-        case .monetaryTightening:
-            EconomicImpact(realActivity: -0.05 * strength, confidence: -0.04 * strength, credit: -0.14 * strength, costPressure: -0.03 * strength, interestRate: 2.2 * strength, nikkei: -5_000 * strength)
-        case .monetaryEasing:
-            EconomicImpact(realActivity: 0.04 * strength, confidence: 0.04 * strength, credit: 0.14 * strength, interestRate: -1.0 * strength, nikkei: 4_000 * strength)
-        case .logisticsDisruption:
-            EconomicImpact(realActivity: -0.03 * strength, confidence: -0.02 * strength, costPressure: 0.12 * strength, gasoline: 8 * strength, nikkei: -2_000 * strength)
-        case .regionalFactoryInvestment:
-            EconomicImpact(realActivity: 0.05 * strength, confidence: 0.03 * strength, credit: 0.03 * strength, costPressure: 0.03 * strength, nikkei: 3_000 * strength)
-        }
-    }
-
-    var cityLandPriceIndex: Double {
-        let baselinePlots = Self.makePlots()
-        let baseline = Double(baselinePlots.reduce(0) { $0 + $1.price })
-        let current = Double(plots.reduce(0) { $0 + $1.price })
-        return baseline > 0 ? current / baseline : 1
-    }
-
-    var economicCostMultipliers: EconomicCostMultipliers {
-        let cost = economicState.costPressureIndex
-        let energy = min(1.40, max(0.75, 0.35 + 0.65 * economicState.gasolinePrice / 155))
-        let wage = 1 + max(0, economicState.realActivityIndex - 1) * 0.45 + max(0, cost - 1) * 0.35
-        return EconomicCostMultipliers(
-            logistics: cost * 0.35 + energy * 0.65,
-            storeOverhead: cost * 0.55 + energy * 0.30 + wage * 0.15,
-            repair: cost * 0.55 + wage * 0.25 + energy * 0.20,
-            construction: cost * 0.55 + wage * 0.45,
-            advertising: cost,
-            auctionFee: cost * 0.80 + wage * 0.20
-        )
-    }
-
-    private func economicSeverity(
-        gasolineChange: Double,
-        nikkeiChange: Double,
-        previousNikkei: Double,
-        demandChange: Double
-    ) -> EconomicSeverity {
-        let stockRate = abs(nikkeiChange) / max(1, previousNikkei)
-        if stockRate >= 0.10 || abs(gasolineChange) >= 15 || abs(demandChange) >= 0.12 { return .emergency }
-        if stockRate >= 0.05 || abs(gasolineChange) >= 8 || abs(demandChange) >= 0.07 { return .major }
-        if stockRate >= 0.02 || abs(gasolineChange) >= 3 || abs(demandChange) >= 0.03 { return .notable }
-        return .normal
-    }
-
-    static func classicMarketChangeFactor(forNikkeiReturn change: Double) -> Double {
-        1 + change * (change >= 0 ? 1.8 : 0.2)
-    }
-
-    func competingInventory(for key: MarketSegmentKey) -> Int {
-        competitors.reduce(0) { total, competitor in
-            total + competitor.branches.reduce(0) { branchTotal, branch in
-                guard plot(id: branch.plotID)?.district == key.district else { return branchTotal }
-                return branchTotal + branch.inventory.filter {
-                    $0.category == key.category
-                        && marketProductMatches(actual: $0.marketProductKind, desired: key.productKind)
-                }.reduce(0) { $0 + $1.count }
-            }
-        }
-    }
-
-    private func finalizeSegmentWeek(notes: inout [String]) {
-        let keys = Set(segmentMarkets.keys).union(openSegmentWeek.keys)
-        for key in keys {
-            var state = segmentMarkets[key] ?? SegmentMarketState()
-            let record = openSegmentWeek[key] ?? SegmentWeekRecord(turn: turn)
-            state.append(record)
-            if record.demand > 0, competingInventory(for: key) == 0, record.unmetDemand > 0 {
-                state.blueOceanWeeks += 1
-            } else {
-                state.blueOceanWeeks = max(0, state.blueOceanWeeks - 1)
-            }
-            segmentMarkets[key] = state
-        }
-        if let strongest = openSegmentWeek
-            .filter({ $0.value.demand > 0 && $0.key.productKind.isNiche })
-            .max(by: { $0.value.unmetDemand < $1.value.unmetDemand }),
-           strongest.value.unmetDemand > 0 {
-            notes.append("未充足市場：\(strongest.key.name)で\(strongest.value.unmetDemand)人の需要を取り逃しました")
-        }
-    }
-
-    private func trendConfiguration(
-        for kind: SegmentTrendKind
-    ) -> (districts: Set<DistrictKind>, categories: Set<VehicleCategory>) {
-        switch kind {
-        case .valueRebuild:
-            return (Set(DistrictKind.allCases), Set(VehicleCategory.allCases))
-        case .logistics:
-            return ([.industrial, .highway], [.minivan, .pickup])
-        case .outdoorBoom:
-            return ([.suburb, .highway], [.suv, .pickup, .minivan])
-        case .campingBoom:
-            return ([.suburb, .highway], [.minivan])
-        case .luxuryBoom:
-            return ([.downtown, .emerging], [.sedan, .suv, .sports])
-        case .collectorBoom:
-            return ([.downtown, .emerging], Set(VehicleCatalog.rareClassics.map(\.category)))
-        case .motorsportBoom:
-            return (Set(DistrictKind.allCases), [.sports])
-        case .welfareDemand:
-            return (Set(DistrictKind.allCases), [.kei, .compact, .minivan])
-        case .mobileSalesDemand, .kitchenCarBoom:
-            return ([.downtown, .station, .industrial, .highway], [.minivan, .pickup])
-        }
-    }
-
-    private func updateSegmentTrends(at resolvingTurn: Int, notes: inout [String]) {
-        let ending = segmentTrends.filter { $0.endTurn == resolvingTurn }
-        for trend in ending {
-            notes.append("市場トレンド終了：\(trend.kind.name)")
-        }
-        segmentTrends.removeAll { $0.endTurn <= resolvingTurn }
-        if segmentTrends.isEmpty {
-            appendSegmentTrend(startTurn: 8)
-        }
-        for trend in segmentTrends where trend.startTurn == resolvingTurn {
-            notes.append("市場トレンド開始：\(trend.kind.name)")
-        }
-        guard !segmentTrends.contains(where: { $0.startTurn > resolvingTurn }),
-              let latestStart = segmentTrends.map(\.startTurn).max(),
-              latestStart <= resolvingTurn else { return }
-        let interval = 6 + Int(
-            transactionRoll(seed: simulationSeed &+ latestStart &* 7_919) * 5
-        )
-        var nextStart = latestStart + interval
-        let overlapping = segmentTrends.filter {
-            $0.startTurn <= nextStart && $0.endTurn > nextStart
-        }
-        if overlapping.count >= 4, let earliestEnd = overlapping.map(\.endTurn).min() {
-            nextStart = max(nextStart, earliestEnd)
-        }
-        appendSegmentTrend(startTurn: nextStart)
-    }
-
-    private func appendSegmentTrend(startTurn: Int) {
-        let unavailableKinds = Set(segmentTrends.filter {
-            $0.startTurn <= startTurn && $0.endTurn > startTurn
-        }.map(\.kind))
-        let kinds = SegmentTrendKind.allCases
-            .filter { !unavailableKinds.contains($0) }
-        guard !kinds.isEmpty else { return }
-        let selection = min(
-            kinds.count - 1,
-            Int(transactionRoll(seed: simulationSeed &+ startTurn &* 8_111 + 31) * Double(kinds.count))
-        )
-        let kind = kinds[selection]
-        let configuration = trendConfiguration(for: kind)
-        let peakRange: ClosedRange<Double> = switch kind {
-        case .valueRebuild: 2.0...2.8
-        case .logistics, .outdoorBoom: 2.4...3.4
-        case .campingBoom: 3.0...4.0
-        case .luxuryBoom, .collectorBoom: 2.2...3.2
-        case .motorsportBoom: 2.5...3.8
-        case .welfareDemand: 1.8...2.6
-        case .mobileSalesDemand: 1.7...2.5
-        case .kitchenCarBoom: 2.3...3.4
-        }
-        let peakMultiplier = peakRange.lowerBound
-            + transactionRoll(seed: simulationSeed &+ startTurn &* 8_261 + 59)
-            * (peakRange.upperBound - peakRange.lowerBound)
-        let cause = narrativeCause(for: kind, startTurn: startTurn)
-        let trend = SegmentTrend(
-            kind: kind,
-            districts: configuration.districts,
-            categories: configuration.categories,
-            startTurn: startTurn,
-            rampWeeks: 6,
-            peakWeeks: 12,
-            decayWeeks: 6,
-            peakMultiplier: peakMultiplier,
-            cause: cause
-        )
-        segmentTrends.append(trend)
-        marketSignals.append(MarketSignalRecord(
-            kind: kind,
-            cause: cause,
-            detectedTurn: max(0, startTurn - 8),
-            expectedStartTurn: startTurn,
-            matures: true,
-            trendID: trend.id
-        ))
-        marketSignals = Array(marketSignals.suffix(48))
-    }
-
-    private func narrativeCause(for kind: SegmentTrendKind, startTurn: Int) -> MarketNarrativeCause {
-        let pool: [MarketNarrativeCause] = switch kind {
-        case .valueRebuild: [.consumerDownturn, .sustainability, .overseasAuction, .publicSupport]
-        case .logistics: [.logisticsExpansion, .constructionDemand, .tourismRecovery, .disasterPreparedness]
-        case .outdoorBoom: [.hitAnimation, .leisureMedia, .remoteWork, .disasterPreparedness, .campsiteDevelopment]
-        case .campingBoom: [.hitMovie, .hitAnimation, .campsiteDevelopment, .remoteWork, .leisureMedia]
-        case .luxuryBoom: [.affluentConsumption, .hitMovie, .influencer, .tourismRecovery]
-        case .collectorBoom: [.influencer, .hitMovie, .hitAnimation, .anniversaryEvent, .overseasAuction]
-        case .motorsportBoom: [.motorsportSuccess, .tuningFestival, .influencer, .anniversaryEvent]
-        case .welfareDemand: [.agingPopulation, .publicSupport, .constructionDemand, .disasterPreparedness]
-        case .mobileSalesDemand: [.tourismRecovery, .logisticsExpansion, .publicSupport, .influencer]
-        case .kitchenCarBoom: [.entrepreneurship, .foodFestival, .consumerDownturn, .tourismRecovery, .influencer]
-        }
-        let recent = Set(marketSignals.filter { $0.kind == kind }.suffix(3).map(\.cause))
-        let eligible = pool.filter { !recent.contains($0) }
-        let choices = eligible.isEmpty ? pool : eligible
-        let index = min(choices.count - 1, Int(transactionRoll(seed: simulationSeed &+ startTurn &* 12_289 + kind.rawValue.count * 97) * Double(choices.count)))
-        return choices[index]
-    }
-
-    private struct ProjectedMarketState {
-        let gasoline: Double
-        let nikkei: Double
-        let demand: Double
-    }
-
-    private func projectedMarketState(weeks: Int) -> ProjectedMarketState {
-        var state = economicState
-        var events = activeEconomicEvents
-        for offset in 1...max(1, weeks) {
-            let projectedTurn = turn + offset
-            for scheduled in scheduledEconomicEvents where scheduled.startTurn == projectedTurn {
-                events.append(ActiveEconomicEvent(
-                    id: scheduled.id, kind: scheduled.kind, startedTurn: projectedTurn,
-                    durationWeeks: scheduled.durationWeeks, elapsedWeeks: 0, severity: scheduled.severity
-                ))
-            }
-            state = nextEconomicState(from: state, at: projectedTurn, activeEvents: events)
-            events = events.compactMap { event in
-                var updated = event
-                updated.elapsedWeeks += 1
-                return updated.elapsedWeeks < updated.durationWeeks ? updated : nil
-            }
-        }
-        return ProjectedMarketState(gasoline: state.gasolinePrice, nikkei: state.nikkeiAverage, demand: state.usedCarDemandIndex)
-    }
-
-    private func upcomingEconomicEvent(within weeks: Int) -> EconomicEventKind? {
-        scheduledEconomicEvents
-            .filter { $0.startTurn > turn && $0.startTurn <= turn + max(1, weeks) }
-            .min(by: { $0.startTurn < $1.startTurn })?
-            .kind
-    }
-
-    private func trendWord(_ difference: Double, threshold: Double) -> String {
-        if difference >= threshold { return "上昇基調" }
-        if difference <= -threshold { return "下落基調" }
-        return "横ばい"
-    }
-
-    private func economicIndex(for nikkei: Double) -> Double {
-        if nikkei <= Self.nikkeiBaseline {
-            return 0.72 + (nikkei - Self.nikkeiRange.lowerBound) / (Self.nikkeiBaseline - Self.nikkeiRange.lowerBound) * 0.28
-        }
-        return 1.0 + (nikkei - Self.nikkeiBaseline) / (Self.nikkeiRange.upperBound - Self.nikkeiBaseline) * 0.28
-    }
-
-    private func projectedVehiclePriceFactor(powertrain: VehiclePowertrain, projection: ProjectedMarketState) -> Double {
-        let demandEffect = (projection.demand - marketDemandIndex) * 0.30
-        let economyEffect = (economicIndex(for: projection.nikkei) - economicIndex) * 0.22
-        let fuelChange = (projection.gasoline - gasolinePrice) / Self.gasolineBaseline
-        let fuelEffect: Double
-        switch powertrain {
-        case .electric: fuelEffect = fuelChange * 0.22
-        case .hybrid: fuelEffect = fuelChange * 0.13
-        case .gasoline: fuelEffect = -fuelChange * 0.10
-        case .diesel: fuelEffect = -fuelChange * 0.05
-        }
-        return min(1.18, max(0.82, 1 + demandEffect + economyEffect + fuelEffect))
-    }
-
-    private func signedYen(_ value: Double) -> String {
+    func signedYen(_ value: Double) -> String {
         let amount = Int(value.rounded())
         return String(format: "%+d円", amount)
     }
@@ -9068,169 +6790,12 @@ final class GameEngine: ObservableObject {
         return profitabilityScore(for: plot) * categoryDemand * strategyFit * affordability
     }
 
-    private func updateLandValues(notes: inout [String]) {
-        var occupancy: [DistrictKind: (total: Int, used: Int)] = [:]
-        for plot in plots {
-            var counts = occupancy[plot.district] ?? (0, 0)
-            counts.total += 1
-            if !isAvailable(plot.occupant) { counts.used += 1 }
-            occupancy[plot.district] = counts
-        }
-        let crisisLimit = activeEconomicEvents.contains {
-            $0.kind == .housingCreditCrisis && [.onset, .acute].contains($0.phase)
-        } ? 0.025 : 0.010
-        var growth: [DistrictKind: Double] = [:]
-        for d in districts {
-            guard let counts = occupancy[d.kind] else { continue }
-            let rateGap = (economicState.baseInterestRatePercent - 1) / 7
-            let localTraffic = (d.trafficIndex - 1) * 0.025
-            let occupiedShare = Double(counts.used) / Double(counts.total)
-            let scarcity = (occupiedShare - 0.55) * 0.035
-            var eventAnnualImpact = 0.0
-            for event in activeEconomicEvents {
-                let strength = event.severity * (event.phase == .recovery ? 0.35 : 1)
-                switch event.kind {
-                case .housingCreditCrisis: eventAnnualImpact -= 0.18 * strength
-                case .broadEconomicBoom: eventAnnualImpact += 0.12 * strength
-                case .aiInvestmentBoom where [.downtown, .industrial, .emerging].contains(d.kind):
-                    eventAnnualImpact += 0.10 * strength
-                case .regionalFactoryInvestment where [.industrial, .emerging, .highway].contains(d.kind):
-                    eventAnnualImpact += 0.14 * strength
-                case .monetaryTightening: eventAnnualImpact -= 0.05 * strength
-                case .monetaryEasing: eventAnnualImpact += 0.04 * strength
-                default: break
-                }
-            }
-            let annualTarget = (d.growthRate - 1.0)
-                + (economicState.realActivityIndex - 1) * 0.20
-                + (economicState.creditAvailabilityIndex - 1) * 0.12
-                - rateGap * 0.06
-                + localTraffic
-                + scarcity
-                + eventAnnualImpact
-            growth[d.kind] = annualTarget / 52
-        }
-        var largestChange: (plot: LandPlot, rate: Double)?
-        var updated = plots
-        for index in updated.indices {
-            guard let desiredWeeklyGrowth = growth[updated[index].district] else { continue }
-            let noise = (deterministicVariation(seed: turn + updated[index].id) - 1) / 1_300
-            let rawGrowth = updated[index].lastPriceChange * 0.92 + desiredWeeklyGrowth * 0.08 + noise
-            let weeklyGrowth = min(crisisLimit, max(-crisisLimit, rawGrowth))
-            updated[index].lastPriceChange = weeklyGrowth
-            // 週の増減は1万円に満たないことが多いので、端数を残して積み上げる。
-            updated[index].exactPrice = max(1_200, updated[index].exactPrice * (1 + weeklyGrowth))
-            let rentGrowth = weeklyGrowth * 0.35 + (economicState.costPressureIndex - 1) / 52 * 0.12
-            updated[index].exactMonthlyRent = max(8, updated[index].exactMonthlyRent * (1 + rentGrowth))
-            if abs(weeklyGrowth) > abs(largestChange?.rate ?? 0) { largestChange = (updated[index], weeklyGrowth) }
-        }
-        plots = updated
-        if let change = largestChange, abs(change.rate) >= 0.002 {
-            let direction = change.rate >= 0 ? "上昇" : "下落"
-            recordCityEvent(CityEvent(turn: turn + 1, kind: .landPrice, title: "地価が\(direction)", detail: "\(change.plot.district.shortName)地区で前週比\(String(format: "%+.1f", change.rate * 100))%", district: change.plot.district, plotID: change.plot.id, isPositive: change.rate >= 0))
-        }
-        if let lastIndex = economicHistory.indices.last {
-            economicHistory[lastIndex].cityLandPriceIndex = cityLandPriceIndex
-        }
-    }
-
-    private func updateLeaseContracts(at currentTurn: Int, notes: inout [String]) {
-        for storeIndex in stores.indices where stores[storeIndex].acquisition == .lease {
-            for contractIndex in stores[storeIndex].leaseContracts.indices {
-                if stores[storeIndex].leaseContracts[contractIndex].nextReviewTurn == currentTurn + 4,
-                   let marketRent = plot(id: stores[storeIndex].leaseContracts[contractIndex].plotID)?.monthlyRent {
-                    stores[storeIndex].leaseContracts[contractIndex].announcedMonthlyRent = marketRent
-                    let currentRent = stores[storeIndex].leaseContracts[contractIndex].monthlyRent
-                    let difference = marketRent - currentRent
-                    notes.append(
-                        "賃料改定予告：\(stores[storeIndex].name)の月額賃料が4週後に"
-                            + "\(currentRent.currency)から\(marketRent.currency)へ"
-                            + (difference >= 0 ? "上がる見込みです" : "下がる見込みです")
-                    )
-                }
-                guard stores[storeIndex].leaseContracts[contractIndex].nextReviewTurn <= currentTurn else { continue }
-                let contract = stores[storeIndex].leaseContracts[contractIndex]
-                let renewedRent = contract.announcedMonthlyRent
-                    ?? plot(id: contract.plotID)?.monthlyRent
-                    ?? contract.monthlyRent
-                stores[storeIndex].leaseContracts[contractIndex].monthlyRent = renewedRent
-                stores[storeIndex].leaseContracts[contractIndex].nextReviewTurn = currentTurn + 48
-                stores[storeIndex].leaseContracts[contractIndex].announcedMonthlyRent = nil
-                notes.append("賃料契約更新：\(stores[storeIndex].name)の月額賃料を\(renewedRent.currency)へ改定しました")
-            }
-        }
-    }
-
-    private func simulateDistrictDynamics(notes: inout [String]) {
-        for index in districts.indices {
-            let annualGrowth = districts[index].growthRate - 1
-            let noise = deterministicVariation(seed: turn * 31 + index * 9) - 1
-            let populationRate = annualGrowth / 52 + noise * 0.0005
-            districts[index].population = max(20_000, Int(Double(districts[index].population) * (1 + populationRate)))
-            districts[index].trafficIndex = min(1.75, max(0.65, districts[index].trafficIndex * (1 + populationRate * 0.18 + noise * 0.001)))
-
-            for category in VehicleCategory.allCases {
-                let current = districts[index].demands[category] ?? 0.68
-                let categoryShift = (deterministicVariation(seed: turn * 43 + index * 13 + categoryIndex(category)) - 1) * 0.004
-                let nextDemand = min(1.75, max(0.38, current + categoryShift))
-                districts[index].demands[category] = nextDemand
-
-                // 持ち込み供給は地域需要を後追いする。完全一致にはせず、
-                // 地域差と週ごとの品薄・だぶつきは残す。
-                let currentSupply = districts[index].supplies[category] ?? 0.58
-                let supplyNoise = (
-                    deterministicVariation(
-                        seed: turn * 47 + index * 17 + categoryIndex(category) * 3
-                    ) - 1
-                ) * 0.003
-                let demandCorrection = (nextDemand - currentSupply) * 0.035
-                districts[index].supplies[category] = min(
-                    1.65,
-                    max(0.34, currentSupply + demandCorrection + supplyNoise)
-                )
-            }
-            let storesInDistrict = competitorCount(in: districts[index].kind) + stores.filter { plot(id: $0.plotID)?.district == districts[index].kind }.count
-            districts[index].competition = min(1.75, max(0.42, 0.52 + Double(storesInDistrict) * 0.17 + districts[index].trafficIndex * 0.18))
-        }
-
-        if turn.isMultiple(of: 12), let hottest = districts.max(by: { $0.population < $1.population }) {
-            let category = hottest.demands.max(by: { $0.value < $1.value })?.key ?? .compact
-            recordCityEvent(CityEvent(turn: turn + 1, kind: .demand, title: "\(hottest.kind.shortName)地区の需要変化", detail: "人口\(hottest.population.formatted())人・\(category.name)需要が最も強い地域です", district: hottest.kind))
-        }
-    }
-
-    private func progressDevelopments(notes: inout [String]) {
-        for index in plots.indices where plots[index].development != nil {
-            plots[index].development?.monthsRemaining -= 1
-            guard let project = plots[index].development, project.monthsRemaining <= 0 else { continue }
-            if let districtIndex = districts.firstIndex(where: { $0.kind == plots[index].district }) {
-                districts[districtIndex].population += project.populationBoost
-                districts[districtIndex].trafficIndex = min(1.8, districts[districtIndex].trafficIndex + project.trafficBoost)
-                districts[districtIndex].growthRate = min(1.09, districts[districtIndex].growthRate + 0.006)
-            }
-            plots[index].growth += 0.06
-            plots[index].visibility = min(1.2, plots[index].visibility + 0.05)
-            let event = CityEvent(turn: turn + 1, kind: .development, title: "\(project.title)が完成", detail: "\(plots[index].district.shortName)地区の人口と交通量が増加しました", district: plots[index].district, plotID: plots[index].id)
-            plots[index].development = nil
-            recordCityEvent(event)
-            notes.append(event.detail)
-        }
-
-        guard turn > 0, turn.isMultiple(of: 72), !plots.contains(where: { $0.development != nil }) else { return }
-        let candidates = plots.indices.filter { isAvailable(plots[$0].occupant) }
-        guard let index = candidates.max(by: { plots[$0].growth < plots[$1].growth }) else { return }
-        plots[index].development = DevelopmentProject(title: "複合商業・住宅開発", monthsRemaining: 24, populationBoost: 3_600, trafficBoost: 0.08)
-        let event = CityEvent(turn: turn + 1, kind: .development, title: "新しい開発計画", detail: "\(plots[index].district.shortName)地区で複合開発が始まります。完成まで24週間", district: plots[index].district, plotID: plots[index].id)
-        recordCityEvent(event)
-        notes.append(event.detail)
-    }
-
-    private func recordCityEvent(_ event: CityEvent) {
+    func recordCityEvent(_ event: CityEvent) {
         cityEvents.insert(event, at: 0)
         if cityEvents.count > 24 { cityEvents.removeLast(cityEvents.count - 24) }
     }
 
-    private func categoryIndex(_ category: VehicleCategory) -> Int {
+    func categoryIndex(_ category: VehicleCategory) -> Int {
         VehicleCategory.allCases.firstIndex(of: category) ?? 0
     }
 
@@ -9369,16 +6934,6 @@ final class GameEngine: ObservableObject {
             notes.append(detail)
             recordCityEvent(CityEvent(turn: turn, kind: .auction, title: "新型車の中古流通が開始", detail: detail))
         }
-    }
-
-    private func recalculateAssets() {
-        finance.landAssets = stores.filter { $0.acquisition == .purchase }.reduce(0) { total, store in
-            total + store.plotIDs.compactMap { plot(id: $0)?.price }.reduce(0, +)
-        }
-        finance.buildingAssets = stores.reduce(0) { $0 + $1.type.buildCost + $1.facilityInvestment }
-            + regionalOperations.reduce(0) { $0 + $1.officeLevel * 2_400 + $1.franchiseStores * 1_100 + $1.acquiredStores * 4_200 }
-        finance.inventoryAssets = inventoryAssetValue()
-        finance.debt = debt
     }
 
     private func resolveCustomerClaims(at resolvingTurn: Int, notes: inout [String]) -> [UUID: Int] {
@@ -9698,37 +7253,6 @@ final class GameEngine: ObservableObject {
             }
             synchronizeParcelUse(for: stores[index])
         }
-    }
-
-    private func inventoryAssetValue() -> Int {
-        let local = stores.reduce(0) { total, store in
-            let district = plot(id: store.plotID)?.district ?? .downtown
-            return total + store.inventory.reduce(0) { subtotal, batch in
-                guard batch.isRareClassic else { return subtotal + batch.averageCost * batch.count }
-                return subtotal + vehicleWholesaleValue(
-                    modelID: batch.modelID,
-                    category: batch.category,
-                    modelYear: batch.modelYear,
-                    mileage: batch.mileage,
-                    quality: batch.quality,
-                    in: district
-                ) * batch.count
-            }
-        }
-        let regional = regionalOperations.flatMap(\.inventory).reduce(0) { subtotal, batch in
-            guard batch.isRareClassic else { return subtotal + batch.averageCost * batch.count }
-            return subtotal + vehicleWholesaleValue(
-                modelID: batch.modelID,
-                category: batch.category,
-                modelYear: batch.modelYear,
-                mileage: batch.mileage,
-                quality: batch.quality,
-                in: .downtown
-            ) * batch.count
-        }
-        return local + regional
-            + auctionConsignments.reduce(0) { $0 + $1.vehicle.averageCost }
-            + intercityShipments.reduce(0) { $0 + $1.unitCost * $1.count }
     }
 
     private func removeInventory(category: VehicleCategory, count: Int, from storeIndex: Int) -> RemovedInventory? {
@@ -10171,7 +7695,7 @@ final class GameEngine: ObservableObject {
     }
 
     /// 部品も工賃も高い車。
-    private func isPremiumVehicle(_ modelID: String) -> Bool {
+    func isPremiumVehicle(_ modelID: String) -> Bool {
         guard let model = VehicleCatalog.entry(id: modelID) else { return false }
         return model.origin == .imported || model.isRareClassic
     }
@@ -12752,7 +10276,7 @@ final class GameEngine: ObservableObject {
         networkAuctionListings = listings
     }
 
-    private func save() {
+    func save() {
         refreshGuideProgress()
         guard persistenceEnabled, !isAdvancingWeek else { return }
         let snapshot = SaveData(mapID: CityMapDefinition.suihama.id, year: year, month: month, weekOfMonth: weekOfMonth, turn: turn, cash: cash, debt: debt, companyValue: companyValue, districts: districts, plots: plots, stores: stores, competitors: competitors, reports: reports, monthCloses: monthlyReports.map(MonthClose.init), purchaseCases: purchaseCases, customerCustomizationOrders: customerCustomizationOrders, buyerLeads: buyerLeads, cityEvents: cityEvents, auctionListings: auctionListings, bidReservations: bidReservations, auctionBidResults: auctionBidResults, networkAuctionListings: networkAuctionListings, networkAuctionBidReservations: networkAuctionBidReservations, networkAuctionBidResults: networkAuctionBidResults, procurementInstructions: procurementInstructions, competitorAuctionPurchases: competitorAuctionPurchases, inboundShipments: inboundShipments, auctionConsignments: auctionConsignments, pendingCustomerClaims: pendingCustomerClaims, finance: finance, unlockedFeatures: unlockedFeatures, regionalOperations: regionalOperations, intercityShipments: intercityShipments, nationalBrandStrength: nationalBrandStrength, gasolinePrice: gasolinePrice, nikkeiAverage: nikkeiAverage, classicMarketIndex: classicMarketIndex, marketDemandIndex: marketDemandIndex, economicState: economicState, economicHistory: economicHistory, scheduledEconomicEvents: scheduledEconomicEvents, activeEconomicEvents: activeEconomicEvents, careerStatistics: careerStatistics, priceWarChallenges: priceWarChallenges, tutorialStep: tutorialStep, tutorialPlotID: tutorialPlotID, financialDistressWeeks: financialDistressWeeks, companyExpertise: companyExpertise, corporateOpportunities: corporateOpportunities, segmentMarkets: segmentMarkets, segmentTrends: segmentTrends, marketSignals: marketSignals, newspaperIssues: newspaperIssues, pendingVehicleTransactions: pendingVehicleTransactions, simulationSeed: simulationSeed, openSegmentWeek: openSegmentWeek, guide: guide, ownerWorkEffortUsed: ownerWorkEffortUsed)
@@ -12926,7 +10450,7 @@ final class GameEngine: ObservableObject {
         )
     }
 
-    private func nicheCategories(for kind: MarketProductKind) -> [VehicleCategory] {
+    func nicheCategories(for kind: MarketProductKind) -> [VehicleCategory] {
         switch kind {
         case .repaired:
             return VehicleCategory.allCases
@@ -13329,7 +10853,7 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    private func specialtyReferralProduct(for store: Store) -> MarketProductKind? {
+    func specialtyReferralProduct(for store: Store) -> MarketProductKind? {
         switch store.marketPolicy.targetPurpose {
         case .performance: return .sportTuned
         case .welfare: return .welfare
@@ -13345,7 +10869,7 @@ final class GameEngine: ObservableObject {
     }
 
     /// 専門店がいま扱う商品。移動販売は景気でキッチンカーと入れ替わる。
-    private func specialtyProduct(of shop: SpecialtyShop, at store: Store) -> MarketProductKind {
+    func specialtyProduct(of shop: SpecialtyShop, at store: Store) -> MarketProductKind {
         specialtyReferralProduct(for: store).flatMap { shop.productKinds.contains($0) ? $0 : nil } ?? shop.productKinds[0]
     }
 
@@ -13365,7 +10889,7 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    private func referralModelPool(for productKind: MarketProductKind, store: Store) -> [VehicleCatalogEntry] {
+    func referralModelPool(for productKind: MarketProductKind, store: Store) -> [VehicleCatalogEntry] {
         let available = VehicleCatalog.available(through: turn)
         let pool: [VehicleCatalogEntry] = switch productKind {
         case .sportTuned: available.filter { $0.isSportTuningBase && !$0.isRareClassic }
@@ -13514,7 +11038,7 @@ final class GameEngine: ObservableObject {
     }
 
     /// 1週間に届く持ち込み改造の見込み件数。
-    private func expectedCustomizationOrders(
+    func expectedCustomizationOrders(
         for productKind: MarketProductKind,
         in district: DistrictKind,
         weeklyBuyers: Double,
@@ -13534,7 +11058,7 @@ final class GameEngine: ObservableObject {
         )
     }
 
-    private func drawCustomizationOrder(
+    func drawCustomizationOrder(
         for productKind: MarketProductKind,
         from pool: [VehicleCatalogEntry],
         store: Store,
