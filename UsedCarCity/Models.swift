@@ -1354,8 +1354,9 @@ struct LandPlot: Identifiable, Codable, Hashable {
     var visibility: Double
     let access: Double
     let traffic: Double
-    var price: Int
-    var monthlyRent: Int
+    /// 週ごとの増減を積み上げる、端数つきの地価と月額賃料。
+    var exactPrice: Double
+    var exactMonthlyRent: Double
     var growth: Double
     var occupant: PlotOccupant
     var isForLease: Bool
@@ -1364,6 +1365,16 @@ struct LandPlot: Identifiable, Codable, Hashable {
     var currentUse: CityParcelUseState = .vacant
     var lastPriceChange: Double = 0
     var development: DevelopmentProject? = nil
+
+    /// 表示と支払いに使う、1万円単位の地価と月額賃料。
+    var price: Int {
+        get { Int(exactPrice.rounded()) }
+        set { exactPrice = Double(newValue) }
+    }
+    var monthlyRent: Int {
+        get { Int(exactMonthlyRent.rounded()) }
+        set { exactMonthlyRent = Double(newValue) }
+    }
 }
 
 enum VehicleProductState: String, Codable, Hashable {
@@ -4819,7 +4830,7 @@ struct PurchaseCase: Identifiable, Codable, Hashable {
     let condition: VehicleConditionProfile
     let fault: MechanicalFaultSeverity
     var faultRevealed: Bool
-    let competitorOffer: CompetitorOfferBenchmark?
+    var competitorOffer: CompetitorOfferBenchmark?
     let origin: PurchaseCaseOrigin
     let suggestedProjectKind: WorkshopProjectKind?
 

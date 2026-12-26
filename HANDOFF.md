@@ -9,7 +9,7 @@
 - **未コミットの変更がある。** 単体テストの修正（`UsedCarCityTests/GameEngineTests.swift`、`LongTermSimulation.swift`）と、この資料。このフォルダで続けるなら、そのまま残っている。別の場所にクローンする場合は、先にコミットしてプッシュしないと引き継がれない。
 - **テストは合否不明。** テスト用ターゲットは 2026-12-25 にビルドできる状態へ戻したが、その後一度も実行していない。
 - **長期のバランスは未検証。** 成長戦略の4段階で経済の計算が大きく変わったが、10年通しの検証は回していない（ユーザーの判断は「今は回さない」）。
-- **保存データの互換性は持たない。** 保存する型を変えたら `GameEngine.saveKey` を上げる。今は `UsedCarCity.save.v61`。
+- **保存データの互換性は持たない。** 保存する型を変えたら `GameEngine.saveKey` を上げる。今は `UsedCarCity.save.v62`。
 - **`xcodegen generate` を実行しない。** `project.yml` の `DEVELOPMENT_TEAM` が空なので、Xcode で設定した開発チームが消える。
 - リポジトリは公開されている（https://github.com/eigamaker/usedauto ）。個人情報や鍵を入れない。
 
@@ -133,18 +133,18 @@ SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使って�
 
 ## 7. ビルドと確認
 
-環境：Xcode 27.2。確認には iPhone 16（iOS 18.5）のシミュレータを使ってきた。このMacに `gh` は入っていない。
+環境：Xcode 27.2。確認には iPhone 16（iOS 18.5）のシミュレータを使ってきた。`-destination` に `OS=18.5` を書かないと、最新のOSで iPhone 16 を探して見つからず、ビルドが始まる前に止まる。このMacに `gh` は入っていない。
 
 アプリのビルド：
 
 ```bash
-xcodebuild -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath build/DerivedData build
+xcodebuild -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' -derivedDataPath build/DerivedData build
 ```
 
 テストのビルドだけ（実行はしない）：
 
 ```bash
-xcodebuild build-for-testing -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath build/DerivedData
+xcodebuild build-for-testing -project UsedCarCity.xcodeproj -scheme UsedCarCity -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' -derivedDataPath build/DerivedData
 ```
 
 デモ状態で起動する引数（`xcrun simctl launch <端末> jp.co.usedcarcity.game <引数>`、デバッグビルドのみ）：

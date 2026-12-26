@@ -407,7 +407,7 @@ struct SimulationReport: Codable, Equatable {
 
 @MainActor
 final class LongTermSimulationRunner {
-    private struct Ledger {
+    struct Ledger {
         var acquisitions = 0
         var acquisitionCost = 0
         var acquisitionsBySource: [String: Int] = [:]
@@ -431,7 +431,7 @@ final class LongTermSimulationRunner {
         }
     }
 
-    private struct RunState {
+    struct RunState {
         var decisions: [SimulationDecisionEvent] = []
         var weeklyOperatingProfit: [Int: Int] = [:]
         var lastRepositionTurnByStore: [UUID: Int] = [:]
@@ -612,30 +612,28 @@ final class LongTermSimulationRunner {
         )
     }
 
-    private static func bootstrap(
+    static func bootstrap(
         game: GameEngine,
         strategy: SimulationStrategy,
         businessType: SimulationBusinessType?,
-        state: inout RunState
+        state: inout RunState,
+        storeType: StoreType? = nil,
+        marketPolicy: StoreMarketPolicy? = nil,
+        extraLoan: Int? = nil,
+        hiresStaff: Bool = true,
+        isEligible: (LandPlot) -> Bool = { _ in true }
     ) -> Bool {
         let candidates = ([game.recommendedFoundingPlot].compactMap { $0 } + game.foundingCandidatePlots)
-        let foundingStoreType = businessType?.storeType ?? .standard
+        let foundingStoreType = storeType ?? businessType?.storeType ?? .standard
         guard let plot = candidates.first(where: {
             game.footprintPlots(startingAt: $0, type: foundingStoreType, mode: .lease).count
-                == foundingStoreType.requiredGridCells
+                == foundingStoreType.requiredGridCells && isEligible($0)
         }) else { return false }
 
         let categories = businessType?.categories.map {
             $0.sorted { $0.rawValue < $1.rawValue }
-        } ?? Array(
-            (game.recommendedCategories(for: plot.district).filter { $0 != .sports }
-                + game.recommendedCategories(for: plot.district))
-                .reduce(into: [VehicleCategory]()) { result, category in
-                    if !result.contains(category) { result.append(category) }
-                }
-                .prefix(2)
-        )
-        let policy = StoreMarketPolicy(
+        } ?? openingCategories(for: plot.district, game: game)
+        let policy = marketPolicy ?? StoreMarketPolicy(
             priorityCategories: Set(categories),
             priorityOrigins: businessType?.priorityOrigins ?? [],
             targetPurpose: businessType?.purpose ?? foundingPurpose(for: plot.district),
@@ -656,7 +654,7 @@ final class LongTermSimulationRunner {
         case .growth: 2_000
         }
         let desiredLoan = roundedUpToThousand(max(0, buildCost + workingCapital - game.cash))
-        let loan = min(availableBorrowing, desiredLoan)
+        let loan = min(availableBorrowing, extraLoan ?? desiredLoan)
         guard game.cash + loan >= buildCost else { return false }
 
         game.selectFoundingPlot(plot.id)
@@ -673,8 +671,10 @@ final class LongTermSimulationRunner {
             _ = game.buyInventory(category: category, count: 2, storeID: storeID)
         }
         game.completeTutorial()
-        hireBestEmployee(for: .sales, storeID: storeID, game: game)
-        hireBestEmployee(for: .procurement, storeID: storeID, game: game)
+        if hiresStaff {
+            hireBestEmployee(for: .sales, storeID: storeID, game: game)
+            hireBestEmployee(for: .procurement, storeID: storeID, game: game)
+        }
         configureAutomation(storeID: storeID, game: game, strategy: strategy)
         state.foundingPolicies[storeID] = policy
         state.decisions.append(SimulationDecisionEvent(
@@ -689,6 +689,18 @@ final class LongTermSimulationRunner {
             profitAfter: nil
         ))
         return true
+    }
+
+    /// 一般の店が開業時に重点を置く、地区の需要に合う2車種。
+    static func openingCategories(for district: DistrictKind, game: GameEngine) -> [VehicleCategory] {
+        let recommended = game.recommendedCategories(for: district)
+        return Array(
+            (recommended.filter { $0 != .sports } + recommended)
+                .reduce(into: [VehicleCategory]()) { result, category in
+                    if !result.contains(category) { result.append(category) }
+                }
+                .prefix(2)
+        )
     }
 
     private static func makeMonthlyDecisions(
@@ -721,7 +733,7 @@ final class LongTermSimulationRunner {
         }
     }
 
-    private static func configureAutomation(
+    static func configureAutomation(
         storeID: UUID,
         game: GameEngine,
         strategy: SimulationStrategy
@@ -735,7 +747,7 @@ final class LongTermSimulationRunner {
         game.updateStore(store)
     }
 
-    private static func handleEmergency(
+    static func handleEmergency(
         game: GameEngine,
         strategy: SimulationStrategy,
         state: inout RunState
@@ -795,9 +807,7 @@ final class LongTermSimulationRunner {
             ? [.sales, .procurement, .service]
             : [.sales, .procurement]
         for role in requiredRoles {
-            guard let current = game.stores.first(where: { $0.id == storeID }),
-                  !current.employees.contains(where: { $0.assignment == role }) else { continue }
-            hireBestEmployee(for: role, storeID: storeID, game: game)
+            fillRole(role, count: 1, storeID: storeID, game: game)
         }
 
         guard let store = game.stores.first(where: { $0.id == storeID }) else { return }
@@ -823,7 +833,14 @@ final class LongTermSimulationRunner {
         hireBestEmployee(for: role, storeID: storeID, game: game)
     }
 
-    private static func executeAdaptiveWeeklyOperations(game: GameEngine) {
+    /// 担当の人数が足りなければ、今週の求人から1人採る。
+    static func fillRole(_ role: EmployeeAssignment, count: Int, storeID: UUID, game: GameEngine) {
+        guard let store = game.stores.first(where: { $0.id == storeID }),
+              store.employees.filter({ $0.assignment == role }).count < count else { return }
+        hireBestEmployee(for: role, storeID: storeID, game: game)
+    }
+
+    static func executeAdaptiveWeeklyOperations(game: GameEngine) {
         let reserve = reserveAmount(game: game, strategy: .adaptive)
         for store in game.stores where store.isOperational {
             if game.cash > reserve {
@@ -921,7 +938,7 @@ final class LongTermSimulationRunner {
         }
     }
 
-    private static func hireBestEmployee(
+    static func hireBestEmployee(
         for assignment: EmployeeAssignment,
         storeID: UUID,
         game: GameEngine
@@ -932,7 +949,7 @@ final class LongTermSimulationRunner {
         _ = game.assignEmployee(candidate.id, at: storeID, to: assignment)
     }
 
-    private static func skill(_ employee: StoreEmployee, for assignment: EmployeeAssignment) -> Int {
+    static func skill(_ employee: StoreEmployee, for assignment: EmployeeAssignment) -> Int {
         switch assignment {
         case .sales: employee.salesSkill
         case .procurement: employee.procurementSkill
@@ -943,7 +960,7 @@ final class LongTermSimulationRunner {
         }
     }
 
-    private static func managePricing(
+    static func managePricing(
         storeID: UUID,
         game: GameEngine,
         strategy: SimulationStrategy
@@ -972,7 +989,7 @@ final class LongTermSimulationRunner {
         game.updateStore(store)
     }
 
-    private static func manageProcurement(
+    static func manageProcurement(
         storeID: UUID,
         game: GameEngine,
         strategy: SimulationStrategy
@@ -1196,7 +1213,7 @@ final class LongTermSimulationRunner {
         }
     }
 
-    private static func validate(game: GameEngine, state: inout RunState) {
+    static func validate(game: GameEngine, state: inout RunState) {
         func add(_ text: String) {
             guard !state.invariantViolations.contains(text) else { return }
             state.invariantViolations.append(text)
@@ -1378,14 +1395,14 @@ final class LongTermSimulationRunner {
         return Double(reached.count) / Double(turns.count)
     }
 
-    private static func percentile(_ values: [Int], _ percentile: Double) -> Int? {
+    static func percentile(_ values: [Int], _ percentile: Double) -> Int? {
         guard !values.isEmpty else { return nil }
         let sorted = values.sorted()
         let index = Int((Double(sorted.count - 1) * percentile).rounded())
         return sorted[min(sorted.count - 1, max(0, index))]
     }
 
-    private static func foundingPurpose(for district: DistrictKind) -> CustomerPurpose {
+    static func foundingPurpose(for district: DistrictKind) -> CustomerPurpose {
         switch district {
         case .suburb, .emerging: .family
         case .industrial: .work
@@ -1412,7 +1429,7 @@ final class LongTermSimulationRunner {
         }
     }
 
-    private static func companyMonthlyCashCost(_ game: GameEngine) -> Int {
+    static func companyMonthlyCashCost(_ game: GameEngine) -> Int {
         game.stores.reduce(0) { total, store in
             let rent = store.acquisition == .lease
                 ? store.plotIDs.compactMap { game.plot(id: $0)?.monthlyRent }.reduce(0, +)
@@ -1422,15 +1439,15 @@ final class LongTermSimulationRunner {
         }
     }
 
-    private static func reserveAmount(game: GameEngine, strategy: SimulationStrategy) -> Int {
+    static func reserveAmount(game: GameEngine, strategy: SimulationStrategy) -> Int {
         max(600, Int((Double(companyMonthlyCashCost(game)) * strategy.reserveMonths).rounded(.up)))
     }
 
-    private static func rollingProfit(game: GameEngine, weeks: Int) -> Int {
+    static func rollingProfit(game: GameEngine, weeks: Int) -> Int {
         game.reports.prefix(weeks).reduce(0) { $0 + $1.operatingProfit }
     }
 
-    private static func roundedUpToThousand(_ amount: Int) -> Int {
+    static func roundedUpToThousand(_ amount: Int) -> Int {
         guard amount > 0 else { return 0 }
         return ((amount + 999) / 1_000) * 1_000
     }
