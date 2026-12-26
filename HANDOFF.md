@@ -95,7 +95,10 @@ SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使って�
 
 | ファイル | 行数 | 役割 |
 |---|---:|---|
-| `GameEngine.swift` | 11,943 | ゲームの状態、保存、新規開始、毎週の処理。1つの `ObservableObject` |
+| `GameEngine.swift` | 6,628 | ゲームの状態、保存、新規開始、毎週の進行。店舗、社員、工房、競合などもまだここ。1つの `ObservableObject` |
+| `GameEngine+Sales.swift` | 2,299 | 来店客、商談、成約率、下取り、口コミ、クレーム、在庫セール、持ち込み改造の注文 |
+| `GameEngine+Procurement.swift` | 1,410 | 店頭の買取、査定、仕入れの指示、社員による自動の仕入れ |
+| `GameEngine+Auctions.swift` | 1,615 | 会場とネットのオークションの出品、入札、落札、委託の出品 |
 | `GameEngine+Forecasts.swift` | 989 | 4週間の見通しと、出店、大型化、専門店、固定客の試算。来店の割合の計算もここ |
 | `GameEngine+Pricing.swift` | 500 | 車の相場と値付け（卸値、小売値、需要の係数、専門店の値段の上限、改造の価値） |
 | `GameEngine+Economy.swift` | 730 | 景気、流行、地価、地区の変化 |
