@@ -1726,9 +1726,6 @@ final class GameEngineTests: XCTestCase {
         )]
         let storeID = game.stores[0].id
         let district = game.plot(id: game.stores[0].plotID)!.district
-        let baseline = try! XCTUnwrap(game.segmentOpportunityReports(storeID: storeID, district: district).first {
-            $0.key.productKind == .camper && $0.key.category == .minivan
-        })
         let model = VehicleCatalog.entry(id: "hinode-familia")!
         let beforeWholesale = game.vehicleWholesaleValue(
             modelID: model.id,
@@ -1757,6 +1754,13 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(startWholesale, beforeWholesale)
 
         game.turn += 2
+        // 客数は週ごとに振れるので、流行の効果は同じ週どうしで比べる。
+        let trends = game.segmentTrends
+        game.segmentTrends = []
+        let baseline = try! XCTUnwrap(game.segmentOpportunityReports(storeID: storeID, district: district).first {
+            $0.key.productKind == .camper && $0.key.category == .minivan
+        })
+        game.segmentTrends = trends
         let peak = try! XCTUnwrap(game.segmentOpportunityReports(storeID: storeID, district: district).first {
             $0.key.productKind == .camper && $0.key.category == .minivan
         })
