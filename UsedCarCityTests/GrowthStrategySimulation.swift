@@ -1,9 +1,10 @@
 import Foundation
 @testable import UsedCarCity
 
-/// 成長戦略の長期検証で比べる5つの型。`none` に戦略を1つだけ足したものがほかの4つ。
+/// 成長戦略の長期検証で比べる6つの型。4つの戦略は `none` に投資を1つずつ足したもの。
+/// `delegated` は投資をせず、`none` と同じ店の売買を途中から社員に任せきりにしたもの。
 enum GrowthPlan: String, Codable, CaseIterable {
-    case none, expansion, stores, specialty, loyalty
+    case none, expansion, stores, specialty, loyalty, delegated
 
     var displayName: String {
         switch self {
@@ -12,8 +13,11 @@ enum GrowthPlan: String, Codable, CaseIterable {
         case .stores: "多店舗と店長"
         case .specialty: "専門店"
         case .loyalty: "固定客"
+        case .delegated: "社員まかせ"
         }
     }
+
+    var invests: Bool { self != .none && self != .delegated }
 }
 
 /// 投資の判断と、そのときゲームが見せる試算。判断に使うのは、試算のうち在庫の積み増しにかかる資金だけ。
@@ -92,6 +96,9 @@ struct GrowthYear: Codable, Equatable {
     var consignedSales = 0
     var consignedProfit = 0
     var operatingProfit = 0
+    /// 現金が月の支出の半分を切り、自動プレイヤーが借りた回数。これで生き延びた会社を、健全と読み違えないために数える。
+    var emergencyLoans = 0
+    var maximumDebt = 0
 
     var closeRate: Double { visitors == 0 ? 0 : Double(sales) / Double(visitors) }
     var grossPerSale: Double { sales == 0 ? 0 : Double(salesGross) / Double(sales) }
@@ -126,6 +133,10 @@ struct GrowthRun: Codable, Equatable {
     /// 週末ごとの営業の累計。現金−借入＋在庫と輸送中の車の仕入れ値＋これまでの投資額。
     var weeklyBalance: [Int]
     var invariantViolations: [String]
+
+    func emergencyLoans(throughYear year: Int = .max) -> Int {
+        yearly.filter { $0.year <= year }.reduce(0) { $0 + $1.emergencyLoans }
+    }
 }
 
 /// 毎週の要点を1行にしたもの。ゲームの計算を整理したときに、結果が変わらないことを確かめる。
@@ -144,6 +155,8 @@ struct GrowthWeekLine: Equatable {
 final class GrowthStrategyRunner {
     /// 投資を始めてよい週と、投資後に手元へ残す支出の月数。
     static let firstInvestmentTurn = 24
+    /// 「社員まかせ」の型で、社長が売買をやめて社員に任せる週。
+    nonisolated static let handoverTurn = 24
     static let reserveMonths = 3
     /// 自社で車検を受け始める固定客の組数。HANDOFF.md にある損益の分かれ目（デモの店で約120〜143組）の下限。
     static let customersForWorkshop = 120
@@ -205,7 +218,7 @@ final class GrowthStrategyRunner {
     private func play(horizonWeeks: Int) -> GrowthRun {
         game.simulationTransactionHandler = { [unowned self] in ledger.record($0) }
         game.startNewGame(simulationSeed: seed)
-        // 5つの型で同じ土地から始める。大型化できるように、隣に土地が空いている区画を選ぶ。
+        // どの型も同じ土地から始める。大型化できるように、隣に土地が空いている区画を選ぶ。
         let founded = Shared.bootstrap(
             game: game, strategy: .adaptive, businessType: nil, state: &state, storeType: Self.storeType,
             marketPolicy: Self.marketPolicy, extraLoan: 0, hiresStaff: false,
@@ -223,7 +236,8 @@ final class GrowthStrategyRunner {
             stockNewStores()
             if game.turn.isMultiple(of: 4) { runMonthlyOperations() }
             let visitors = game.buyerLeads.count
-            owner.runWeek()
+            let ownerWorks = !isDelegated
+            if ownerWorks { owner.runWeek() }
             if plan == .specialty { runSpecialtyWorkshop() }
 
             let previousTurn = game.turn
@@ -234,7 +248,9 @@ final class GrowthStrategyRunner {
                 break
             }
             recordWeek()
-            recordYear(visitors: visitors, consigned: consigned)
+            recordYear(
+                visitors: visitors, waiting: ownerWorks ? owner.waitingCustomers.last ?? 0 : 0, consigned: consigned
+            )
             Shared.validate(game: game, state: &state)
         }
         if !founded { state.invariantViolations.append("通常の創業条件で店舗を開設できませんでした") }
@@ -252,6 +268,7 @@ final class GrowthStrategyRunner {
     /// 全型共通の月次の運営。違うのは `pursueGrowth` と、戦略で増える担当だけ。
     /// 売値は相場どおりのままにし、値引きは客ごとに `OwnerOperations` が決める。
     private func runMonthlyOperations() {
+        if isDelegated { return delegateToStaff() }
         for store in game.stores where store.isOperational {
             Shared.configureAutomation(storeID: store.id, game: game, strategy: .adaptive)
             for (role, count) in requiredStaff(at: store) {
@@ -266,6 +283,31 @@ final class GrowthStrategyRunner {
                 categories: game.plot(id: store.plotID).map { Shared.openingCategories(for: $0.district, game: game) },
                 targetStock: targetStock(for: store.type)
             )
+        }
+    }
+
+    private var isDelegated: Bool { plan == .delegated && game.turn >= Self.handoverTurn }
+
+    /// 「社員まかせ」の月次の運営。プレイヤーがしないと社員が動かないこと（欠員の補充と、オークションの仕入れ指示）だけをする。
+    /// 担当の切り替えと仕入れ指示は、ゲームの「店に任せる」と同じ初期値を使う。店頭買取の予算は毎週戻るので、触らなくてよい。
+    /// 店長がいないので、売れ残った車は出品されない。
+    private func delegateToStaff() {
+        for store in game.stores where store.isOperational {
+            for role in [EmployeeAssignment.sales, .procurement] {
+                Shared.fillRole(role, count: 1, storeID: store.id, game: game)
+            }
+            // ほかの型は整備の外注を自動にしている。画面の初期値では、整備も調査も社長の担当のまま。
+            if var changed = game.stores.first(where: { $0.id == store.id }) {
+                changed.serviceControlMode = .owner
+                changed.researchControlMode = .owner
+                game.updateStore(changed)
+            }
+            game.delegateOperations(at: store.id)
+            // 在庫が目標に届いた月は、指示を止める。
+            let needsStock = store.inventoryCount + game.incomingCount(for: store.id) < targetStock(for: store.type)
+            for instruction in game.procurementInstructions(for: store.id) {
+                _ = game.setProcurementInstructionStatus(instruction.id, status: needsStock ? .active : .paused)
+            }
         }
     }
 
@@ -313,7 +355,7 @@ final class GrowthStrategyRunner {
         guard game.turn >= Self.firstInvestmentTurn,
               let store = game.stores.first(where: { $0.id == foundingStoreID }) else { return }
         switch plan {
-        case .none:
+        case .none, .delegated:
             break
         case .expansion:
             expand(store)
@@ -619,7 +661,7 @@ final class GrowthStrategyRunner {
         }
     }
 
-    private func recordYear(visitors: Int, consigned: Int) {
+    private func recordYear(visitors: Int, waiting: Int, consigned: Int) {
         guard let report = game.lastReport else { return }
         let year = (game.turn - 1) / 48 + 1
         if years.last?.year != year { years.append(GrowthYear(year: year)) }
@@ -631,7 +673,7 @@ final class GrowthStrategyRunner {
             entry.consigned += store.managerActivities.filter { $0.duty == .clearStock && $0.turn == game.turn }.count
         }
         entry.visitors += visitors
-        entry.waiting += owner.waitingCustomers.last ?? 0
+        entry.waiting += waiting
         entry.consigned += consigned
         for transaction in report.vehicleTransactions {
             switch transaction {
@@ -651,6 +693,8 @@ final class GrowthStrategyRunner {
         entry.personnel += report.personnel
         entry.interest += report.interest
         entry.operatingProfit += report.operatingProfit
+        entry.emergencyLoans = state.decisions.filter { $0.action == "緊急融資" && $0.turn / 48 + 1 == year }.count
+        entry.maximumDebt = max(entry.maximumDebt, game.debt)
         years.append(entry)
     }
 
@@ -752,6 +796,8 @@ extension GrowthStrategyReport {
             "- 期間：\(years)年。実行時間：\(Int(elapsedSeconds.rounded()))秒",
             "- 金額の単位は万円。「中央値（最小〜最大）」で示す",
             "- 回収：同じシードの「何も広げない型」との、営業の累計（現金−借入＋在庫の仕入れ値＋投資額）の差が、投資額の合計に初めて届いた週",
+            "- 緊急融資：現金が月の支出の半分を切り、自動プレイヤーが借りた会社の数と、回数の合計。倒産していなくても、借りて生き延びた会社は健全とは言えない",
+            "- 社員まかせ：\(GrowthStrategyRunner.handoverTurn)週から販売担当と仕入れ担当に任せ、社長は売買も出品もしない。店長は置かず、設定は画面の初期値のまま",
             "- 投資の条件：24週以降、直近12週の合計が黒字、投資後に支出の3か月分と、試算の台数まで在庫を積み増す資金が残る。借入は限度額の半分まで",
             "",
             "## 型ごとの結果"
@@ -761,16 +807,15 @@ extension GrowthStrategyReport {
                 "",
                 "### \(years)年",
                 "",
-                "| 型 | 倒産 | 現金 | 借入 | 企業価値 | 店舗数 | 累計販売 | 固定客 |",
-                "|---|---:|---:|---:|---:|---:|---:|---:|"
+                "| 型 | 倒産 | 緊急融資 | 現金 | 借入 | 企業価値 | 店舗数 | 累計販売 | 固定客 |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
             ]
             for plan in plans {
                 let all = planRuns(plan)
-                let bankrupt = all.filter { $0.bankrupt && $0.completedWeeks <= years * 48 }.count
                 let points = all.compactMap { $0.checkpoints.first { $0.years == years && !$0.bankrupt } }
                 func cell(_ value: (GrowthCheckpoint) -> Int) -> String { Self.range(points.map(value)) }
                 lines.append(
-                    "| \(plan.displayName) | \(bankrupt)/\(all.count) | \(cell(\.cash)) | \(cell(\.debt)) | "
+                    "| \(plan.displayName) | \(Self.bankruptcies(all, by: years)) | \(Self.emergencyLoans(all, by: years)) | \(cell(\.cash)) | \(cell(\.debt)) | "
                         + "\(cell(\.companyValue)) | \(cell(\.stores)) | \(cell(\.cumulativeSales)) | \(cell(\.customers)) |"
                 )
             }
@@ -809,6 +854,7 @@ extension GrowthStrategyReport {
             }
         }
 
+        lines += delegationLines()
         lines += [
             "",
             "## 投資の回収",
@@ -816,7 +862,7 @@ extension GrowthStrategyReport {
             "| 型 | 投資した回数 | 最初に投資した週 | 投資額の合計 | 回収できた割合 | 回収までの週数 | 終わりの時点の差し引き |",
             "|---|---:|---:|---:|---:|---:|---:|"
         ]
-        for plan in plans where plan != .none {
+        for plan in plans where plan.invests {
             let all = planRuns(plan)
             let acted = all.filter { !$0.investments.isEmpty }
             let recovered = acted.filter { $0.investments.last?.recoveredTurn != nil }
@@ -865,8 +911,8 @@ extension GrowthStrategyReport {
             "",
             "## 戦略ごとの節目",
             "",
-            "| 型 | シード | 創業した地区 | 完走 | 節目 | 投資を見送った月数と理由 | 12週利益の最高 | ネットオークションの割合 | 最低現金 | 最大借入 |",
-            "|---|---:|---|---|---|---|---:|---:|---:|---:|"
+            "| 型 | シード | 創業した地区 | 完走 | 節目 | 投資を見送った月数と理由 | 12週利益の最高 | ネットオークションの割合 | 緊急融資 | 最低現金 | 最大借入 |",
+            "|---|---:|---|---|---|---|---:|---:|---:|---:|---:|"
         ]
         for run in runs {
             let postponed = run.postponed.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
@@ -876,13 +922,68 @@ extension GrowthStrategyReport {
                     + "\(run.bankrupt ? "倒産（\(run.completedWeeks)週）" : "\(run.completedWeeks)週") | "
                     + "\(milestones(of: run)) | \(postponed.isEmpty ? "—" : postponed) | "
                     + "\(run.bestTwelveWeekProfit.map(String.init) ?? "—") | "
-                    + "\(String(format: "%.1f%%", run.networkAuctionShare * 100)) | \(run.minimumCash) | \(run.maximumDebt) |"
+                    + "\(String(format: "%.1f%%", run.networkAuctionShare * 100)) | \(run.emergencyLoans())回 | \(run.minimumCash) | \(run.maximumDebt) |"
             )
         }
 
         let violations = runs.flatMap { run in run.invariantViolations.map { "- \(run.plan.displayName) シード\(run.seed)：\($0)" } }
         lines += ["", "## 整合性チェック", "", violations.isEmpty ? "- 違反なし" : violations.joined(separator: "\n")]
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// 同じシードの「何も広げない型」と「社員まかせ」を、年ごとに並べる。
+    private func delegationLines() -> [String] {
+        let pairs = runs.filter { $0.plan == .delegated }.compactMap { run in
+            runs.first { $0.plan == .none && $0.seed == run.seed }.map { (owner: $0, staff: run) }
+        }
+        guard !pairs.isEmpty else { return [] }
+        var lines = [
+            "",
+            "## 「社員まかせ」と「何も広げない型」の差",
+            "",
+            "左が社長の運営（何も広げない型）、右が社員まかせ。どちらも中央値で、かっこの中は、同じシードどうしの差の中央値。",
+            "営業利益と人件費は1か月あたり。1年目は、最初の\(GrowthStrategyRunner.handoverTurn)週がどちらも社長の運営。",
+            "比べるのは、その年に両方が続いていたシードだけ。倒産と緊急融資は、その年の終わりまでの累計。",
+            "",
+            "| 年 | 比べた数 | 営業利益 | 成約率 | 1台の粗利 | 人件費 | 平均在庫 | 倒産 | 緊急融資 | 最大の借入 |",
+            "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+        ]
+        for number in 1...years {
+            let entries = pairs.compactMap { pair -> (owner: GrowthYear, staff: GrowthYear)? in
+                guard let owner = pair.owner.yearly.first(where: { $0.year == number }),
+                      let staff = pair.staff.yearly.first(where: { $0.year == number }) else { return nil }
+                return (owner, staff)
+            }
+            guard !entries.isEmpty else { continue }
+            func cell(digits: Int = 0, unit: String = "", _ value: (GrowthYear) -> Double) -> String {
+                let owner = Self.median(entries.map { value($0.owner) })
+                let staff = Self.median(entries.map { value($0.staff) })
+                let gap = Self.median(entries.map { value($0.staff) - value($0.owner) })
+                return String(format: "%.\(digits)f\(unit) → %.\(digits)f\(unit)（%+.\(digits)f）", owner, staff, gap)
+            }
+            let owners = pairs.map(\.owner), staff = pairs.map(\.staff)
+            let cells = [
+                "\(number)", "\(entries.count)/\(pairs.count)",
+                cell { $0.monthly($0.operatingProfit) }, cell(digits: 1, unit: "%%") { $0.closeRate * 100 },
+                cell(digits: 1) { $0.grossPerSale }, cell { $0.monthly($0.personnel) },
+                cell(digits: 1) { $0.average($0.stockWeeks) },
+                Self.bankruptcies(owners, by: number) + " → " + Self.bankruptcies(staff, by: number),
+                Self.emergencyLoans(owners, by: number) + " → " + Self.emergencyLoans(staff, by: number),
+                cell { Double($0.maximumDebt) }
+            ]
+            lines.append("| " + cells.joined(separator: " | ") + " |")
+        }
+        return lines
+    }
+
+    private static func bankruptcies(_ runs: [GrowthRun], by year: Int) -> String {
+        "\(runs.filter { $0.bankrupt && $0.completedWeeks <= year * 48 }.count)/\(runs.count)"
+    }
+
+    /// 緊急融資を受けた会社の数と、その回数の合計。
+    private static func emergencyLoans(_ runs: [GrowthRun], by year: Int) -> String {
+        let counts = runs.map { $0.emergencyLoans(throughYear: year) }.filter { $0 > 0 }
+        return counts.isEmpty ? "0/\(runs.count)" : "\(counts.count)/\(runs.count)（計\(counts.reduce(0, +))回）"
     }
 
     private func milestones(of run: GrowthRun) -> String {

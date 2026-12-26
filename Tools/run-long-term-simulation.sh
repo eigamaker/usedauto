@@ -6,7 +6,7 @@ REPORT="business-types"
 SEEDS=""
 YEARS="10"
 BUSINESS_TYPES="general,sports,camper,imported,outdoor,commercial,welfare,mobileBusiness"
-GROWTH_PLANS="none,expansion,stores,specialty,loyalty"
+GROWTH_PLANS="none,expansion,stores,specialty,loyalty,delegated"
 # Nearby seeds share dice (the game rolls on seed + a small number), so these are
 # far apart: 1,000,003 times 4 to 13. Times 1 to 3 were used to tune the auto player.
 # Keep in step with GrowthStrategySimulationTests.defaultSeeds.
@@ -22,8 +22,9 @@ Usage: $0 [options]
                                    $GROWTH_SEEDS
   --years 1...10                   Default: 10
   --business-types LIST            general,sports,camper,imported,outdoor,commercial,welfare,mobileBusiness
-  --growth-plans LIST              none,expansion,stores,specialty,loyalty
-                                   (none is always run: the others are measured against it)
+  --growth-plans LIST              none,expansion,stores,specialty,loyalty,delegated
+                                   (none is always run: the others are measured against it.
+                                   delegated leaves the shop to its staff from week 24)
   --destination DEST               Must contain an explicit Simulator id
   --output DIR
 USAGE

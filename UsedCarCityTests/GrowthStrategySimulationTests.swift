@@ -87,7 +87,8 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertEqual(loyalty.investments.map(\.addedStockCost), [0])
         XCTAssertEqual(loyalty.investments.map(\.assumedStock), [nil])
 
-        let runs = [baseline, expansion, stores, specialty, loyalty]
+        let delegated = run(.delegated)
+        let runs = [baseline, expansion, stores, specialty, loyalty, delegated]
         for run in runs {
             let name = run.plan.displayName
             XCTAssertEqual(run.yearly.map(\.weeks), [48, 12], name)
@@ -100,14 +101,62 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertTrue(runs.allSatisfy { markdown.contains("| \($0.plan.displayName) | 1 | 1/1 | ") })
     }
 
+    /// 「社員まかせ」は、任せる週までは社長の運営とまったく同じで、その後は社員だけが売買する。
+    func testStaffRunTheShopAloneAfterTheHandover() {
+        func run(_ plan: GrowthPlan, watch: @escaping (GameEngine) -> Void = { _ in }) -> (run: GrowthRun, weeks: [GrowthWeekLine]) {
+            GrowthStrategyRunner.run(seed: 1_000_003, plan: plan, horizonWeeks: 48, prepare: watch)
+        }
+        var channels: Set<String> = []
+        let handover = GrowthStrategyRunner.handoverTurn
+        let owner = run(.none)
+        let staff = run(.delegated) { game in
+            // 週の初めに、直前の週の売り方を見る。社長が売れば「店頭販売」、出品すれば「AA出品」が混ざる。
+            guard game.turn > handover, let store = game.stores.first else { return }
+            for case .sale(_, _, _, _, _, _, _, _, _, let detail) in game.lastReport?.vehicleTransactions ?? [] {
+                channels.insert(detail.channel)
+            }
+            XCTAssertNil(store.manager)
+            XCTAssertEqual(store.salesControlMode, .employee)
+            XCTAssertEqual(store.serviceControlMode, .owner)
+        }
+        XCTAssertEqual(staff.weeks.prefix(handover).map(\.text), owner.weeks.prefix(handover).map(\.text))
+        XCTAssertNotEqual(staff.weeks.map(\.text), owner.weeks.map(\.text))
+        XCTAssertEqual(channels, ["営業担当販売"])
+        XCTAssertEqual(staff.run.investments, [])
+        XCTAssertEqual(staff.run.managers, [])
+        XCTAssertGreaterThan(staff.run.yearly[0].personnel, owner.run.yearly[0].personnel)
+        XCTAssertEqual(staff.run.invariantViolations, [])
+    }
+
+    /// 差は同じシードどうしで取り、緊急融資で生き延びた会社と倒産した会社を分けて数える。
+    func testReportComparesTheStaffWithTheOwner() {
+        func run(_ seed: Int, _ plan: GrowthPlan, profit: Int, loans: Int = 0, bankrupt: Bool = false) -> GrowthRun {
+            var year = GrowthYear(year: 1)
+            year.weeks = 48
+            year.visitors = 100
+            year.sales = 20
+            year.operatingProfit = profit * 12
+            year.emergencyLoans = loans
+            year.maximumDebt = 3_000
+            return Self.run(seed: seed, plan: plan, bankrupt: bankrupt, yearly: [year])
+        }
+        let runs = [
+            run(1, .none, profit: 100), run(1, .delegated, profit: 40, loans: 2),
+            run(2, .none, profit: 200), run(2, .delegated, profit: -60, loans: 1, bankrupt: true)
+        ]
+        let markdown = GrowthStrategyReport(generatedAt: "", seeds: [1, 2], years: 1, elapsedSeconds: 0, runs: runs).markdown()
+        XCTAssertTrue(markdown.contains(
+            "| 1 | 2/2 | 150 → -10（-160） | 20.0% → 20.0%（+0.0） | 0.0 → 0.0（+0.0） | 0 → 0（+0） | 0.0 → 0.0（+0.0） | "
+                + "0/2 → 1/2 | 0/2 → 2/2（計3回） | 3000 → 3000（+0） |"
+        ), markdown)
+        XCTAssertTrue(markdown.contains("| 社員まかせ | 1/2 | 2/2（計3回） |"), markdown)
+        // 投資をしない型は、投資の回収の表に出さない。
+        XCTAssertFalse(markdown.contains("| 社員まかせ | 0/2回の検証"), markdown)
+    }
+
     func testInvestmentIsRecoveredWhenTheGapReachesTheCostSoFar() {
         func run(_ balance: [Int], _ investments: [GrowthInvestment] = []) -> GrowthRun {
-            GrowthRun(
-                seed: 1, plan: .stores, foundingDistrict: "", specialty: nil, requestedWeeks: 12, completedWeeks: 12,
-                bankrupt: false, minimumCash: 0, maximumDebt: 0, investments: investments, managers: [],
-                secondStoreTurn: nil, certifiedTurn: nil, customersCoverCostTurn: nil, networkAuctionShare: 0,
-                bestTwelveWeekProfit: nil, postponed: [:], checkpoints: [], yearly: [], weeklyBalance: balance, invariantViolations: []
-            )
+            Self.run(seed: 1, plan: .stores, investments: investments, weeklyBalance: balance)
         }
         func investment(turn: Int, cost: Int) -> GrowthInvestment {
             GrowthInvestment(
@@ -136,6 +185,19 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertEqual(obstacle(funds: 2_900), "在庫の資金まで入れると足りない")
         XCTAssertEqual(obstacle(funds: 4_399), "在庫の資金まで入れると足りない")
         XCTAssertNil(obstacle(funds: 4_400))
+    }
+
+    private static func run(
+        seed: Int, plan: GrowthPlan, bankrupt: Bool = false, investments: [GrowthInvestment] = [],
+        yearly: [GrowthYear] = [], weeklyBalance: [Int] = []
+    ) -> GrowthRun {
+        GrowthRun(
+            seed: seed, plan: plan, foundingDistrict: "", specialty: nil, requestedWeeks: 48, completedWeeks: 48,
+            bankrupt: bankrupt, minimumCash: 0, maximumDebt: 0, investments: investments, managers: [],
+            secondStoreTurn: nil, certifiedTurn: nil, customersCoverCostTurn: nil, networkAuctionShare: 0,
+            bestTwelveWeekProfit: nil, postponed: [:], checkpoints: [], yearly: yearly, weeklyBalance: weeklyBalance,
+            invariantViolations: []
+        )
     }
 
     /// 現金、黒字、固定客がそろった会社にする。
