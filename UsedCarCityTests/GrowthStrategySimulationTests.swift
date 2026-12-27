@@ -111,6 +111,10 @@ final class GrowthStrategySimulationTests: XCTestCase {
             XCTAssertEqual(run.yearly[0].sales + run.yearly[0].consignedSales, run.checkpoints[0].cumulativeSales, name)
             XCTAssertGreaterThanOrEqual(run.yearly[0].consigned, run.yearly[0].consignedSales, name)
         }
+        // 見通しと実績は、4週ごとに営業中の店の数だけ控え、実績の台数は毎週の記録と合う。
+        XCTAssertEqual(baseline.forecasts.map(\.turn), Array(stride(from: 0, to: 60, by: 4)))
+        XCTAssertEqual(baseline.forecasts.reduce(0) { $0 + $1.sales }, baseline.yearly.reduce(0) { $0 + $1.sales })
+        XCTAssertTrue(Set(stores.forecasts.map(\.store)).isSuperset(of: [1, 2]))
         // 担当者を置かない型では、凍結したネットオークションから仕入れない。
         XCTAssertEqual(baseline.networkAuctionShare, 0)
         let markdown = GrowthStrategyReport(generatedAt: "", seeds: [1], years: 1, elapsedSeconds: 0, runs: runs).markdown()
@@ -188,6 +192,29 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertFalse(markdown.contains("| 社員まかせ | 0/2回の検証"), markdown)
     }
 
+    /// 「今後4週間の見通し」は、幅の端も入ったと数え、外れた向きを分けて出す。
+    func testReportCountsHowOftenTheForecastHeld() {
+        func check(sales: Int, profit: Int, consigned: Int = 0) -> GrowthForecastCheck {
+            GrowthForecastCheck(
+                turn: 0, store: 1, salesLow: 2, salesHigh: 4, profitLow: -100, profitHigh: 0,
+                sales: sales, profit: profit, consignedProfit: consigned
+            )
+        }
+        let run = Self.run(seed: 1, plan: .none, forecasts: [
+            check(sales: 2, profit: 0), check(sales: 4, profit: -102), check(sales: 1, profit: -200, consigned: -40), check(sales: 3, profit: 20)
+        ])
+        let markdown = GrowthStrategyReport(generatedAt: "", seeds: [1], years: 1, elapsedSeconds: 0, runs: [run]).markdown()
+        XCTAssertTrue(markdown.contains(
+            "| 何も広げない | 4 | 75% | 25% | 0% | 3.0 → 2.5 | 25% | 50% | 25% | -50 → -51 | -10.0 |"
+        ), markdown)
+
+        // 1台ごとに赤字なら、台数の多いほうの利益が低くなる。
+        let reversed = GrowthForecastCheck(
+            turn: 0, store: 1, salesLow: 1, salesHigh: 2, profitLow: -50, profitHigh: -80, sales: 1, profit: -60
+        )
+        XCTAssertEqual(reversed.profitSide, 0)
+    }
+
     func testInvestmentIsRecoveredWhenTheGapReachesTheCostSoFar() {
         func run(_ balance: [Int], _ investments: [GrowthInvestment] = []) -> GrowthRun {
             Self.run(seed: 1, plan: .stores, investments: investments, weeklyBalance: balance)
@@ -234,13 +261,14 @@ final class GrowthStrategySimulationTests: XCTestCase {
 
     private static func run(
         seed: Int, plan: GrowthPlan, bankrupt: Bool = false, investments: [GrowthInvestment] = [],
-        yearly: [GrowthYear] = [], weeklyBalance: [Int] = []
+        yearly: [GrowthYear] = [], forecasts: [GrowthForecastCheck] = [], weeklyBalance: [Int] = []
     ) -> GrowthRun {
         GrowthRun(
             seed: seed, plan: plan, foundingDistrict: "", specialty: nil, requestedWeeks: 48, completedWeeks: 48,
             bankrupt: bankrupt, minimumCash: 0, maximumDebt: 0, investments: investments, managers: [],
             secondStoreTurn: nil, certifiedTurn: nil, workshopOpened: nil, customersCoveredCost: nil,
-            networkAuctionShare: 0, bestTwelveWeekProfit: nil, postponed: [:], checkpoints: [], yearly: yearly, weeklyBalance: weeklyBalance,
+            networkAuctionShare: 0, bestTwelveWeekProfit: nil, postponed: [:], checkpoints: [], yearly: yearly,
+            forecasts: forecasts, weeklyBalance: weeklyBalance,
             invariantViolations: []
         )
     }
