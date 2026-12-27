@@ -335,10 +335,10 @@ extension GameEngine {
     }
 
     /// その区画の店が1か月に売る台数の見込み。区画どうしを比べるために使う。
-    /// 商圏の客のうち実際に来る割合と、来店1人あたりの成約率は、投資の試算と同じ数字を使う。
+    /// 客数は週の振れと季節をならし、実際に来る割合と、来店1人あたりの成約率も、投資の試算と同じ数字を使う。
     func expectedMonthlySales(for plot: LandPlot, type: StoreType = .standard, marketPolicy: StoreMarketPolicy = StoreMarketPolicy()) -> Double {
         let share = store(at: plot.id).map(marketShare(for:)) ?? expectedShare(at: plot, type: type, marketPolicy: marketPolicy)
-        return Double(weeklyBuyerPool(in: plot.district) * 4) * share
+        return typicalWeeklyBuyers(in: plot.district) * 4 * share
             * GameTuning.Visits.visitRealization * GameTuning.Closing.forecastVisitChance
     }
 

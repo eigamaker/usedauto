@@ -584,7 +584,7 @@ final class GameEngineTests: XCTestCase {
         startPlayableGame(game, plan: .family)
         let store = game.stores[0]
         let own = try XCTUnwrap(game.plot(id: store.plotID))
-        let visitors = Double(game.weeklyBuyerPool(in: own.district) * 4) * game.marketShare(for: store)
+        let visitors = game.typicalWeeklyBuyers(in: own.district) * 4 * game.marketShare(for: store)
             * GameTuning.Visits.visitRealization
         XCTAssertGreaterThan(visitors, 0)
         XCTAssertEqual(
@@ -595,6 +595,14 @@ final class GameEngineTests: XCTestCase {
         var better = plot
         better.visibility *= 1.01
         XCTAssertGreaterThan(game.profitabilityScore(for: better), game.profitabilityScore(for: plot))
+
+        // 週ごとの客足の振れと季節では、順位が入れ替わらない。
+        let score = game.profitabilityScore(for: plot)
+        for turn in 1...8 {
+            game.turn = turn
+            game.month = turn
+            XCTAssertEqual(game.profitabilityScore(for: plot), score)
+        }
     }
 
     func testStorePolicyDoesNotForceAConceptOrSignatureFacility() throws {
