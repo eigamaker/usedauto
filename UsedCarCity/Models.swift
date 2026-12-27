@@ -3590,6 +3590,8 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
     }
     var monthlyPay: Int { monthlySalary + (assignment == .manager ? managerAllowance : 0) }
     var recentTotalCompensation: Int { monthlyPay + recentCommissions.reduce(0, +) }
+    /// 1台売ったときの歩合。1万円に満たない分は切り捨てる。
+    func commission(onGrossProfit grossProfit: Int) -> Int { max(0, grossProfit) * commissionRate / 100 }
     var salesComposite: Double { Double(salesSkill) * 0.8 + Double(researchSkill) * 0.2 }
     var procurementComposite: Double { Double(procurementSkill) * 0.8 + Double(salesSkill) * 0.2 }
     var appraisalComposite: Double { Double(serviceSkill) }

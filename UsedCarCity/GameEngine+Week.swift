@@ -74,7 +74,7 @@ extension GameEngine {
         procurementWeekActivities = [:]
         beginProcurementWeek()
         beginEmployeeWeek()
-        let resolvedClaimCount = pendingCustomerClaims.filter { $0.dueTurn <= turn + 1 }.count
+        let resolvedClaimCount = customerClaims(dueBy: turn + 1).count
         let claimCostsByStore = resolveCustomerClaims(at: turn + 1, notes: &notes)
         let claimCosts = claimCostsByStore.values.reduce(0, +)
         let consignment = settleAuctionConsignments(notes: &notes)
@@ -150,10 +150,7 @@ extension GameEngine {
             let combinedRent = stores[index].leaseContracts.reduce(0) { $0 + $1.monthlyRent }
             let storeRent = stores[index].acquisition == .lease ? max(1, combinedRent / 4) : 0
             let weeklyAdvertising = stores[index].advertising / 4
-            let weeklyFixedCost = Int((
-                Double(stores[index].overheadMonthlyCost)
-                    * economicCostMultipliers.storeOverhead / 4
-            ).rounded())
+            let weeklyFixedCost = weeklyOverheadCost(for: stores[index])
             let storeDepreciation = (stores[index].type.buildCost + stores[index].facilityInvestment)
                 / GameTuning.StoreCosts.depreciationWeeks
             let storeClaimCosts = claimCostsByStore[stores[index].id] ?? 0
@@ -193,12 +190,7 @@ extension GameEngine {
         personnel += Int((Double(regional.fixedCosts) * economicCostMultipliers.storeOverhead).rounded())
         ads += regional.advertising
 
-        let fixed = stores.filter(\.isOperational).reduce(0) {
-            $0 + Int((
-                Double($1.overheadMonthlyCost)
-                    * economicCostMultipliers.storeOverhead / 4
-            ).rounded())
-        }
+        let fixed = stores.filter(\.isOperational).reduce(0) { $0 + weeklyOverheadCost(for: $1) }
         let interest = weeklyInterestExpense
         let operatingProfit = revenue - costOfSales - personnel - rent - ads - depreciation - fixed - interest - claimCosts
         var cashChange = revenueToCollect - personnel - rent - ads - fixed - interest - claimCosts

@@ -944,8 +944,13 @@ extension GameEngine {
         facilityCloseAdjustment(store: store, category: category, origin: origin, purpose: purpose)
     }
 
+    /// その週までに補償費を払う、販売後クレーム。
+    func customerClaims(dueBy turn: Int) -> [PendingCustomerClaim] {
+        pendingCustomerClaims.filter { $0.dueTurn <= turn }
+    }
+
     func resolveCustomerClaims(at resolvingTurn: Int, notes: inout [String]) -> [UUID: Int] {
-        let dueClaims = pendingCustomerClaims.filter { $0.dueTurn <= resolvingTurn }
+        let dueClaims = customerClaims(dueBy: resolvingTurn)
         var costsByStore: [UUID: Int] = [:]
         for claim in dueClaims {
             costsByStore[claim.storeID, default: 0] += claim.compensationCost
@@ -968,13 +973,19 @@ extension GameEngine {
         return costsByStore
     }
 
+    /// 社員運用の店で接客する社員。販売担当を腕の順に、最後に店長。
+    func salesHandlers(of store: Store) -> [StoreEmployee] {
+        guard store.salesControlMode == .employee else { return [] }
+        return store.employees
+            .filter { $0.assignment == .sales }
+            .sorted { $0.salesComposite > $1.salesComposite }
+            + store.employees.filter { $0.assignment == .manager }
+    }
+
     func resolveAutomaticSales(for storeIndex: Int) -> AutomaticSaleResult {
         guard stores.indices.contains(storeIndex), stores[storeIndex].salesControlMode == .employee else { return AutomaticSaleResult() }
         let storeID = stores[storeIndex].id
-        let handlers = stores[storeIndex].employees
-            .filter { $0.assignment == .sales }
-            .sorted { $0.salesComposite > $1.salesComposite }
-            + stores[storeIndex].employees.filter { $0.assignment == .manager }
+        let handlers = salesHandlers(of: stores[storeIndex])
         guard !handlers.isEmpty else { return AutomaticSaleResult() }
         var result = AutomaticSaleResult()
         let strategy: SaleNegotiationStrategy = .holdPrice
@@ -1068,7 +1079,7 @@ extension GameEngine {
                     result.cashCollected += realizedPrice
                 }
                 let grossProfit = realizedPrice - unitCost
-                let commission = max(0, grossProfit) * handler.commissionRate / 100
+                let commission = handler.commission(onGrossProfit: grossProfit)
                 result.sales += 1
                 result.revenue += realizedPrice
                 result.costOfSales += unitCost

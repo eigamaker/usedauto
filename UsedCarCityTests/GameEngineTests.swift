@@ -4801,6 +4801,75 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.expectedFourWeekVisits(to: store), later + 7)
     }
 
+    /// 店の維持費は、毎週の処理が払う額と同じように、物価の指数を掛けて引く。
+    func testForecastSubtractsTheOverheadPaidEachWeek() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        game.stores[0].salesControlMode = .owner
+        game.economicState.costPressureIndex = 1.3
+        let store = game.stores[0]
+        let weekly = game.weeklyOverheadCost(for: store)
+        XCTAssertGreaterThan(weekly * 4, store.overheadMonthlyCost)
+
+        let forecast = try XCTUnwrap(game.fourWeekForecast(for: store.id))
+        let rent = store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
+        let depreciation = (store.type.buildCost + store.facilityInvestment) / GameTuning.StoreCosts.depreciationMonths
+        XCTAssertEqual(
+            forecast.grossProfitHigh + forecast.serviceGrossProfit - forecast.operatingProfitHigh,
+            game.monthlyPersonnelCost(for: store) + rent + store.advertising + weekly * 4 + depreciation
+        )
+
+        game.advanceWeek()
+        XCTAssertEqual(game.lastReport?.fixedCosts, weekly)
+    }
+
+    /// 歩合は、社員が売ると見込む分だけ引く。
+    func testForecastSubtractsTheCommissionOnCarsSoldByStaff() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        game.stores[0].employees = [StoreEmployee(
+            name: "販売", salesSkill: 80, procurementSkill: 50, researchSkill: 50, serviceSkill: 50,
+            monthlySalary: 40, commissionRate: 8, assignment: .sales
+        )]
+        game.stores[0].weeklyBuyerArrivals = 20
+        func forecast(_ mode: OperationControlMode, commissionRate: Int) throws -> FourWeekForecast {
+            game.stores[0].salesControlMode = mode
+            game.stores[0].employees[0].commissionRate = commissionRate
+            return try XCTUnwrap(game.fourWeekForecast(for: game.stores[0].id))
+        }
+
+        let paid = try forecast(.employee, commissionRate: 8)
+        let unpaid = try forecast(.employee, commissionRate: 0)
+        XCTAssertEqual(paid.grossProfitHigh, unpaid.grossProfitHigh)
+        let commission = unpaid.operatingProfitHigh - paid.operatingProfitHigh
+        XCTAssertGreaterThan(commission, 0)
+        XCTAssertEqual(unpaid.endingCashHigh - paid.endingCashHigh, commission)
+        // 社長が売る分には付かないので、全部に付けた額より少ない。
+        XCTAssertLessThan(commission, paid.grossProfitHigh * 8 / 100)
+
+        XCTAssertEqual(try forecast(.owner, commissionRate: 8), try forecast(.owner, commissionRate: 0))
+    }
+
+    /// すでに予定されている販売後クレームは、4週間のうちに払う、その店の分だけ引く。
+    func testForecastSubtractsTheClaimsDueWithinFourWeeks() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        let storeID = game.stores[0].id
+        let before = try XCTUnwrap(game.fourWeekForecast(for: storeID))
+        for (store, cost, dueTurn) in [(storeID, 40, game.turn + 4), (storeID, 70, game.turn + 5), (UUID(), 90, game.turn + 1)] {
+            game.pendingCustomerClaims.append(PendingCustomerClaim(
+                id: UUID(), customerID: UUID(), storeID: store, vehicleName: "", issue: .repairedHistory,
+                salePrice: 200, compensationCost: cost, dueTurn: dueTurn
+            ))
+        }
+        let after = try XCTUnwrap(game.fourWeekForecast(for: storeID))
+        XCTAssertEqual(before.operatingProfitHigh - after.operatingProfitHigh, 40)
+        XCTAssertEqual(before.endingCashLow - after.endingCashLow, 40)
+    }
+
     func testCashCrisisAllowsOneRecoveryWeekBeforeGameOver() {
         let game = GameEngine()
         game.resetGame()

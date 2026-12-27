@@ -66,6 +66,11 @@ extension GameEngine {
         }
     }
 
+    /// 1週間に払う店の維持費。物価の指数で上下する。
+    func weeklyOverheadCost(for store: Store) -> Int {
+        Int((Double(store.overheadMonthlyCost) * economicCostMultipliers.storeOverhead / 4).rounded())
+    }
+
     var weeklyInterestExpense: Int {
         max(0, Int((Double(debt) * effectiveAnnualBorrowingRatePercent / 100 / 52).rounded()))
     }

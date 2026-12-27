@@ -223,8 +223,9 @@ private struct FoundingComparison: View {
     }
 }
 
-// Derive the expense line from the same forecast used by Finance. Both
-// endpoints include identical overhead. No hypothetical orders reach the engine.
+// Derive the expense line from the high endpoint of the forecast used by Finance.
+// Staff commission is the only cost that differs between the endpoints.
+// No hypothetical orders reach the engine.
 private struct FourWeekPlan: View {
     let forecast: FourWeekForecast
     let storeOnly: Bool
@@ -305,7 +306,7 @@ private struct FourWeekPlan: View {
                  ? "予測販売が0台のため初期粗利は未設定です。想定の粗利と台数を入力してください。"
                  : "初期値は販売予測の上限台数と、そのときの1台あたりの概算粗利です。")
                 .font(.caption).foregroundStyle(.secondary)
-            Text("試算は店舗の設定や所持金に影響しません。台数を変えても経費は一定です。")
+            Text("試算は店舗の設定や所持金に影響しません。台数を変えても経費は一定です。社員の歩合は、販売予測の上限の台数で見込んだ額です。")
                 .font(.caption).foregroundStyle(.secondary)
         }.gameCard(padding: 14)
         VStack(alignment: .leading, spacing: 11) {

@@ -12,15 +12,26 @@ extension GameEngine {
         return Double(weightedWeeks) / Double(units)
     }
 
-    /// 社員運用の店で、店員が1週間に接客へ回せる工数。店長は決まった仕事の残りで手伝う。
+    /// 店員が1週間に接客へ回せる工数。店長は決まった仕事の残りで手伝う。
+    private func salesWorkCapacity(of handler: StoreEmployee) -> Int {
+        handler.weeklyWorkCapacity - (handler.assignment == .manager ? ManagerDuty.routineEffort : 0)
+    }
+
     private func staffSalesWorkCapacity(of store: Store) -> Int {
-        guard store.salesControlMode == .employee else { return 0 }
-        return store.employees.reduce(0) { total, employee in
-            switch employee.assignment {
-            case .sales: total + employee.weeklyWorkCapacity
-            case .manager: total + employee.weeklyWorkCapacity - ManagerDuty.routineEffort
-            default: total
-            }
+        salesHandlers(of: store).reduce(0) { $0 + salesWorkCapacity(of: $1) }
+    }
+
+    /// 1台売れるごとに見込む歩合。社長と社員は、接客に回せる工数の割合で売り分けると見る。
+    /// 歩合は1台ずつ端数を切り捨てるので、平均の粗利からではなく、車ごとに計算して平均する。
+    private func expectedCommissionPerSale(
+        at store: Store, weeklyWorkCapacity: Double, stock: [(margin: Int, count: Int)]
+    ) -> Double {
+        let units = stock.reduce(0) { $0 + $1.count }
+        guard units > 0, weeklyWorkCapacity > 0 else { return 0 }
+        return salesHandlers(of: store).reduce(0) { total, handler in
+            let commission = stock.reduce(0) { $0 + handler.commission(onGrossProfit: $1.margin) * $1.count }
+            let share = Double(salesWorkCapacity(of: handler)) / weeklyWorkCapacity
+            return total + Double(commission) / Double(units) * share
         }
     }
 
@@ -93,20 +104,15 @@ extension GameEngine {
         let fallbackMargin = max(GameTuning.Pricing.forecastMinimumGross, fallbackPrice / GameTuning.Pricing.forecastGrossDivisorWithoutStock)
         let currentPriceTotal = currentQuotes.reduce(0) { $0 + $1.price * $1.count }
         let currentMarginTotal = currentQuotes.reduce(0) { $0 + $1.margin * $1.count }
-        let incomingPriceTotal = incoming.reduce(0) { total, shipment in
-            let estimatedPrice = max(
+        let incomingQuotes = incoming.map { shipment -> (price: Int, margin: Int, count: Int) in
+            let price = max(
                 shipment.unitCost + GameTuning.Pricing.forecastIncomingMinimumGross,
                 Int(Double(shipment.unitCost) * GameTuning.Pricing.forecastIncomingRetailMultiplier)
             )
-            return total + estimatedPrice * shipment.count
+            return (price, price - shipment.unitCost, shipment.count)
         }
-        let incomingMarginTotal = incoming.reduce(0) { total, shipment in
-            let estimatedPrice = max(
-                shipment.unitCost + GameTuning.Pricing.forecastIncomingMinimumGross,
-                Int(Double(shipment.unitCost) * GameTuning.Pricing.forecastIncomingRetailMultiplier)
-            )
-            return total + (estimatedPrice - shipment.unitCost) * shipment.count
-        }
+        let incomingPriceTotal = incomingQuotes.reduce(0) { $0 + $1.price * $1.count }
+        let incomingMarginTotal = incomingQuotes.reduce(0) { $0 + $1.margin * $1.count }
         let pricedUnits = currentUnits + incomingUnits
         let averagePrice = pricedUnits > 0 ? (currentPriceTotal + incomingPriceTotal) / pricedUnits : fallbackPrice
         let averageMargin = pricedUnits > 0 ? (currentMarginTotal + incomingMarginTotal) / pricedUnits : fallbackMargin
@@ -115,15 +121,26 @@ extension GameEngine {
         let monthlyRent = store.acquisition == .lease
             ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
             : 0
-        let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent + store.advertising + store.overheadMonthlyCost
+        let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent + store.advertising
+            + weeklyOverheadCost(for: store) * 4
         let fourWeekDepreciation = (store.type.buildCost + store.facilityInvestment)
             / GameTuning.StoreCosts.depreciationMonths
-        let fourWeekOperatingExpenses = fourWeekCashExpenses + fourWeekDepreciation
+        // 社員に売らせない車は、社長が売るので歩合が付かない。
+        let commissionPerSale = expectedCommissionPerSale(
+            at: store, weeklyWorkCapacity: weeklySalesWorkCapacity,
+            stock: currentQuotes.map { ($0.batch.isProtectedFromAutomaticSales ? 0 : $0.margin, $0.count) }
+                + incomingQuotes.map { ($0.margin, $0.count) }
+        )
+        let scheduledClaims = customerClaims(dueBy: turn + 4).reduce(0) {
+            $1.storeID == storeID ? $0 + $1.compensationCost : $0
+        }
+        let variableLow = Int((Double(salesLow) * commissionPerSale).rounded()) + scheduledClaims
+        let variableHigh = Int((Double(salesHigh) * commissionPerSale).rounded()) + scheduledClaims
         let serviceGrossProfit = expectedServiceGrossProfit(for: store, weeks: 4)
-        let operatingProfitLow = grossProfitLow + serviceGrossProfit - fourWeekOperatingExpenses
-        let operatingProfitHigh = grossProfitHigh + serviceGrossProfit - fourWeekOperatingExpenses
-        let endingCashLow = cash + salesLow * averagePrice + serviceGrossProfit - fourWeekCashExpenses
-        let endingCashHigh = cash + salesHigh * averagePrice + serviceGrossProfit - fourWeekCashExpenses
+        let operatingProfitLow = grossProfitLow + serviceGrossProfit - fourWeekCashExpenses - fourWeekDepreciation - variableLow
+        let operatingProfitHigh = grossProfitHigh + serviceGrossProfit - fourWeekCashExpenses - fourWeekDepreciation - variableHigh
+        let endingCashLow = cash + salesLow * averagePrice + serviceGrossProfit - fourWeekCashExpenses - variableLow
+        let endingCashHigh = cash + salesHigh * averagePrice + serviceGrossProfit - fourWeekCashExpenses - variableHigh
         let inventoryCapital = store.inventory.reduce(0) { $0 + $1.averageCost * $1.count }
             + incoming.reduce(0) { $0 + $1.unitCost * $1.count }
         let estimatedInventoryMarketValue = currentPriceTotal + incomingPriceTotal
