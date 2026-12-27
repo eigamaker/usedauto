@@ -4782,6 +4782,25 @@ final class GameEngineTests: XCTestCase {
         XCTAssertFalse(forecast?.bottleneck.isEmpty ?? true)
     }
 
+    /// 見通しの1週目は実際に来ている客、2週目からは、商圏の計算上の客のうち実際に来る割合だけを数える。
+    func testForecastCountsThisWeeksVisitorsAndOnlyTheOnesExpectedToComeLater() {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        var store = game.stores[0]
+        let calculated = DistrictKind.allCases.reduce(0.0) {
+            $0 + Double(game.weeklyBuyerPool(in: $1)) * game.visitShare(for: store, in: $1)
+        }
+
+        store.weeklyBuyerArrivals = 0
+        let later = game.expectedFourWeekVisits(to: store)
+        XCTAssertGreaterThan(later, 0)
+        XCTAssertEqual(Double(later), calculated * GameTuning.Visits.visitRealization * 3, accuracy: 0.51)
+
+        store.weeklyBuyerArrivals = 7
+        XCTAssertEqual(game.expectedFourWeekVisits(to: store), later + 7)
+    }
+
     func testCashCrisisAllowsOneRecoveryWeekBeforeGameOver() {
         let game = GameEngine()
         game.resetGame()

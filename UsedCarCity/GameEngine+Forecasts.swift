@@ -24,6 +24,14 @@ extension GameEngine {
         }
     }
 
+    /// 今後4週間の来店数。1週目は実際に来ている客、2週目からは今週の客足が続いたときの見込み。
+    func expectedFourWeekVisits(to store: Store) -> Int {
+        guard let entrant = marketEntrant(store) else { return store.buyerArrivalsThisWeek }
+        let weekly = expectedWeeklyVisits(to: entrant, among: operatingEntrants) { Double(weeklyBuyerPool(in: $0)) }
+            * GameTuning.Visits.visitRealization
+        return store.buyerArrivalsThisWeek + Int((weekly * 3).rounded())
+    }
+
     func fourWeekForecast(for storeID: UUID) -> FourWeekForecast? {
         guard let store = stores.first(where: { $0.id == storeID }),
               store.isOperational,
@@ -38,10 +46,7 @@ extension GameEngine {
         let incoming = inboundShipments.filter { $0.storeID == storeID }
         let currentUnits = currentQuotes.reduce(0) { $0 + $1.count }
         let sellableUnits = currentUnits + incoming.reduce(0) { $0 + $1.count }
-        let normalDemand = marketEntrant(store).map {
-            expectedWeeklyVisits(to: $0, among: operatingEntrants) { Double(weeklyBuyerPool(in: $0)) }
-        } ?? 0
-        let fourWeekDemand = store.buyerArrivalsThisWeek + Int((normalDemand * 3).rounded())
+        let fourWeekDemand = expectedFourWeekVisits(to: store)
         let incomingUnits = incoming.reduce(0) { $0 + $1.count }
         let forecastUnits = currentUnits + incomingUnits
         let forecastEffort = currentQuotes.reduce(0) { $0 + $1.effort * $1.count }
