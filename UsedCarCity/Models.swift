@@ -4993,6 +4993,7 @@ struct GrowthForecast: Hashable {
     let addedMonthlyGross: Double
     let commission: Double
     let claims: Double
+    /// 投資した店で1台（専門店と固定客は1件）売るごとの粗利。
     let grossPerCar: Int
     let usesRecordedGross: Bool
     let weeklyVisitorsBefore: Double
@@ -5009,7 +5010,7 @@ struct GrowthForecast: Hashable {
     /// 売れるごとに引く、歩合とクレーム費。
     var salesCost: Double { commission + claims }
     var requiredSales: Int? {
-        let net = addedMonthlySales > 0 ? Double(grossPerCar) - salesCost / addedMonthlySales : Double(grossPerCar)
+        let net = addedMonthlySales > 0.1 ? (addedMonthlyGross - salesCost) / addedMonthlySales : Double(grossPerCar)
         return net > 0 ? Int((Double(monthlyCostIncrease) / net).rounded(.up)) : nil
     }
     var pessimistic: Scenario { scenario(error: -errorRate) }

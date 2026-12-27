@@ -5148,6 +5148,54 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(alone.expected.monthlyGain - borrowed.expected.monthlyGain, borrowed.interest)
     }
 
+    /// 新しい店の1台の粗利は、記録の売値をその店の値札に直し、社長が売る分だけ値引きを引く。
+    func testNewStoreIsEstimatedWithItsOwnPricesAndSellers() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        let store = game.stores[0]
+        let district = try XCTUnwrap(game.plot(id: store.plotID)?.district)
+        let plot = try XCTUnwrap(game.plots.first {
+            guard $0.district == district, $0.development == nil, case .available = $0.occupant else { return false }
+            return game.footprintPlots(startingAt: $0, type: .small, mode: .lease).count == StoreType.small.requiredGridCells
+        })
+        // 値札300万円の車を、社長が3%引いて売った。
+        game.reports = [weeklyReport(for: store, (0..<3).map { _ in sale(at: store, price: 291, gross: 80) })]
+        func gross(staffed: Bool) throws -> Int {
+            let forecast = try XCTUnwrap(game.openingForecast(
+                on: plot, type: .small, mode: .lease, stock: 12, hiresSalesperson: staffed, hiresManager: staffed
+            ))
+            XCTAssertTrue(forecast.usesRecordedGross)
+            return forecast.grossPerCar
+        }
+
+        XCTAssertEqual(try gross(staffed: false), 80)
+        // 社員は値引きをしない。社長も一部を売るので、値引きの9万円がまるごと増えるわけではない。
+        XCTAssertGreaterThan(try gross(staffed: true), 80)
+        XCTAssertLessThan(try gross(staffed: true), 89)
+
+        // 今の店だけが高めの値札なら、相場どおりに売る新しい店の粗利は、その分だけ低い。
+        game.stores[0].priceIndex = 1.1
+        XCTAssertLessThan(try gross(staffed: false), 80)
+    }
+
+    /// 改装車は、改装費を回収したうえで、等級の上乗せと用途に合う客の高い売値がつく。
+    func testSpecialtyForecastSellsConvertedCarsLikeTheWorkshopQuote() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        let store = game.stores[0]
+        let opening = try XCTUnwrap(game.openingCandidates(
+            type: .small, mode: .lease, stock: 12, hiresSalesperson: false, hiresManager: false
+        ).first?.forecast)
+        for shop in [SpecialtyShop.outdoor, .work, .camper] where shop.facility.minimumGridCells <= store.plotIDs.count {
+            let forecast = try XCTUnwrap(game.specialtyForecast(storeID: store.id, shop: shop, stock: 4, technicians: 1))
+            XCTAssertGreaterThan(forecast.saleGross, opening.grossPerCar, shop.name)
+            XCTAssertEqual(forecast.growth.commission, 0, accuracy: 0.001, shop.name)
+            XCTAssertLessThan(forecast.growth.expectedStock, forecast.growth.addedStock, shop.name)
+        }
+    }
+
     /// 業者オークションへの出品は、店頭の客に売れたわけではないので、成約率に数えない。
     func testInvestmentForecastIgnoresConsignedCarsInTheCloseRate() throws {
         let game = GameEngine()
@@ -6106,7 +6154,8 @@ final class GameEngineTests: XCTestCase {
         let factor = game.advertisingEffect(for: game.stores[0])
         game.advanceWeek()
         let weekly = try XCTUnwrap(game.stores[0].causes.first { $0.title == "広告と認知度" })
-        XCTAssertEqual(weekly.effect, (factor - 1) * 5, accuracy: 0.05)
+        // 週の間に広告単価がわずかに動く。
+        XCTAssertEqual(weekly.effect, (factor - 1) * 5, accuracy: 0.2)
     }
 
     func testReturnToTitlePreservesSaveAndLoadRestoresIt() {

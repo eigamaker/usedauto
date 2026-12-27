@@ -177,8 +177,6 @@ enum GameTuning {
         static let confidentSellerChance = 0.15
 
         // 見込みだけで使う目安。
-        /// 改装した車1台の粗利は、普通の車の何倍か。
-        static let forecastCustomizedGrossMultiplier = 1.14
         /// 実績も在庫もないときの1台の粗利は、平均の仕入れ値の4分の1とみる。
         static let forecastGrossDivisorOfStockCost = 4
         /// 出店画面の「月に何台売れば黒字か」の計算。店と土地のほかにかかる月の費用と、1台の粗利。
@@ -197,6 +195,8 @@ enum GameTuning {
         static let stockFillRate = 0.63
         /// 在庫1台を1か月持つごとに、売れ残りの出品で失う額。社長が売買した年の中央値。
         static let consignmentLossPerStockedCar = 8.4
+        /// 社長が売るときの値引き。商談で選べる3つ（0%、3%、7%）の真ん中とみる。社員は値引きをしない。
+        static let ownerDiscountRate = Closing.strategyDiscountRate.smallDiscount
         /// 店頭で1台売るごとのクレーム費。店で買い取った車は、隠れた問題の出やすさと補償の割合から平均4.8万円。
         /// 会場で落札した車には起きないので、買取が半分とみる。
         static let claimCostPerSale = 2.4
