@@ -2290,7 +2290,8 @@ extension GameEngine {
         )
         // 下取りは販売成約を助けるため店舗買取よりやや薄利。
         // 査定額どおりに販売できた場合の想定粗利率を8〜20%に置く。
-        let targetMargin = 0.08 + transactionRoll(seed: seed + 13) * 0.12
+        let targetMargin = GameTuning.Pricing.tradeInMarginRate.minimum
+            + transactionRoll(seed: seed + 13) * GameTuning.Pricing.tradeInMarginRate.spread
         let targetAllowance = expectedRetail
             - repairCost
             - Int((Double(expectedRetail) * targetMargin).rounded())

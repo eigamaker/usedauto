@@ -83,16 +83,23 @@ extension GameEngine {
         let salesLow = min(sellableUnits, Int((Double(meetings) * closeLow).rounded(.down)))
         let salesHigh = min(sellableUnits, Int((Double(meetings) * closeHigh).rounded(.up)))
 
-        let fallbackPrice = Int(Double((recommendedCategories(for: plot.district).first ?? .compact).purchaseCost) * 1.35)
-        let fallbackMargin = max(10, fallbackPrice / 5)
+        let fallbackPrice = Int(Double((recommendedCategories(for: plot.district).first ?? .compact).purchaseCost)
+            * GameTuning.Pricing.forecastRetailMultiplierWithoutStock)
+        let fallbackMargin = max(GameTuning.Pricing.forecastMinimumGross, fallbackPrice / GameTuning.Pricing.forecastGrossDivisorWithoutStock)
         let currentPriceTotal = currentQuotes.reduce(0) { $0 + $1.price * $1.count }
         let currentMarginTotal = currentQuotes.reduce(0) { $0 + $1.margin * $1.count }
         let incomingPriceTotal = incoming.reduce(0) { total, shipment in
-            let estimatedPrice = max(shipment.unitCost + 8, Int(Double(shipment.unitCost) * 1.30))
+            let estimatedPrice = max(
+                shipment.unitCost + GameTuning.Pricing.forecastIncomingMinimumGross,
+                Int(Double(shipment.unitCost) * GameTuning.Pricing.forecastIncomingRetailMultiplier)
+            )
             return total + estimatedPrice * shipment.count
         }
         let incomingMarginTotal = incoming.reduce(0) { total, shipment in
-            let estimatedPrice = max(shipment.unitCost + 8, Int(Double(shipment.unitCost) * 1.30))
+            let estimatedPrice = max(
+                shipment.unitCost + GameTuning.Pricing.forecastIncomingMinimumGross,
+                Int(Double(shipment.unitCost) * GameTuning.Pricing.forecastIncomingRetailMultiplier)
+            )
             return total + (estimatedPrice - shipment.unitCost) * shipment.count
         }
         let pricedUnits = currentUnits + incomingUnits
@@ -529,7 +536,7 @@ extension GameEngine {
         // 改装車は普通の車の粗利に、仕上げに応じた上乗せがつく。旧車は市場価格の幅で見積もる。
         let saleGross = shop == .classic
             ? Int(baseCost * segmentMarginRate(for: product))
-            : Int(Double(retail.amount) * 1.14)
+            : Int(Double(retail.amount) * GameTuning.Pricing.forecastCustomizedGrossMultiplier)
         func gross(_ outlook: (orders: Double, sales: Double, isShorthanded: Bool)) -> Double {
             outlook.orders * Double(orderGross) + outlook.sales * Double(saleGross)
         }
@@ -885,7 +892,7 @@ extension GameEngine {
             }
         }
         if !margins.isEmpty { return (margins.reduce(0, +) / margins.count, false) }
-        return (averageStockCost / 4, false)
+        return (averageStockCost / GameTuning.Pricing.forecastGrossDivisorOfStockCost, false)
     }
 
     private var averageStockCost: Int {
@@ -979,9 +986,13 @@ extension GameEngine {
         case .lease:
             occupancy = cells.reduce(0) { $0 + $1.monthlyRent }
         case .purchase:
-            occupancy = max(12, cells.reduce(0) { $0 + $1.price } / 360)
+            occupancy = max(
+                GameTuning.Pricing.breakEvenMinimumLandMonthlyCost,
+                cells.reduce(0) { $0 + $1.price } / GameTuning.Pricing.breakEvenLandPriceDivisor
+            )
         }
         let facilityCost = facilities.reduce(0) { $0 + $1.monthlyCost }
-        return max(3, Int(ceil(Double(type.monthlyFixedCost + facilityCost + occupancy + 80) / 32.0)))
+        let monthlyCost = type.monthlyFixedCost + facilityCost + occupancy + GameTuning.Pricing.breakEvenOtherMonthlyCost
+        return max(3, Int(ceil(Double(monthlyCost) / GameTuning.Pricing.breakEvenGrossPerCar)))
     }
 }

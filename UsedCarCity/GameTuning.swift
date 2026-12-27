@@ -119,4 +119,81 @@ enum GameTuning {
         /// 専門の車を求める来店客1組あたり。希望の車種や仕上げの在庫がない場合も含めた目安。
         static let forecastSpecialtyChance = 0.30
     }
+
+    enum Pricing {
+        /// 車名の決まっていない車の売値は、仕入れの標準額の何倍か。
+        static let retailMultiplierWithoutModel = 1.38
+        /// 卸値は、売値のこの割合を超えない。
+        static let wholesaleMaximumPercentOfRetail = 80
+        /// 長く残った車の値下がり。この週数を過ぎると、1週ごとに下がる。
+        static let agingStartWeeks = 4
+        static let agingLossPerWeek = 0.004
+        static let agingMinimumFactor = 0.82
+
+        /// 仕上げた車の売値の倍率。用途に合わせた改造は、客の用途が合うときだけ purposeValueFactor で上乗せする。
+        static let servicedPriceFactor = 1.02
+        static let repairedPriceFactor = 1.04
+        static let refurbishedPriceFactor = (classic: 1.32, other: 1.08)
+        static let camperPurposeValueFactor = (matching: 1.30, other: 0.85)
+        static let workPurposeValueFactor = (matching: 1.22, other: 0.90)
+        static let outdoorPurposeValueFactor = (matching: 1.15, other: 0.95)
+        static let sportPurposeValueFactor = (matching: 1.0, other: 0.70)
+        static let welfarePurposeValueFactor = (matching: 1.0, other: 0.78)
+        static let mobileBusinessPurposeValueFactor = (matching: 1.0, other: 0.72)
+        /// 整備や修理にかけた費用のうち、売値に戻る割合。用途に合わせた改造は全額戻る。
+        static let servicedCostRecoveryRate = 0.30
+        static let repairedCostRecoveryRate = 0.50
+        static let refurbishedCostRecoveryRate = 0.65
+
+        /// 専門の車の売値の上限は、参考小売価格の何倍か。仕上げの等級の倍率も掛ける。
+        static let sportPriceCeiling = (street: 1.45, drift: 1.75, circuit: 2.00)
+        static let welfarePriceCeiling = (liftSeat: 1.30, wheelchair: 1.60)
+        static let mobileBusinessPriceCeiling = (mobileSales: 1.45, kitchenCar: 1.90)
+        static let productPriceCeiling = (
+            standard: 1.10, repaired: 1.30, refurbished: 1.75, camper: 2.00, workCargo: 1.55, outdoor: 1.60,
+            collector: 2.20, sportTuned: 2.00, welfare: 1.60, mobileSales: 1.45, kitchenCar: 1.90
+        )
+        static let gradePriceCeilingMultiplier = (low: 1.0, middle: 1.4, high: 2.0)
+        /// 改造した車の粗利の上乗せ。改造前の粗利に対する割合と、改造費に対する割合の大きいほうを使う。
+        static let gradeGrossGrowthRate = (low: 0.10, middle: 0.20, high: 0.35)
+        static let gradeInvestmentMarginRate = (low: 0.02, middle: 0.06, high: 0.12)
+
+        /// 車の種類ごとの、仕入れの標準額に対する粗利の割合と、必要な資金の倍率。
+        static let segmentMarginRate = (
+            standard: 0.10, repaired: 0.18, refurbished: 0.25, camper: 0.30, workCargo: 0.22, outdoor: 0.22,
+            collector: 0.35, sportTuned: 0.34, welfare: 0.27, mobileSales: 0.28, kitchenCar: 0.34
+        )
+        static let segmentCapitalMultiplier = (
+            standard: 8.0, repaired: 1.2, workCargo: 1.6, outdoor: 1.5, refurbished: 2.4, camper: 3.8,
+            collector: 4.2, sportTuned: 3.0, welfare: 2.2, mobileSales: 2.4, kitchenCar: 2.8
+        )
+
+        /// 下取り車の査定で残す粗利の割合。下限と、乱数で足す幅。
+        static let tradeInMarginRate = (minimum: 0.08, spread: 0.12)
+        /// 持ち込みの売主の希望額。卸値に対する倍率と、店に残る粗利の割合の、下限と乱数で足す幅。
+        static let sellerAskingRate = (minimum: 0.80, spread: 0.24)
+        static let sellerAskingMaximumRate = 1.24
+        static let sellerMarginRate = (minimum: 0.08, spread: 0.16)
+        static let confidentSellerMarginRate = (minimum: -0.04, spread: 0.10)
+        static let confidentSellerChance = 0.15
+
+        // 見込みだけで使う目安。
+        /// 店に在庫も入庫予定もないときの、仕入れの標準額に対する売値の倍率。粗利は売値の5分の1とみる。
+        static let forecastRetailMultiplierWithoutStock = 1.35
+        static let forecastGrossDivisorWithoutStock = 5
+        static let forecastMinimumGross = 10
+        /// 入庫待ちの車の、仕入れ値に対する売値の倍率と、最低の粗利。
+        static let forecastIncomingRetailMultiplier = 1.30
+        static let forecastIncomingMinimumGross = 8
+        /// 改装した車1台の粗利は、普通の車の何倍か。
+        static let forecastCustomizedGrossMultiplier = 1.14
+        /// 実績も在庫もないときの1台の粗利は、平均の仕入れ値の4分の1とみる。
+        static let forecastGrossDivisorOfStockCost = 4
+        /// 出店画面の「月に何台売れば黒字か」の計算。店と土地のほかにかかる月の費用と、1台の粗利。
+        static let breakEvenOtherMonthlyCost = 80
+        static let breakEvenGrossPerCar = 32.0
+        /// 土地を買ったときの月の負担は、土地代の360分の1とみる。
+        static let breakEvenLandPriceDivisor = 360
+        static let breakEvenMinimumLandMonthlyCost = 12
+    }
 }

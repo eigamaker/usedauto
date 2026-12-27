@@ -1314,8 +1314,8 @@ extension GameEngine {
         let wholesale = vehicleWholesaleValue(modelID: model.id, category: category, modelYear: profile.modelYear, mileage: profile.mileage, quality: Double(condition) / 100.0, in: plot.district)
         let faultDiscount: Double = switch fault { case .none: 1; case .minor: 0.78; case .major: 0.48; case .immobile: 0.25 }
         let askingFactor = askingPremium
-            ?? (0.80 + marketRoll(seed: seed + 13) * 0.24)
-        var asking = max(12, Int(Double(wholesale) * min(1.24, askingFactor) * faultDiscount))
+            ?? (GameTuning.Pricing.sellerAskingRate.minimum + marketRoll(seed: seed + 13) * GameTuning.Pricing.sellerAskingRate.spread)
+        var asking = max(12, Int(Double(wholesale) * min(GameTuning.Pricing.sellerAskingMaximumRate, askingFactor) * faultDiscount))
         let vehicle = InventoryBatch(
             modelID: model.id, category: category, count: 1, averageCost: asking,
             modelYear: profile.modelYear, mileage: profile.mileage, acquiredTurn: turn,
@@ -1349,10 +1349,10 @@ extension GameEngine {
         )) * marketFactor)
         if !model.isRareClassic && origin == .walkIn {
             // 売主は店の整備原価を知らない。標準工賃を基準に、強気の希望額も混ぜる。
-            let confidentSeller = marketRoll(seed: seed + 19) < 0.15
+            let confidentSeller = marketRoll(seed: seed + 19) < GameTuning.Pricing.confidentSellerChance
             let targetMargin = confidentSeller
-                ? -0.04 + marketRoll(seed: seed + 17) * 0.10
-                : 0.08 + marketRoll(seed: seed + 17) * 0.16
+                ? GameTuning.Pricing.confidentSellerMarginRate.minimum + marketRoll(seed: seed + 17) * GameTuning.Pricing.confidentSellerMarginRate.spread
+                : GameTuning.Pricing.sellerMarginRate.minimum + marketRoll(seed: seed + 17) * GameTuning.Pricing.sellerMarginRate.spread
             let normalRepair = standardRestoration.baseCost
             let retailAsk = max(12, expectedSale - normalRepair - Int((Double(expectedSale) * targetMargin).rounded()))
             // 一般の持込客は下取り相場を中心に交渉。強気の売主は小売価格を重視する。

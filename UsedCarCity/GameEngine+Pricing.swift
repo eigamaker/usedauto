@@ -123,7 +123,7 @@ extension GameEngine {
             scarcity: scarcity,
             pressure: pressure
         )
-        return max(25, min(wholesale, retail * 80 / 100))
+        return max(25, min(wholesale, retail * GameTuning.Pricing.wholesaleMaximumPercentOfRetail / 100))
     }
 
     func catalogRetailPrice(for model: VehicleCatalogEntry, in kind: DistrictKind) -> Int {
@@ -202,7 +202,7 @@ extension GameEngine {
         if let model {
             base = retail ? catalogRetailPrice(for: model, in: kind) : catalogWholesalePrice(for: model, in: kind)
         } else {
-            base = retail ? Int(Double(category.purchaseCost) * 1.38) : category.purchaseCost
+            base = retail ? Int(Double(category.purchaseCost) * GameTuning.Pricing.retailMultiplierWithoutModel) : category.purchaseCost
         }
         let age = max(0, year - min(year, modelYear))
         let ageFactor: Double
@@ -236,8 +236,8 @@ extension GameEngine {
 
     func inventoryAgingValueFactor(for batch: InventoryBatch) -> Double {
         let age = inventoryAgeWeeks(for: batch)
-        guard age > 4 else { return 1.0 }
-        return max(0.82, 1.0 - Double(age - 4) * 0.004)
+        guard age > GameTuning.Pricing.agingStartWeeks else { return 1.0 }
+        return max(GameTuning.Pricing.agingMinimumFactor, 1.0 - Double(age - GameTuning.Pricing.agingStartWeeks) * GameTuning.Pricing.agingLossPerWeek)
     }
 
     func inventoryFreshnessCloseAdjustment(for batch: InventoryBatch) -> Double {
@@ -328,30 +328,30 @@ extension GameEngine {
         grade: SpecialtyProductGrade? = nil
     ) -> Double {
         let stateBase: Double? = switch productState {
-        case .sportStreet: 1.45
-        case .sportDrift: 1.75
-        case .sportCircuit: 2.00
-        case .welfareLiftSeat: 1.30
-        case .welfareWheelchair: 1.60
-        case .mobileSales: 1.45
-        case .kitchenCar: 1.90
+        case .sportStreet: GameTuning.Pricing.sportPriceCeiling.street
+        case .sportDrift: GameTuning.Pricing.sportPriceCeiling.drift
+        case .sportCircuit: GameTuning.Pricing.sportPriceCeiling.circuit
+        case .welfareLiftSeat: GameTuning.Pricing.welfarePriceCeiling.liftSeat
+        case .welfareWheelchair: GameTuning.Pricing.welfarePriceCeiling.wheelchair
+        case .mobileSales: GameTuning.Pricing.mobileBusinessPriceCeiling.mobileSales
+        case .kitchenCar: GameTuning.Pricing.mobileBusinessPriceCeiling.kitchenCar
         default: nil
         }
         if let stateBase {
             return stateBase * (grade ?? .low).priceCeilingMultiplier
         }
         let base: Double = switch productKind {
-        case .standard: 1.10
-        case .repaired: 1.30
-        case .refurbished: 1.75
-        case .camper: 2.00
-        case .workCargo: 1.55
-        case .outdoor: 1.60
-        case .collector: 2.20
-        case .sportTuned: 2.00
-        case .welfare: 1.60
-        case .mobileSales: 1.45
-        case .kitchenCar: 1.90
+        case .standard: GameTuning.Pricing.productPriceCeiling.standard
+        case .repaired: GameTuning.Pricing.productPriceCeiling.repaired
+        case .refurbished: GameTuning.Pricing.productPriceCeiling.refurbished
+        case .camper: GameTuning.Pricing.productPriceCeiling.camper
+        case .workCargo: GameTuning.Pricing.productPriceCeiling.workCargo
+        case .outdoor: GameTuning.Pricing.productPriceCeiling.outdoor
+        case .collector: GameTuning.Pricing.productPriceCeiling.collector
+        case .sportTuned: GameTuning.Pricing.productPriceCeiling.sportTuned
+        case .welfare: GameTuning.Pricing.productPriceCeiling.welfare
+        case .mobileSales: GameTuning.Pricing.productPriceCeiling.mobileSales
+        case .kitchenCar: GameTuning.Pricing.productPriceCeiling.kitchenCar
         }
         return base * (productKind.supportsGrades ? (grade ?? .low).priceCeilingMultiplier : 1)
     }
@@ -399,9 +399,10 @@ extension GameEngine {
         let productFactor: Double
         switch batch.productState {
         case .stock: productFactor = 1.0
-        case .serviced: productFactor = 1.02
-        case .repaired: productFactor = 1.04
-        case .refurbished: productFactor = batch.isRareClassic ? 1.32 : 1.08
+        case .serviced: productFactor = GameTuning.Pricing.servicedPriceFactor
+        case .repaired: productFactor = GameTuning.Pricing.repairedPriceFactor
+        case .refurbished:
+            productFactor = batch.isRareClassic ? GameTuning.Pricing.refurbishedPriceFactor.classic : GameTuning.Pricing.refurbishedPriceFactor.other
         case .camper, .workCargo, .outdoor,
              .sportStreet, .sportDrift, .sportCircuit,
              .welfareLiftSeat, .welfareWheelchair,
@@ -426,12 +427,20 @@ extension GameEngine {
 
     func productPurposeValueFactor(for batch: InventoryBatch, purpose: CustomerPurpose) -> Double {
         switch batch.productState {
-        case .camper: return purpose == .camper ? 1.30 : 0.85
-        case .workCargo: return [.work, .corporate].contains(purpose) ? 1.22 : 0.90
-        case .outdoor: return purpose == .outdoor ? 1.15 : 0.95
-        case .sportStreet, .sportDrift, .sportCircuit: return purpose == .performance ? 1.0 : 0.70
-        case .welfareLiftSeat, .welfareWheelchair: return purpose == .welfare ? 1.0 : 0.78
-        case .mobileSales, .kitchenCar: return purpose == .mobileBusiness ? 1.0 : 0.72
+        case .camper:
+            return purpose == .camper ? GameTuning.Pricing.camperPurposeValueFactor.matching : GameTuning.Pricing.camperPurposeValueFactor.other
+        case .workCargo:
+            return [.work, .corporate].contains(purpose)
+                ? GameTuning.Pricing.workPurposeValueFactor.matching : GameTuning.Pricing.workPurposeValueFactor.other
+        case .outdoor:
+            return purpose == .outdoor ? GameTuning.Pricing.outdoorPurposeValueFactor.matching : GameTuning.Pricing.outdoorPurposeValueFactor.other
+        case .sportStreet, .sportDrift, .sportCircuit:
+            return purpose == .performance ? GameTuning.Pricing.sportPurposeValueFactor.matching : GameTuning.Pricing.sportPurposeValueFactor.other
+        case .welfareLiftSeat, .welfareWheelchair:
+            return purpose == .welfare ? GameTuning.Pricing.welfarePurposeValueFactor.matching : GameTuning.Pricing.welfarePurposeValueFactor.other
+        case .mobileSales, .kitchenCar:
+            return purpose == .mobileBusiness
+                ? GameTuning.Pricing.mobileBusinessPurposeValueFactor.matching : GameTuning.Pricing.mobileBusinessPurposeValueFactor.other
         default: return 1.0
         }
     }
@@ -439,9 +448,9 @@ extension GameEngine {
     func productizationMarketValueAddition(for batch: InventoryBatch) -> Int {
         let recoveryRate: Double = switch batch.productState {
         case .stock: 0
-        case .serviced: 0.30
-        case .repaired: 0.50
-        case .refurbished: 0.65
+        case .serviced: GameTuning.Pricing.servicedCostRecoveryRate
+        case .repaired: GameTuning.Pricing.repairedCostRecoveryRate
+        case .refurbished: GameTuning.Pricing.refurbishedCostRecoveryRate
         case .camper, .workCargo, .outdoor,
              .sportStreet, .sportDrift, .sportCircuit,
              .welfareLiftSeat, .welfareWheelchair,

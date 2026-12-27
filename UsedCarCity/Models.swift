@@ -1512,9 +1512,9 @@ enum SpecialtyProductGrade: String, Codable, CaseIterable, Identifiable, Compara
 
     var priceCeilingMultiplier: Double {
         switch self {
-        case .low: 1.0
-        case .middle: 1.4
-        case .high: 2.0
+        case .low: GameTuning.Pricing.gradePriceCeilingMultiplier.low
+        case .middle: GameTuning.Pricing.gradePriceCeilingMultiplier.middle
+        case .high: GameTuning.Pricing.gradePriceCeilingMultiplier.high
         }
     }
 
@@ -1528,17 +1528,17 @@ enum SpecialtyProductGrade: String, Codable, CaseIterable, Identifiable, Compara
 
     var customizationBaseGrossProfitGrowthRate: Double {
         switch self {
-        case .low: 0.10
-        case .middle: 0.20
-        case .high: 0.35
+        case .low: GameTuning.Pricing.gradeGrossGrowthRate.low
+        case .middle: GameTuning.Pricing.gradeGrossGrowthRate.middle
+        case .high: GameTuning.Pricing.gradeGrossGrowthRate.high
         }
     }
 
     var customizationInvestmentMarginRate: Double {
         switch self {
-        case .low: 0.02
-        case .middle: 0.06
-        case .high: 0.12
+        case .low: GameTuning.Pricing.gradeInvestmentMarginRate.low
+        case .middle: GameTuning.Pricing.gradeInvestmentMarginRate.middle
+        case .high: GameTuning.Pricing.gradeInvestmentMarginRate.high
         }
     }
 
