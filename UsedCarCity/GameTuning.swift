@@ -227,4 +227,29 @@ enum GameTuning {
         static let manualRaiseSalaryLimit = 130
         static let salaryIncreaseAfterGrowth = 1
     }
+
+    enum StoreCosts {
+        static let buildCost = (small: 2400, standard: 5200, roadside: 9800, premium: 7200, service: 7600)
+        static let monthlyFixedCost = (small: 105, standard: 220, roadside: 410, premium: 330, service: 340)
+        static let constructionMonths = (small: 1, standardAndPremium: 2, roadsideAndService: 3)
+        static let demolitionCost = (home: 40, villa: 60, commercialBuilding: 90, warehouseAndRoadside: 120, factory: 160)
+        static let facilityInstallationCost = (
+            kidsSpace: 480, corporateDesk: 650, importLounge: 900, serviceWorkshop: 950, customWorkshop: 1_400
+        )
+        static let facilityMonthlyCost = (
+            kidsSpace: 18, corporateDesk: 24, importLounge: 36, serviceWorkshop: 34, customWorkshop: 48
+        )
+        /// 改装費は、新しい店と今の店の建設費の差に対する百分率。最低額がある。
+        static let renovationPercentOfBuildCostGap = 65
+        static let renovationMinimumCost = 600
+        /// 在庫セールの宣伝費。最低額と、展示できる台数1台ごとの額の、大きいほう。
+        static let saleCampaignMinimumCost = (ten: 120, fifteen: 180, twenty: 260)
+        static let saleCampaignCostPerSlot = (ten: 8, fifteen: 12, twenty: 16)
+        /// 建物と設備は20年（240か月 = 960週）で償却する。見込みは月ごと、毎週の処理は週ごとに割る。
+        static let depreciationMonths = 240
+        static let depreciationWeeks = 960
+        /// 店を閉めたとき、建物と設備の費用と、在庫の仕入れ値のうち、何割が戻るか。
+        static let closingBuildingRecoveryTenths = 3
+        static let closingInventoryRecoveryTenths = 8
+    }
 }

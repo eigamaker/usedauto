@@ -111,7 +111,8 @@ extension GameEngine {
             ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
             : 0
         let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent + store.advertising + store.overheadMonthlyCost
-        let fourWeekDepreciation = (store.type.buildCost + store.facilityInvestment) / 240
+        let fourWeekDepreciation = (store.type.buildCost + store.facilityInvestment)
+            / GameTuning.StoreCosts.depreciationMonths
         let fourWeekOperatingExpenses = fourWeekCashExpenses + fourWeekDepreciation
         let serviceGrossProfit = expectedServiceGrossProfit(for: store, weeks: 4)
         let operatingProfitLow = grossProfitLow + serviceGrossProfit - fourWeekOperatingExpenses

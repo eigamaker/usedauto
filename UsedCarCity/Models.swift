@@ -832,20 +832,20 @@ enum StoreFacility: String, Codable, CaseIterable, Identifiable, Hashable {
     }
     var installationCost: Int {
         switch self {
-        case .kidsSpace: 480
-        case .corporateDesk: 650
-        case .importLounge: 900
-        case .serviceWorkshop: 950
-        case .customWorkshop: 1_400
+        case .kidsSpace: GameTuning.StoreCosts.facilityInstallationCost.kidsSpace
+        case .corporateDesk: GameTuning.StoreCosts.facilityInstallationCost.corporateDesk
+        case .importLounge: GameTuning.StoreCosts.facilityInstallationCost.importLounge
+        case .serviceWorkshop: GameTuning.StoreCosts.facilityInstallationCost.serviceWorkshop
+        case .customWorkshop: GameTuning.StoreCosts.facilityInstallationCost.customWorkshop
         }
     }
     var monthlyCost: Int {
         switch self {
-        case .kidsSpace: 18
-        case .corporateDesk: 24
-        case .importLounge: 36
-        case .serviceWorkshop: 34
-        case .customWorkshop: 48
+        case .kidsSpace: GameTuning.StoreCosts.facilityMonthlyCost.kidsSpace
+        case .corporateDesk: GameTuning.StoreCosts.facilityMonthlyCost.corporateDesk
+        case .importLounge: GameTuning.StoreCosts.facilityMonthlyCost.importLounge
+        case .serviceWorkshop: GameTuning.StoreCosts.facilityMonthlyCost.serviceWorkshop
+        case .customWorkshop: GameTuning.StoreCosts.facilityMonthlyCost.customWorkshop
         }
     }
     var minimumGridCells: Int {
@@ -884,16 +884,28 @@ enum StoreType: String, Codable, CaseIterable, Identifiable {
         switch self { case .small: 15; case .standard: 35; case .roadside: 70; case .premium: 12; case .service: 30 }
     }
     var buildCost: Int {
-        switch self { case .small: 2400; case .standard: 5200; case .roadside: 9800; case .premium: 7200; case .service: 7600 }
+        switch self {
+        case .small: GameTuning.StoreCosts.buildCost.small
+        case .standard: GameTuning.StoreCosts.buildCost.standard
+        case .roadside: GameTuning.StoreCosts.buildCost.roadside
+        case .premium: GameTuning.StoreCosts.buildCost.premium
+        case .service: GameTuning.StoreCosts.buildCost.service
+        }
     }
     var monthlyFixedCost: Int {
-        switch self { case .small: 105; case .standard: 220; case .roadside: 410; case .premium: 330; case .service: 340 }
+        switch self {
+        case .small: GameTuning.StoreCosts.monthlyFixedCost.small
+        case .standard: GameTuning.StoreCosts.monthlyFixedCost.standard
+        case .roadside: GameTuning.StoreCosts.monthlyFixedCost.roadside
+        case .premium: GameTuning.StoreCosts.monthlyFixedCost.premium
+        case .service: GameTuning.StoreCosts.monthlyFixedCost.service
+        }
     }
     var constructionMonths: Int {
         switch self {
-        case .small: 1
-        case .standard, .premium: 2
-        case .roadside, .service: 3
+        case .small: GameTuning.StoreCosts.constructionMonths.small
+        case .standard, .premium: GameTuning.StoreCosts.constructionMonths.standardAndPremium
+        case .roadside, .service: GameTuning.StoreCosts.constructionMonths.roadsideAndService
         }
     }
     func renovationMonths(from current: StoreType) -> Int {
@@ -1289,11 +1301,11 @@ enum ParcelStructure: String, Codable, CaseIterable, Hashable {
 
     var demolitionCost: Int {
         switch self {
-        case .home: 40
-        case .villa: 60
-        case .commercial, .office, .apartment: 90
-        case .warehouse, .roadside: 120
-        case .factory: 160
+        case .home: GameTuning.StoreCosts.demolitionCost.home
+        case .villa: GameTuning.StoreCosts.demolitionCost.villa
+        case .commercial, .office, .apartment: GameTuning.StoreCosts.demolitionCost.commercialBuilding
+        case .warehouse, .roadside: GameTuning.StoreCosts.demolitionCost.warehouseAndRoadside
+        case .factory: GameTuning.StoreCosts.demolitionCost.factory
         case .vacant: 0
         }
     }
@@ -2270,9 +2282,9 @@ enum InventorySaleTier: Int, Codable, CaseIterable, Identifiable, Hashable {
     }
     func advertisingCost(capacity: Int) -> Int {
         switch self {
-        case .ten: max(120, capacity * 8)
-        case .fifteen: max(180, capacity * 12)
-        case .twenty: max(260, capacity * 16)
+        case .ten: max(GameTuning.StoreCosts.saleCampaignMinimumCost.ten, capacity * GameTuning.StoreCosts.saleCampaignCostPerSlot.ten)
+        case .fifteen: max(GameTuning.StoreCosts.saleCampaignMinimumCost.fifteen, capacity * GameTuning.StoreCosts.saleCampaignCostPerSlot.fifteen)
+        case .twenty: max(GameTuning.StoreCosts.saleCampaignMinimumCost.twenty, capacity * GameTuning.StoreCosts.saleCampaignCostPerSlot.twenty)
         }
     }
 }

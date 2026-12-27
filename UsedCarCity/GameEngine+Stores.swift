@@ -165,10 +165,13 @@ extension GameEngine {
         let store = stores[storeIndex]
         let storePlots = store.plotIDs.compactMap { plot(id: $0) }
         let landProceeds = store.acquisition == .purchase ? storePlots.reduce(0) { $0 + $1.price } : 0
-        let equipmentProceeds = (store.type.buildCost + store.facilityInvestment) * 3 / 10
+        let equipmentProceeds = (store.type.buildCost + store.facilityInvestment)
+            * GameTuning.StoreCosts.closingBuildingRecoveryTenths / 10
         let returned = auctionConsignments.filter { $0.storeID == storeID }.map(\.vehicle)
         auctionConsignments.removeAll { $0.storeID == storeID }
-        let inventoryProceeds = (store.inventory + returned).reduce(0) { $0 + $1.averageCost * $1.count * 8 / 10 }
+        let inventoryProceeds = (store.inventory + returned).reduce(0) {
+            $0 + $1.averageCost * $1.count * GameTuning.StoreCosts.closingInventoryRecoveryTenths / 10
+        }
         let proceeds = landProceeds + equipmentProceeds + inventoryProceeds
         cash += proceeds
         finance.investingCF += landProceeds + equipmentProceeds
@@ -268,7 +271,10 @@ extension GameEngine {
         )
         let added = footprint.filter { !existingIDs.contains($0.id) }
         let constructionBase = demolitionCost(for: added)
-            + max(600, max(0, newType.buildCost - store.type.buildCost) * 65 / 100)
+            + max(
+                GameTuning.StoreCosts.renovationMinimumCost,
+                max(0, newType.buildCost - store.type.buildCost) * GameTuning.StoreCosts.renovationPercentOfBuildCostGap / 100
+            )
         let addedRent = store.acquisition == .lease ? added.reduce(0) { $0 + $1.monthlyRent } : 0
         let addedOverhead = Double(newType.monthlyFixedCost - store.type.monthlyFixedCost)
             * economicCostMultipliers.storeOverhead
