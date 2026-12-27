@@ -8,8 +8,9 @@ enum GameTuning {
     enum Visits {
         /// 比較だけで終える客の重み。競合がいない地区でも全員が来店するわけではない。
         static let deferredVisitWeight = 0.35
-        /// 見込みで使う、商圏の計算上の来客のうち実際に来店する割合。希望の車がない客や口コミを見てやめる客がいる。
+        /// 投資の試算と区画の比較で使う、商圏の計算上の来客のうち実際に来店する割合。
         /// バランス検証の1年目の記録では、在庫10台前後の店で0.41〜0.67（地区ごとの平均）だった。
+        /// 4週間の見通しは、客の希望と品ぞろえから来店を計算するので使わない（`expectedWeeklyBuyerArrivals`）。
         static let visitRealization = 0.5
 
         /// 品ぞろえの集客。基準の台数までは等倍で、増やすほど伸びは小さくなる。
@@ -104,11 +105,15 @@ enum GameTuning {
         static let forecastBaseChance = 0.64
         static let forecastMinimumChance = 0.30
         static let forecastMaximumChance = 0.90
-        static let forecastReputationEffect = 0.10
         static let forecastLowMargin = 0.08
         static let forecastHighMargin = 0.10
         /// 在庫と客の希望が合う割合。商談が少ないうちは、この値に寄せる。
         static let forecastNeutralFit = 0.40
+        /// 4週間の見通しで、1台ごとの粗利の振れを幅に入れる倍率。正規分布で8割が入る幅。
+        static let forecastGrossSpread = 1.28
+        /// 販売の記録が少ないうちの、1台ごとの粗利の振れ（標準偏差）。売値に対する割合。
+        /// 毎週の記録のテスト（3社、1年目の152台）では、会社ごとに0.16〜0.25、全体で0.20だった。
+        static let forecastGrossSpreadShareOfPrice = 0.20
         /// 出店と大型化の試算の、来店1人あたりの成約率。実績が短いうちは、この週数分だけ混ぜる。
         static let forecastVisitChance = 0.18
         static let forecastVisitChanceBlendWeeks: Double = 4
@@ -178,15 +183,6 @@ enum GameTuning {
         static let confidentSellerChance = 0.15
 
         // 見込みだけで使う目安。
-        /// 店に在庫も入庫予定もないときの、仕入れの標準額に対する売値の倍率。粗利は売値の5分の1とみる。
-        static let forecastRetailMultiplierWithoutStock = 1.35
-        static let forecastGrossDivisorWithoutStock = 5
-        static let forecastMinimumGross = 10
-        /// 入庫待ちの車の、仕入れ値に対する売値の倍率と、最低の粗利。
-        static let forecastIncomingRetailMultiplier = 1.30
-        static let forecastIncomingMinimumGross = 8
-        /// 改装した車1台の粗利は、普通の車の何倍か。
-        static let forecastCustomizedGrossMultiplier = 1.14
         /// 実績も在庫もないときの1台の粗利は、平均の仕入れ値の4分の1とみる。
         static let forecastGrossDivisorOfStockCost = 4
         /// 出店画面の「月に何台売れば黒字か」の計算。店と土地のほかにかかる月の費用と、1台の粗利。
@@ -195,6 +191,21 @@ enum GameTuning {
         /// 土地を買ったときの月の負担は、土地代の360分の1とみる。
         static let breakEvenLandPriceDivisor = 360
         static let breakEvenMinimumLandMonthlyCost = 12
+    }
+
+    /// 投資の試算で、自社の実績がまだ足りないときに使う目安。根拠は1回目の長期検証（2026-12-26の10シード、10年）。
+    enum InvestmentForecast {
+        /// 実績に混ぜる目安の重み。何週分とみるか。
+        static let guideBlendWeeks: Double = 4
+        /// 計画した台数のうち、ふだん並んでいる割合。出店と大型化の33回で、実際の台数は計画の42〜78%、中央値が63%だった。
+        static let stockFillRate = 0.63
+        /// 在庫1台を1か月持つごとに、売れ残りの出品で失う額。社長が売買した年の中央値。
+        static let consignmentLossPerStockedCar = 8.4
+        /// 社長が売るときの値引き。商談で選べる3つ（0%、3%、7%）の真ん中とみる。社員は値引きをしない。
+        static let ownerDiscountRate = Closing.strategyDiscountRate.smallDiscount
+        /// 店頭で1台売るごとのクレーム費。店で買い取った車は、隠れた問題の出やすさと補償の割合から平均4.8万円。
+        /// 会場で落札した車には起きないので、買取が半分とみる。
+        static let claimCostPerSale = 2.4
     }
 
     enum Payroll {
@@ -245,8 +256,7 @@ enum GameTuning {
         /// 在庫セールの宣伝費。最低額と、展示できる台数1台ごとの額の、大きいほう。
         static let saleCampaignMinimumCost = (ten: 120, fifteen: 180, twenty: 260)
         static let saleCampaignCostPerSlot = (ten: 8, fifteen: 12, twenty: 16)
-        /// 建物と設備は20年（240か月 = 960週）で償却する。見込みは月ごと、毎週の処理は週ごとに割る。
-        static let depreciationMonths = 240
+        /// 建物と設備は20年（960週）で償却する。
         static let depreciationWeeks = 960
         /// 店を閉めたとき、建物と設備の費用と、在庫の仕入れ値のうち、何割が戻るか。
         static let closingBuildingRecoveryTenths = 3
@@ -297,6 +307,8 @@ enum GameTuning {
         )
         static let orderRepairWork = 8
         static let orderClassicPriceLimit = 900
+        /// 専門店の試算で、投資の回収を調べる月数。10年。
+        static let paybackMonthLimit = 120
         static let orderMinimumMaterialCost = 20
         static let orderMinimumGross = 35
         /// 持ち込みの代金は材料費の何倍か。専門の準備度（0〜1）に応じて増える。

@@ -22,6 +22,40 @@ enum GrowthPlan: String, Codable, CaseIterable {
 
 /// 投資の判断と、そのときゲームが見せる試算。判断に使うのは、試算のうち在庫の積み増しにかかる資金だけ。
 /// 収支と回収月数は、実績と比べるために記録するだけで、判断には使わない。
+/// 投資の試算と実績を比べる、粗利と費用の項目。費用は、増えるほど大きい正の数。
+struct GrowthItems: Codable, Equatable {
+    /// 店頭、持ち込みの改造、固定客の整備の粗利。業者オークションへの出品は含まない。
+    var gross = 0
+    var commission = 0
+    var claims = 0
+    /// 家賃と、店と設備の維持費。
+    var premises = 0
+    var payroll = 0
+    var advertising = 0
+    var interest = 0
+    /// 業者オークションに出した車の損。
+    var consignmentLoss = 0
+
+    static let columns: [(name: String, path: WritableKeyPath<GrowthItems, Int> & Sendable)] = [
+        ("粗利", \.gross), ("歩合", \.commission), ("クレーム費", \.claims), ("家賃と維持費", \.premises),
+        ("人件費", \.payroll), ("広告費", \.advertising), ("利息", \.interest), ("出品損", \.consignmentLoss)
+    ]
+
+    /// 粗利から費用をすべて引いた額。
+    var net: Int { gross * 2 - Self.columns.reduce(0) { $0 + self[keyPath: $1.path] } }
+
+    /// 2つの週の並びの同じ期間の差を、1か月あたりに直す。
+    static func monthlyGap(_ weeks: ArraySlice<GrowthItems>, over baseline: ArraySlice<GrowthItems>) -> GrowthItems? {
+        guard !weeks.isEmpty, weeks.count == baseline.count else { return nil }
+        var result = GrowthItems()
+        for (_, path) in columns {
+            let gap = weeks.reduce(0) { $0 + $1[keyPath: path] } - baseline.reduce(0) { $0 + $1[keyPath: path] }
+            result[keyPath: path] = Int((Double(gap) * 4 / Double(weeks.count)).rounded())
+        }
+        return result
+    }
+}
+
 struct GrowthInvestment: Codable, Equatable {
     struct Forecast: Codable, Equatable {
         var monthlyGain: Int
@@ -31,6 +65,9 @@ struct GrowthInvestment: Codable, Equatable {
         var paybackMonths: Int?
         /// 専門店だけ。認定までの見込み週数。
         var weeksToCertification: Int?
+        /// 試算が見込む台数。在庫がいつも埋まっているとはみない。
+        var expectedStock: Int
+        var items: GrowthItems
     }
 
     var turn: Int
@@ -51,6 +88,8 @@ struct GrowthInvestment: Codable, Equatable {
     var actualStock: Double?
     /// 次の投資か検証の終わりまでに、「何も広げない型」との差が月にどれだけ開いたか。
     var actualMonthlyGain: Int?
+    /// 同じ期間の、同じ相手との差を、項目ごとに1か月あたりに直したもの。
+    var actualItems: GrowthItems? = nil
     /// 差の累計が、ここまでの投資額の合計に初めて届いた週。
     var recoveredTurn: Int?
 }
@@ -116,6 +155,31 @@ struct GrowthYear: Codable, Equatable {
     func average(_ total: Int) -> Double { weeks == 0 ? 0 : Double(total) / Double(weeks) }
 }
 
+/// ゲームが見せる「今後4週間の見通し」の幅と、その後の4週の実績。1つの店の分。
+struct GrowthForecastCheck: Codable, Equatable {
+    /// 見通しを出した週と、何店目か。創業店が1。
+    var turn: Int
+    var store: Int
+    var salesLow: Int
+    var salesHigh: Int
+    var profitLow: Int
+    var profitHigh: Int
+    /// 4週で店頭で売れた台数と、店の営業利益。
+    var sales = 0
+    var profit = 0
+    /// 営業利益のうち、業者オークションに出した車の損益。見通しは、この出品を見込まない。
+    var consignedProfit = 0
+
+    /// 幅に入れば0、幅より少なければ-1、多ければ1。
+    var salesSide: Int { Self.side(sales, salesLow, salesHigh) }
+    var profitSide: Int { Self.side(profit, profitLow, profitHigh) }
+
+    /// 1台あたりの粗利が赤字のときは、台数が多いほうの利益が低くなる。
+    private static func side(_ value: Int, _ first: Int, _ second: Int) -> Int {
+        value < min(first, second) ? -1 : value > max(first, second) ? 1 : 0
+    }
+}
+
 struct GrowthRun: Codable, Equatable {
     var seed: Int
     var plan: GrowthPlan
@@ -142,8 +206,12 @@ struct GrowthRun: Codable, Equatable {
     var postponed: [String: Int]
     var checkpoints: [GrowthCheckpoint]
     var yearly: [GrowthYear]
+    /// 4週ごと、店ごとの「今後4週間の見通し」と実績。
+    var forecasts: [GrowthForecastCheck]
     /// 週末ごとの営業の累計。現金−借入＋在庫と輸送中の車の仕入れ値＋これまでの投資額。
     var weeklyBalance: [Int]
+    /// 週ごとの、全店の粗利と費用。
+    var weeklyItems: [GrowthItems]
     var invariantViolations: [String]
 
     func emergencyLoans(throughYear year: Int = .max) -> Int {
@@ -206,6 +274,7 @@ final class GrowthStrategyRunner {
     private var invested = 0
     private var stockPlans: [StockPlan] = []
     private var balances: [Int] = []
+    private var items: [GrowthItems] = []
     private var operatingProfits: [Int] = []
     private var managers: [GrowthManagerPlacement] = []
     private var secondStoreTurn: Int?
@@ -215,6 +284,9 @@ final class GrowthStrategyRunner {
     private var postponed: [String: Int] = [:]
     private var checkpoints: [GrowthCheckpoint] = []
     private var years: [GrowthYear] = []
+    private var forecasts: [GrowthForecastCheck] = []
+    /// 実績がまだ4週分そろっていない見通し。
+    private var openForecasts: [(storeID: UUID, check: GrowthForecastCheck)] = []
     private let owner: OwnerOperations
     private let prepare: ((GameEngine) -> Void)?
 
@@ -258,7 +330,10 @@ final class GrowthStrategyRunner {
             state.maximumDebt = max(state.maximumDebt, game.debt)
             Shared.handleEmergency(game: game, strategy: .adaptive, state: &state)
             stockNewStores()
-            if game.turn.isMultiple(of: 4) { runMonthlyOperations() }
+            if game.turn.isMultiple(of: 4) {
+                runMonthlyOperations()
+                recordForecasts()
+            }
             let visitors = game.buyerLeads.count
             let ownerWorks = !isDelegated
             if ownerWorks { owner.runWeek() }
@@ -272,6 +347,7 @@ final class GrowthStrategyRunner {
                 break
             }
             recordWeek()
+            recordForecastResults()
             recordYear(
                 visitors: visitors, waiting: ownerWorks ? owner.waitingCustomers.last ?? 0 : 0, consigned: consigned
             )
@@ -597,7 +673,13 @@ final class GrowthStrategyRunner {
             pessimisticGain: forecast.pessimistic.monthlyGain,
             optimisticGain: forecast.optimistic.monthlyGain,
             paybackMonths: forecast.expected.paybackMonths,
-            weeksToCertification: weeksToCertification
+            weeksToCertification: weeksToCertification,
+            expectedStock: forecast.expectedStock,
+            items: GrowthItems(
+                gross: Int(forecast.addedMonthlyGross.rounded()), commission: Int(forecast.commission.rounded()),
+                claims: Int(forecast.claims.rounded()), premises: forecast.premisesCost, payroll: forecast.payroll,
+                advertising: forecast.advertising, interest: forecast.interest, consignmentLoss: forecast.consignmentLoss
+            )
         )
     }
 
@@ -663,6 +745,7 @@ final class GrowthStrategyRunner {
         let report = game.lastReport
         operatingProfits.append(report?.operatingProfit ?? 0)
         balances.append(game.cash - game.debt + stockValue + invested)
+        items.append(report.map(weeklyItems) ?? GrowthItems())
         weeks.append(GrowthWeekLine(
             turn: game.turn, cash: game.cash, debt: game.debt,
             inventory: game.stores.reduce(0) { $0 + $1.inventoryCount },
@@ -702,6 +785,51 @@ final class GrowthStrategyRunner {
                 checkpoints.remove(at: checkpoints.count - 2)
             }
         }
+    }
+
+    private func weeklyItems(of report: MonthlyReport) -> GrowthItems {
+        let consignedProfit = report.vehicleTransactions.reduce(0) { total, transaction in
+            guard case .sale(_, _, _, _, _, _, _, _, let count, let detail) = transaction, detail.channel == "AA出品" else { return total }
+            return total + detail.grossProfit * count
+        }
+        let commission = game.stores.flatMap(\.employees).reduce(0) { $0 + $1.lastWeekPerformance.commission }
+        return GrowthItems(
+            gross: report.grossProfit - consignedProfit, commission: commission, claims: report.customerClaims,
+            premises: report.rent + report.fixedCosts, payroll: report.personnel - commission,
+            advertising: report.advertising, interest: report.interest, consignmentLoss: -consignedProfit
+        )
+    }
+
+    /// 月の運営を決めた後、その週の売買を始める前の見通しを控える。読むだけなので、自動プレイヤーの動きは変わらない。
+    private func recordForecasts() {
+        openForecasts = game.stores.enumerated().compactMap { index, store in
+            game.fourWeekForecast(for: store.id).map {
+                (store.id, GrowthForecastCheck(
+                    turn: game.turn, store: index + 1, salesLow: $0.salesLow, salesHigh: $0.salesHigh,
+                    profitLow: $0.operatingProfitLow, profitHigh: $0.operatingProfitHigh
+                ))
+            }
+        }
+    }
+
+    private func recordForecastResults() {
+        guard let report = game.lastReport else { return }
+        for index in openForecasts.indices {
+            let storeID = openForecasts[index].storeID
+            openForecasts[index].check.profit += report.storeResults.first { $0.storeID == storeID }?.operatingProfit ?? 0
+            for case .sale(_, _, let seller, _, _, _, _, _, let count, let detail) in report.vehicleTransactions
+            where seller == storeID {
+                if detail.channel == "AA出品" {
+                    openForecasts[index].check.consignedProfit += detail.grossProfit * count
+                } else {
+                    openForecasts[index].check.sales += count
+                }
+            }
+        }
+        // 途中で倒産して4週に満たない分は、比べない。
+        guard game.turn.isMultiple(of: 4) else { return }
+        forecasts += openForecasts.map(\.check)
+        openForecasts = []
     }
 
     private func recordYear(visitors: Int, waiting: Int, consigned: Int) {
@@ -766,7 +894,8 @@ final class GrowthStrategyRunner {
                 : Double(ledger.acquisitionsBySource[ProcurementSource.networkAuction.rawValue] ?? 0) / Double(bought),
             bestTwelveWeekProfit: operatingProfits.count < 12 ? nil
                 : (12...operatingProfits.count).map { operatingProfits[($0 - 12)..<$0].reduce(0, +) }.max(),
-            postponed: postponed, checkpoints: checkpoints, yearly: years, weeklyBalance: balances,
+            postponed: postponed, checkpoints: checkpoints, yearly: years, forecasts: forecasts, weeklyBalance: balances,
+            weeklyItems: items,
             invariantViolations: state.invariantViolations
         )
     }
@@ -816,6 +945,10 @@ extension GrowthRun {
             let end = index + 1 < investments.count ? min(weeks, investments[index + 1].turn) : weeks
             guard end - start >= 4 else { continue }
             investments[index].actualMonthlyGain = Int((Double(gaps[end] - gaps[start]) * 4 / Double(end - start)).rounded())
+            guard end <= min(weeklyItems.count, baseline.weeklyItems.count) else { continue }
+            investments[index].actualItems = GrowthItems.monthlyGap(
+                weeklyItems[start..<end], over: baseline.weeklyItems[start..<end]
+            )
         }
     }
 
@@ -954,6 +1087,8 @@ extension GrowthStrategyReport {
             }
         }
 
+        lines += itemLines()
+        lines += forecastLines(for: plans)
         lines += [
             "",
             "## 戦略ごとの節目",
@@ -1019,6 +1154,75 @@ extension GrowthStrategyReport {
                 Self.emergencyLoans(owners, by: number) + " → " + Self.emergencyLoans(staff, by: number),
                 cell { Double($0.maximumDebt) }
             ]
+            lines.append("| " + cells.joined(separator: " | ") + " |")
+        }
+        return lines
+    }
+
+    /// 「今後4週間の見通し」の幅に、実績が入った割合。
+    /// 試算が外れたとき、粗利と費用のどの項目がずれたのかを見る。
+    private func itemLines() -> [String] {
+        var lines = [
+            "",
+            "## 投資の試算と実績の、項目ごとの差",
+            "",
+            "どの欄も「試算 → 実績」で、1か月あたり。実績は、上の表と同じ期間の「何も広げない型」との差。費用は、増えるほど大きい正の数。",
+            "その他は、実績の月の収支のうち、項目の合計で説明できない残り。代金を受け払いする時期のずれなどが入る。",
+            "在庫は、投資した店の計画の台数と、試算が見込んだ台数。",
+            "",
+            "| 型 | シード | 週 | 内容 | 在庫（計画→見込み） | " + GrowthItems.columns.map(\.name).joined(separator: " | ") + " | 収支 | その他 |",
+            "|---|---:|---:|---|---:|" + String(repeating: "---:|", count: GrowthItems.columns.count + 2)
+        ]
+        for run in runs {
+            for item in run.investments {
+                guard let forecast = item.forecast else { continue }
+                func cell(_ expected: Int, _ actual: Int?) -> String { "\(expected) → \(actual.map(String.init) ?? "—")" }
+                let columns = GrowthItems.columns.map { column in
+                    cell(forecast.items[keyPath: column.path], item.actualItems?[keyPath: column.path])
+                }
+                let rest = item.actualMonthlyGain.flatMap { gain in item.actualItems.map { gain - $0.net } }
+                let cells = [
+                    run.plan.displayName, "\(run.seed)", "\(item.turn)", item.title,
+                    item.assumedStock.map { "\($0) → \(forecast.expectedStock)" } ?? "—"
+                ] + columns + [cell(forecast.monthlyGain, item.actualMonthlyGain), rest.map(String.init) ?? "—"]
+                lines.append("| " + cells.joined(separator: " | ") + " |")
+            }
+        }
+        return lines
+    }
+
+    private func forecastLines(for plans: [GrowthPlan]) -> [String] {
+        var lines = [
+            "",
+            "## 「今後4週間の見通し」と、その後4週の実績",
+            "",
+            "4週ごとに、店ごとの見通しの幅を控え、その後4週の実績と比べた。目標は、台数も営業利益も、幅に入る割合が70%以上。",
+            "見通しは、その時点の在庫と入庫予定のまま続けたときの数字で、その後の仕入れ、投資、業者オークションへの出品は見込まない。",
+            "台数は店頭で売れた分だけで、業者オークションに出した車は含まない。営業利益は、出品の損益も含む店の実績。",
+            "真ん中は、幅の下限と上限の平均。真ん中と実績は、どちらも中央値。",
+            "",
+            "| 型 | 比べた数 | 台数：幅に入った | 幅より少ない | 幅より多い | 真ん中 → 実績 | 営業利益：幅に入った | 幅より少ない | 幅より多い | 真ん中 → 実績 | うち出品の損益（平均） |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+        ]
+        for plan in plans {
+            let checks = runs.filter { $0.plan == plan }.flatMap(\.forecasts)
+            guard !checks.isEmpty else { continue }
+            func shares(_ side: KeyPath<GrowthForecastCheck, Int>) -> [String] {
+                [0, -1, 1].map { value in
+                    let count = checks.filter { $0[keyPath: side] == value }.count
+                    return String(format: "%.0f%%", Double(count) * 100 / Double(checks.count))
+                }
+            }
+            func medians(digits: Int, _ low: KeyPath<GrowthForecastCheck, Int>, _ high: KeyPath<GrowthForecastCheck, Int>,
+                         _ actual: KeyPath<GrowthForecastCheck, Int>) -> String {
+                let middle = Self.median(checks.map { Double($0[keyPath: low] + $0[keyPath: high]) / 2 })
+                return String(format: "%.\(digits)f → %.\(digits)f", middle, Self.median(checks.map { Double($0[keyPath: actual]) }))
+            }
+            let consigned = Double(checks.reduce(0) { $0 + $1.consignedProfit }) / Double(checks.count)
+            let cells = [plan.displayName, "\(checks.count)"]
+                + shares(\.salesSide) + [medians(digits: 1, \.salesLow, \.salesHigh, \.sales)]
+                + shares(\.profitSide) + [medians(digits: 0, \.profitLow, \.profitHigh, \.profit)]
+                + [String(format: "%.1f", consigned)]
             lines.append("| " + cells.joined(separator: " | ") + " |")
         }
         return lines

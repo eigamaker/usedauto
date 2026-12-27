@@ -1142,8 +1142,8 @@ final class LongTermSimulationRunner {
             return game.footprintPlots(startingAt: $0, type: .small, mode: .lease).count == 1
         }
         let ranked = candidates.sorted {
-            let left = game.estimatedSales(for: $0, type: .small, marketPolicy: policy).upperBound
-            let right = game.estimatedSales(for: $1, type: .small, marketPolicy: policy).upperBound
+            let left = game.expectedMonthlySales(for: $0, type: .small, marketPolicy: policy)
+            let right = game.expectedMonthlySales(for: $1, type: .small, marketPolicy: policy)
             return left == right ? $0.monthlyRent < $1.monthlyRent : left > right
         }
         guard let plot = ranked.first else { return }

@@ -111,6 +111,10 @@ final class GrowthStrategySimulationTests: XCTestCase {
             XCTAssertEqual(run.yearly[0].sales + run.yearly[0].consignedSales, run.checkpoints[0].cumulativeSales, name)
             XCTAssertGreaterThanOrEqual(run.yearly[0].consigned, run.yearly[0].consignedSales, name)
         }
+        // 見通しと実績は、4週ごとに営業中の店の数だけ控え、実績の台数は毎週の記録と合う。
+        XCTAssertEqual(baseline.forecasts.map(\.turn), Array(stride(from: 0, to: 60, by: 4)))
+        XCTAssertEqual(baseline.forecasts.reduce(0) { $0 + $1.sales }, baseline.yearly.reduce(0) { $0 + $1.sales })
+        XCTAssertTrue(Set(stores.forecasts.map(\.store)).isSuperset(of: [1, 2]))
         // 担当者を置かない型では、凍結したネットオークションから仕入れない。
         XCTAssertEqual(baseline.networkAuctionShare, 0)
         let markdown = GrowthStrategyReport(generatedAt: "", seeds: [1], years: 1, elapsedSeconds: 0, runs: runs).markdown()
@@ -188,6 +192,29 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertFalse(markdown.contains("| 社員まかせ | 0/2回の検証"), markdown)
     }
 
+    /// 「今後4週間の見通し」は、幅の端も入ったと数え、外れた向きを分けて出す。
+    func testReportCountsHowOftenTheForecastHeld() {
+        func check(sales: Int, profit: Int, consigned: Int = 0) -> GrowthForecastCheck {
+            GrowthForecastCheck(
+                turn: 0, store: 1, salesLow: 2, salesHigh: 4, profitLow: -100, profitHigh: 0,
+                sales: sales, profit: profit, consignedProfit: consigned
+            )
+        }
+        let run = Self.run(seed: 1, plan: .none, forecasts: [
+            check(sales: 2, profit: 0), check(sales: 4, profit: -102), check(sales: 1, profit: -200, consigned: -40), check(sales: 3, profit: 20)
+        ])
+        let markdown = GrowthStrategyReport(generatedAt: "", seeds: [1], years: 1, elapsedSeconds: 0, runs: [run]).markdown()
+        XCTAssertTrue(markdown.contains(
+            "| 何も広げない | 4 | 75% | 25% | 0% | 3.0 → 2.5 | 25% | 50% | 25% | -50 → -51 | -10.0 |"
+        ), markdown)
+
+        // 1台ごとに赤字なら、台数の多いほうの利益が低くなる。
+        let reversed = GrowthForecastCheck(
+            turn: 0, store: 1, salesLow: 1, salesHigh: 2, profitLow: -50, profitHigh: -80, sales: 1, profit: -60
+        )
+        XCTAssertEqual(reversed.profitSide, 0)
+    }
+
     func testInvestmentIsRecoveredWhenTheGapReachesTheCostSoFar() {
         func run(_ balance: [Int], _ investments: [GrowthInvestment] = []) -> GrowthRun {
             Self.run(seed: 1, plan: .stores, investments: investments, weeklyBalance: balance)
@@ -208,6 +235,41 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertEqual(result.investments.map(\.recoveredTurn), [7, 11, nil])
         XCTAssertEqual(result.investments.map(\.actualMonthlyGain), [40, nil, 40])
         XCTAssertEqual(result.netGain(over: baseline), 80 - 90)
+    }
+
+    /// 投資の後だけの、「何も広げない型」との差を、項目ごとに1か月あたりで並べる。
+    func testInvestmentIsComparedItemByItem() {
+        let quiet = GrowthItems(gross: 50, premises: 20, consignmentLoss: 10)
+        let busy = GrowthItems(gross: 90, commission: 4, premises: 45, payroll: 6, interest: 1, consignmentLoss: 5)
+        XCTAssertEqual(busy.net, 90 - 4 - 45 - 6 - 1 - 5)
+        let forecast = GrowthInvestment.Forecast(
+            monthlyGain: 60, pessimisticGain: 0, optimisticGain: 120, paybackMonths: 1, weeksToCertification: nil,
+            expectedStock: 8, items: GrowthItems(gross: 200, premises: 100, payroll: 40)
+        )
+        var result = Self.run(
+            seed: 1, plan: .stores,
+            investments: [GrowthInvestment(
+                turn: 4, title: "2店目を出店", cost: 30, loan: 0, addedMonthlyCost: 0, addedStockCost: 0, unfilledStockCost: 0,
+                forecast: forecast, assumedStock: 12, stockLabel: "店頭", actualStock: nil, actualMonthlyGain: nil, recoveredTurn: nil
+            )],
+            weeklyBalance: (1...12).map { max(0, $0 - 4) * 20 },
+            weeklyItems: Array(repeating: quiet, count: 4) + Array(repeating: busy, count: 8)
+        )
+        let baseline = Self.run(
+            seed: 1, plan: .none, weeklyBalance: Array(repeating: 0, count: 12), weeklyItems: Array(repeating: quiet, count: 12)
+        )
+        result.compare(with: baseline)
+        XCTAssertEqual(result.investments[0].actualItems, GrowthItems(
+            gross: 160, commission: 16, premises: 100, payroll: 24, interest: 4, consignmentLoss: -20
+        ))
+
+        let markdown = GrowthStrategyReport(
+            generatedAt: "", seeds: [1], years: 1, elapsedSeconds: 0, runs: [baseline, result]
+        ).markdown()
+        // 週に20ずつ開く差は月80。項目の合計は36なので、残りの44がその他。
+        XCTAssertTrue(markdown.contains(
+            "| 1 | 4 | 2店目を出店 | 12 → 8 | 200 → 160 | 0 → 16 | 0 → 0 | 100 → 100 | 40 → 24 | 0 → 0 | 0 → 4 | 0 → -20 | 60 → 80 | 44 |"
+        ))
     }
 
     /// 投資額と支出3か月分のほかに、増える展示枠を埋める資金も要る。
@@ -234,13 +296,15 @@ final class GrowthStrategySimulationTests: XCTestCase {
 
     private static func run(
         seed: Int, plan: GrowthPlan, bankrupt: Bool = false, investments: [GrowthInvestment] = [],
-        yearly: [GrowthYear] = [], weeklyBalance: [Int] = []
+        yearly: [GrowthYear] = [], forecasts: [GrowthForecastCheck] = [], weeklyBalance: [Int] = [],
+        weeklyItems: [GrowthItems] = []
     ) -> GrowthRun {
         GrowthRun(
             seed: seed, plan: plan, foundingDistrict: "", specialty: nil, requestedWeeks: 48, completedWeeks: 48,
             bankrupt: bankrupt, minimumCash: 0, maximumDebt: 0, investments: investments, managers: [],
             secondStoreTurn: nil, certifiedTurn: nil, workshopOpened: nil, customersCoveredCost: nil,
-            networkAuctionShare: 0, bestTwelveWeekProfit: nil, postponed: [:], checkpoints: [], yearly: yearly, weeklyBalance: weeklyBalance,
+            networkAuctionShare: 0, bestTwelveWeekProfit: nil, postponed: [:], checkpoints: [], yearly: yearly,
+            forecasts: forecasts, weeklyBalance: weeklyBalance, weeklyItems: weeklyItems,
             invariantViolations: []
         )
     }

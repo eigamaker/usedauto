@@ -66,8 +66,30 @@ extension GameEngine {
         }
     }
 
-    var weeklyInterestExpense: Int {
-        max(0, Int((Double(debt) * effectiveAnnualBorrowingRatePercent / 100 / 52).rounded()))
+    /// 月額のうち、今週に計上する分。4で割った余りは月の初めの週に1ずつ足し、1か月の合計を月額にそろえる。
+    func weeklyShare(ofMonthly amount: Int) -> Int {
+        amount / 4 + (weekOfMonth <= amount % 4 ? 1 : 0)
+    }
+
+    /// 1か月に払う店の維持費。物価の指数で上下する。
+    func monthlyOverheadCost(for store: Store) -> Int {
+        Int((Double(store.overheadMonthlyCost) * economicCostMultipliers.storeOverhead).rounded())
+    }
+
+    func monthlyRent(for store: Store) -> Int {
+        store.acquisition == .lease ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent } : 0
+    }
+
+    /// 建物と設備を20年で償却する、今週からの費用。累計の差で割り振るので、端数が消えない。
+    func depreciationCost(of store: Store, weeks: Int = 1) -> Int {
+        let total = store.type.buildCost + store.facilityInvestment
+        let periods = GameTuning.StoreCosts.depreciationWeeks
+        return total * (turn + weeks) / periods - total * turn / periods
+    }
+
+    /// 1か月に払う利息。1年は12か月（48週）。
+    func monthlyInterest(on debt: Int) -> Int {
+        max(0, Int((Double(debt) * effectiveAnnualBorrowingRatePercent / 100 / 12).rounded()))
     }
 
     private var borrowingLimitBeforeCredit: Int {
@@ -133,22 +155,20 @@ extension GameEngine {
         dispositionPlan: InventoryDispositionPlan
     ) {
         guard let store = stores.first(where: { $0.id == storeID }) else { return }
-        let baseRetail = plot(id: store.plotID).map {
-            vehicleRetailValue(modelID: modelID, category: category, modelYear: modelYear, mileage: mileage, quality: quality, in: $0.district)
-        } ?? max(unitCost, category.purchaseCost * 13 / 10)
-        let customizationCost: Int
-        let valueMultiplier: Double
-        switch dispositionPlan.plannedProject {
-        case .camperConversion: customizationCost = Int(Double(unitCost) * 0.75); valueMultiplier = 1.65
-        case .refurbishment: customizationCost = Int(Double(unitCost) * 0.35); valueMultiplier = 1.42
-        case .streetTuning, .driftTuning, .circuitTuning: customizationCost = Int(Double(unitCost) * 0.30); valueMultiplier = 1.38
-        case .mobileSalesConversion, .kitchenCarConversion: customizationCost = Int(Double(unitCost) * 0.55); valueMultiplier = 1.55
-        case .wheelchairConversion, .liftSeatConversion: customizationCost = Int(Double(unitCost) * 0.38); valueMultiplier = 1.45
-        case .workConversion, .outdoorConversion: customizationCost = Int(Double(unitCost) * 0.22); valueMultiplier = 1.32
-        case .basicService, .repair: customizationCost = Int(Double(unitCost) * 0.12); valueMultiplier = 1.18
-        case nil: customizationCost = 0; valueMultiplier = 1
+        // 改造するつもりの車は、工房の見積もりと同じ費用と売値で見込む。
+        let plan = dispositionPlan.plannedProject.flatMap {
+            workshopProjectPreview(
+                for: InventoryBatch(
+                    modelID: modelID, category: category, count: 1, averageCost: unitCost, quality: quality,
+                    modelYear: modelYear, mileage: mileage, acquiredTurn: turn
+                ),
+                in: store, kind: $0, grade: dispositionPlan.plannedGrade
+            )
         }
-        let expectedSale = Int(Double(baseRetail) * valueMultiplier)
+        let customizationCost = plan?.cost ?? 0
+        let expectedSale = plan?.projectedSalePrice ?? plot(id: store.plotID).map {
+            vehicleRetailValue(modelID: modelID, category: category, modelYear: modelYear, mileage: mileage, quality: quality, in: $0.district)
+        } ?? unitCost
         pendingVehicleTransactions.append(.acquisition(
             id: UUID(), turn: turn, storeID: storeID, storeName: store.name,
             modelID: modelID, category: category,

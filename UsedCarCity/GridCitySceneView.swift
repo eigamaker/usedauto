@@ -2585,7 +2585,7 @@ private final class GridCitySceneController {
         case .growth:
             value = (game.district(for: plot).growthRate - 0.96) / 0.12
         case .profit:
-            value = game.profitabilityScore(for: plot) / 4.0
+            value = game.profitabilityScore(for: plot)
         }
         return UIColor.heatMap(min(1, max(0, value)))
     }

@@ -1378,7 +1378,7 @@ extension GameEngine {
                         quality: vehicleState.condition.restoredForRetail.quality,
                         in: $0
                     )
-                }.min() ?? category.purchaseCost * 13 / 10
+                }.min() ?? standardRetailPrice(of: category)
                 var repair = estimatedSourcingRepairCost(
                     category: category,
                     fault: vehicleState.fault,
@@ -1402,7 +1402,7 @@ extension GameEngine {
                             quality: vehicleState.condition.restoredForRetail.quality,
                             in: $0
                         )
-                    }.min() ?? category.purchaseCost * 13 / 10
+                    }.min() ?? standardRetailPrice(of: category)
                     repair = estimatedSourcingRepairCost(
                         category: category,
                         fault: vehicleState.fault,
@@ -1558,7 +1558,7 @@ extension GameEngine {
                     quality: vehicleState.condition.restoredForRetail.quality,
                     in: $0
                 )
-            }.min() ?? category.purchaseCost * 13 / 10
+            }.min() ?? standardRetailPrice(of: category)
             // 流通補充枠は検査済みで、最安地域の想定小売に対して2〜10%の粗利を残す。
             // 機会枠は従来どおり状態リスクと上振れ余地を併せ持つ。
             let reserveMargin = kind == .flowStock

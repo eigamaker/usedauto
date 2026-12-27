@@ -72,6 +72,14 @@ private struct FourWeekForecastCard: View {
                 Text("営業利益には、固定客の車検・点検・修理の粗利 約\(forecast.serviceGrossProfit.currency)を含みます。")
                     .font(.caption.bold()).foregroundStyle(GameTheme.navy)
             }
+            if forecast.consignmentLoss > 0 || forecast.plannedPurchases > 0 {
+                Text([
+                    forecast.consignmentLoss > 0 ? "売れ残りを業者オークションへ出すときの損 約\(forecast.consignmentLoss.currency)を引いています。" : nil,
+                    forecast.plannedPurchases > 0 ? "仕入れ担当が今の指示のまま仕入れる 約\(forecast.plannedPurchases)台を含みます。" : nil
+                ].compactMap { $0 }.joined())
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Label(forecast.bottleneck, systemImage: "arrow.triangle.branch")
                 .font(.caption.bold())
                 .foregroundStyle(forecast.bottleneck.contains("均衡") || forecast.bottleneck.contains("ありません") ? GameTheme.teal : GameTheme.orange)
