@@ -441,13 +441,14 @@ extension GameEngine {
     /// 月額広告0〜500で集客係数0.80〜1.60。広告投資の差が来客へ明確に表れる。
     func advertisingAttractionFactor(_ advertising: Int) -> Double {
         let effectiveAdvertising = Double(advertising) / economicCostMultipliers.advertising
-        return 0.80 + 0.80 * min(1, max(0, effectiveAdvertising / 500))
+        return GameTuning.Visits.attractionWithoutAdvertising
+            + GameTuning.Visits.advertisingMaximumLift * min(1, max(0, effectiveAdvertising / GameTuning.Visits.monthlyAdvertisingForMaximumLift))
     }
 
     func facilityMarketFactor(_ store: Store) -> Double {
-        1 + min(0.24, Double(store.facilities.count) * 0.06)
+        1 + min(GameTuning.Visits.facilityMaximumLift, Double(store.facilities.count) * GameTuning.Visits.liftPerFacility)
             // 固定客の紹介。50組で上限に届く。
-            + min(0.20, Double(store.customers.count) * 0.004)
+            + min(GameTuning.Visits.loyalCustomerMaximumLift, Double(store.customers.count) * GameTuning.Visits.liftPerLoyalCustomer)
     }
 
     func progressStoreProjects(notes: inout [String]) {

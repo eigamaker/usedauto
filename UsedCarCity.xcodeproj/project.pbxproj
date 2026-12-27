@@ -33,6 +33,7 @@
 		60F1C990E6F86BC93A2EACD1 /* GuideViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77CB0160CCC35CF15EF7592A /* GuideViews.swift */; };
 		70CF59CA7503A935AB0354C2 /* Art.scnassets in Resources */ = {isa = PBXBuildFile; fileRef = BD4CC3561EEB8A13D8261E08 /* Art.scnassets */; };
 		8754463E9946EB0A86194E0F /* GameEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DDFE7321A72E0E6D51F4DA4 /* GameEngine.swift */; };
+		3C71F679ED41531CA5DB6765 /* GameTuning.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0114482EB851BC4995325D7 /* GameTuning.swift */; };
 		F5047235C76833E64CE1BEA2 /* GameEngine+Forecasts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C9682FF7A2D846EC0BFB337 /* GameEngine+Forecasts.swift */; };
 		1E2ADED2905A41D3BF04725A /* GameEngine+Pricing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 431B6DEDC4A992539F744CAC /* GameEngine+Pricing.swift */; };
 		0F93B89B7702DDFD9D80E579 /* GameEngine+Economy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91830AA9247D6B8D060AA4D2 /* GameEngine+Economy.swift */; };
@@ -97,6 +98,7 @@
 		1FA4CC3DEDC94DD77917EFE0 /* BuildStoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildStoreView.swift; sourceTree = "<group>"; };
 		29E371A5C50C4931F99421AC /* UsedCarCityApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsedCarCityApp.swift; sourceTree = "<group>"; };
 		2DDFE7321A72E0E6D51F4DA4 /* GameEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameEngine.swift; sourceTree = "<group>"; };
+		D0114482EB851BC4995325D7 /* GameTuning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameTuning.swift"; sourceTree = "<group>"; };
 		6C9682FF7A2D846EC0BFB337 /* GameEngine+Forecasts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Forecasts.swift"; sourceTree = "<group>"; };
 		431B6DEDC4A992539F744CAC /* GameEngine+Pricing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Pricing.swift"; sourceTree = "<group>"; };
 		91830AA9247D6B8D060AA4D2 /* GameEngine+Economy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Economy.swift"; sourceTree = "<group>"; };
@@ -193,6 +195,7 @@
 				D06844586C7FBAE280FD0BF3 /* FacilityViews.swift */,
 				5B2A3A2DC8BD6E2140A16037 /* FinanceViews.swift */,
 				2DDFE7321A72E0E6D51F4DA4 /* GameEngine.swift */,
+				D0114482EB851BC4995325D7 /* GameTuning.swift */,
 				6C9682FF7A2D846EC0BFB337 /* GameEngine+Forecasts.swift */,
 				431B6DEDC4A992539F744CAC /* GameEngine+Pricing.swift */,
 				91830AA9247D6B8D060AA4D2 /* GameEngine+Economy.swift */,
@@ -353,6 +356,7 @@
 				8A44259A134B8A795274F32D /* FacilityViews.swift in Sources */,
 				DEBF92653182B2B29EB44F42 /* FinanceViews.swift in Sources */,
 				8754463E9946EB0A86194E0F /* GameEngine.swift in Sources */,
+				3C71F679ED41531CA5DB6765 /* GameTuning.swift in Sources */,
 				F5047235C76833E64CE1BEA2 /* GameEngine+Forecasts.swift in Sources */,
 				1E2ADED2905A41D3BF04725A /* GameEngine+Pricing.swift in Sources */,
 				0F93B89B7702DDFD9D80E579 /* GameEngine+Economy.swift in Sources */,

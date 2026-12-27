@@ -865,36 +865,38 @@ extension GameEngine {
 
     private func policyBuyerFactor(_ policy: StoreMarketPolicy, category: VehicleCategory?) -> Double {
         guard let category, !policy.priorityCategories.isEmpty else { return 1 }
-        return policy.priorityCategories.contains(category) ? 1.20 : 0.90
+        return policy.priorityCategories.contains(category)
+            ? GameTuning.Visits.buyerPriorityCategoryMultiplier.matching : GameTuning.Visits.buyerPriorityCategoryMultiplier.other
     }
 
     private func policyOriginFactor(_ policy: StoreMarketPolicy, origin: VehicleOrigin?) -> Double {
         guard let origin, !policy.priorityOrigins.isEmpty else { return 1 }
-        return policy.priorityOrigins.contains(origin) ? 1.20 : 0.90
+        return policy.priorityOrigins.contains(origin)
+            ? GameTuning.Visits.priorityOriginMultiplier.matching : GameTuning.Visits.priorityOriginMultiplier.other
     }
 
     private func facilityBuyerFactor(_ store: Store, category: VehicleCategory?, origin: VehicleOrigin? = nil, purpose: CustomerPurpose?) -> Double {
         var factor = 1.0
         if store.facilities.contains(.kidsSpace), purpose == .family {
-            factor *= 1.18
+            factor *= GameTuning.Visits.buyerFacilityMultiplier.kidsSpace
         }
         if store.facilities.contains(.corporateDesk), [.corporate, .work].contains(purpose) {
-            factor *= 1.22
+            factor *= GameTuning.Visits.buyerFacilityMultiplier.corporateDesk
         }
         if store.facilities.contains(.importLounge), origin == .imported {
-            factor *= 1.18
+            factor *= GameTuning.Visits.buyerFacilityMultiplier.importLounge
         }
         return factor
     }
 
     private func facilitySellerFactor(_ store: Store, category: VehicleCategory, origin: VehicleOrigin? = nil) -> Double {
-        var factor = store.facilities.contains(.serviceWorkshop) ? 1.24 : 1.0
+        var factor = store.facilities.contains(.serviceWorkshop) ? GameTuning.Visits.sellerFacilityMultiplier.serviceWorkshop : 1.0
         if store.facilities.contains(.corporateDesk),
            [.kei, .compact, .sedan, .minivan, .pickup].contains(category) {
-            factor *= 1.42
+            factor *= GameTuning.Visits.sellerFacilityMultiplier.corporateDesk
         }
         if store.facilities.contains(.importLounge), origin == .imported {
-            factor *= 1.18
+            factor *= GameTuning.Visits.sellerFacilityMultiplier.importLounge
         }
         return factor
     }
@@ -911,7 +913,8 @@ extension GameEngine {
         if store.marketPolicy.priorityCategories.isEmpty {
             policyFactor = 1
         } else {
-            policyFactor = store.marketPolicy.priorityCategories.contains(category) ? 1.75 : 0.35
+            policyFactor = store.marketPolicy.priorityCategories.contains(category)
+                ? GameTuning.Visits.sellerPriorityCategoryMultiplier.matching : GameTuning.Visits.sellerPriorityCategoryMultiplier.other
         }
         return policyFactor * policyOriginFactor(store.marketPolicy, origin: origin)
             * facilitySellerFactor(store, category: category, origin: origin)
@@ -1813,13 +1816,18 @@ extension GameEngine {
                     let policyFit = store.marketPolicy.targetPurpose == buyerPurpose
                         || store.marketPolicy.priorityCategories.contains(desiredCategory ?? .compact)
                     nicheReadiness = matchingInventory > 0
-                        ? 1 + min(0.60, Double(matchingInventory) * 0.16)
-                        : (policyFit ? 0.32 : 0.05)
+                        ? 1 + min(GameTuning.Visits.nicheMaximumStockLift, Double(matchingInventory) * GameTuning.Visits.nicheLiftPerMatchingCar)
+                        : (policyFit
+                            ? GameTuning.Visits.nicheWithoutStockMultiplier.fittingPolicy : GameTuning.Visits.nicheWithoutStockMultiplier.otherPolicy)
                 } else {
-                    nicheReadiness = matchingInventory == 0 ? 0.65 : 1.18 + min(0.15, Double(matchingInventory) * 0.03)
+                    nicheReadiness = matchingInventory == 0
+                        ? GameTuning.Visits.standardWithoutStockMultiplier
+                        : GameTuning.Visits.standardWithStockMultiplier
+                            + min(GameTuning.Visits.standardMaximumStockLift, Double(matchingInventory) * GameTuning.Visits.standardLiftPerMatchingCar)
                 }
                 let repositioning = store.marketRepositioningWeeks > 0
-                    ? (store.marketRepositioningWeeks == 2 ? 0.60 : 0.80)
+                    ? (store.marketRepositioningWeeks == 2
+                        ? GameTuning.Visits.repositioningMultiplier.firstWeek : GameTuning.Visits.repositioningMultiplier.secondWeek)
                     : 1.0
                 let desiredKey = MarketSegmentKey(
                     district: kind,
@@ -1827,11 +1835,12 @@ extension GameEngine {
                     purpose: buyerPurpose ?? .general,
                     productKind: buyerProductKind ?? .standard
                 )
-                let referral = regionalNicheLeaderKey(for: store) == desiredKey ? 1.10 : 1.0
+                let referral = regionalNicheLeaderKey(for: store) == desiredKey ? GameTuning.Visits.regionalLeaderMultiplier : 1.0
                 let specialtyBrand = specialtyBrandAttractionMultiplier(for: store, key: desiredKey)
                 weight = visit
                     * buyerAttractionFactor(for: store, category: desiredCategory, purpose: buyerPurpose)
-                    * (store.marketPolicy.targetPurpose == buyerPurpose ? 1.18 : 0.92)
+                    * (store.marketPolicy.targetPurpose == buyerPurpose
+                        ? GameTuning.Visits.purposeMultiplier.matching : GameTuning.Visits.purposeMultiplier.other)
                     * nicheReadiness
                     * repositioning
                     * referral
@@ -1847,7 +1856,7 @@ extension GameEngine {
                 choices.append((.competitor, max(0.05, weight)))
             }
         }
-        let total = choices.reduce(deferredVisitWeight) { $0 + $1.weight }
+        let total = choices.reduce(GameTuning.Visits.deferredVisitWeight) { $0 + $1.weight }
         var cursor = marketRoll(seed: seed) * total
         for choice in choices {
             cursor -= choice.weight

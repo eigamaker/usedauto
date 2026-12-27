@@ -15,6 +15,7 @@ let package = Package(
             sources: [
                 "CityAssetCatalog.swift",
                 "GameEngine.swift",
+                "GameTuning.swift",
                 "GameEngine+Forecasts.swift",
                 "GameEngine+Pricing.swift",
                 "GameEngine+Economy.swift",

@@ -2255,7 +2255,11 @@ enum InventorySaleTier: Int, Codable, CaseIterable, Identifiable, Hashable {
     var name: String { "\(rawValue)%OFF" }
     var discountRate: Double { Double(rawValue) / 100 }
     var trafficMultiplier: Double {
-        switch self { case .ten: 1.60; case .fifteen: 2.00; case .twenty: 2.40 }
+        switch self {
+        case .ten: GameTuning.Visits.saleCampaignMultiplier.ten
+        case .fifteen: GameTuning.Visits.saleCampaignMultiplier.fifteen
+        case .twenty: GameTuning.Visits.saleCampaignMultiplier.twenty
+        }
     }
     var closeBonus: Double {
         switch self { case .ten: 0.08; case .fifteen: 0.12; case .twenty: 0.16 }

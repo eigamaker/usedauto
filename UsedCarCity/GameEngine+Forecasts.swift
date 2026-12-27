@@ -219,12 +219,14 @@ extension GameEngine {
 
     /// 品ぞろえの集客倍率。10台までは等倍で、増やすほど伸びは小さくなる（35台で約1.34倍、70台で約1.52倍）。
     private func assortmentAttraction(displayedStock count: Int) -> Double {
-        1 + 0.60 * (1 - exp(-Double(max(0, count - 10)) / 30))
+        1 + GameTuning.Visits.assortmentMaximumLift
+            * (1 - exp(-Double(max(0, count - GameTuning.Visits.assortmentBaseStock)) / GameTuning.Visits.assortmentStockScale))
     }
 
     /// 離れた地区の客に候補として見てもらえる度合い。30台を超えると広がり、60台で頭打ち。
     private func wideAreaReach(displayedStock count: Int) -> Double {
-        0.22 * min(1, Double(max(0, count - 30)) / 30)
+        GameTuning.Visits.wideAreaMaximumReach
+            * min(1, Double(max(0, count - GameTuning.Visits.wideAreaStartStock)) / GameTuning.Visits.wideAreaStockSpan)
     }
 
     func visitWeight(of entrant: MarketEntrant, in kind: DistrictKind) -> Double {
@@ -264,7 +266,7 @@ extension GameEngine {
                 among: operatingEntrants,
                 from: DistrictKind.allCases.filter { $0 != entrant.plot.district },
                 pool: typicalWeeklyBuyers
-            ) * visitRealization
+            ) * GameTuning.Visits.visitRealization
         )
     }
 
@@ -275,7 +277,7 @@ extension GameEngine {
                 $0 + competitorMarketWeight(competitor, plot: $1)
             }
         }
-        return playerWeight + rivalWeight + deferredVisitWeight
+        return playerWeight + rivalWeight + GameTuning.Visits.deferredVisitWeight
     }
 
     private func storeMarketWeight(_ entrant: MarketEntrant, for kind: DistrictKind) -> Double {
@@ -288,7 +290,7 @@ extension GameEngine {
         let campaign = store.inventorySaleCampaign?.tier.trafficMultiplier ?? 1
         let marketing = advertisingAttractionFactor(store.advertising)
             * employeeMarketingEfficiency(for: store.id, buyers: true)
-        let priceAppeal = 1 - (store.priceIndex - 1) * 1.35
+        let priceAppeal = 1 - (store.priceIndex - 1) * GameTuning.Visits.priceSensitivity
         let reviews = store.customerReviewAttraction(for: .buyer)
         return max(0.08, inventoryFit * facilityMarketFactor(store) * location * marketing * campaign * priceAppeal * reviews * competitiveStoreMarketFactor(in: plot.district))
     }
@@ -503,7 +505,8 @@ extension GameEngine {
 
         func outlook(_ store: Store, tier: Int, stock: Int) -> (orders: Double, sales: Double, isShorthanded: Bool) {
             // 用途が合い、専門の車が並ぶ店ほど選ばれやすい。客の行き先を決める計算と同じ倍率。
-            let appeal = 1.18 * (1 + min(0.60, Double(stock) * 0.16))
+            let appeal = GameTuning.Visits.purposeMultiplier.matching
+                * (1 + min(GameTuning.Visits.nicheMaximumStockLift, Double(stock) * GameTuning.Visits.nicheLiftPerMatchingCar))
             let localBuyers = nicheBuyers * visitShare * appeal / (1 + visitShare * (appeal - 1))
             let sales = min(
                 Double(stock),
@@ -547,7 +550,7 @@ extension GameEngine {
         let present = planningEntrants
         let visitors = present.reduce(0.0) {
             $0 + expectedWeeklyVisits(to: $1, among: present, pool: typicalWeeklyBuyers)
-        } * visitRealization
+        } * GameTuning.Visits.visitRealization
         let growth = GrowthForecast(
             investment: needsFacility ? shop.facility.installationCost : 0,
             weeks: 0,
@@ -912,7 +915,7 @@ extension GameEngine {
         after: [MarketEntrant]
     ) -> GrowthForecast {
         func visits(_ entrants: [MarketEntrant]) -> [Double] {
-            entrants.map { expectedWeeklyVisits(to: $0, among: entrants, pool: typicalWeeklyBuyers) * visitRealization }
+            entrants.map { expectedWeeklyVisits(to: $0, among: entrants, pool: typicalWeeklyBuyers) * GameTuning.Visits.visitRealization }
         }
         let visitsNow = visits(present)
         let visitsBefore = visits(before)
