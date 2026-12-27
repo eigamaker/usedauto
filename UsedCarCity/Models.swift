@@ -3723,9 +3723,9 @@ struct StorePurchasePolicy: Codable, Hashable {
     var modelIDs: Set<String>
 
     static let standard = StorePurchasePolicy(
-        weeklyBudget: 1_000,
+        weeklyBudget: GameTuning.StaffBuying.storePurchaseWeeklyBudget,
         spentBudget: 0,
-        minimumGrossProfit: 30,
+        minimumGrossProfit: GameTuning.StaffBuying.storePurchaseMinimumGross,
         categories: Set(VehicleCategory.allCases),
         modelIDs: []
     )

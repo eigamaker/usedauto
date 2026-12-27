@@ -365,4 +365,45 @@ enum GameTuning {
         /// 提携工場へ回した車検で店に残る紹介料。
         static let referralFee = 2
     }
+
+    enum StaffBuying {
+        /// 店頭買取の標準の方針。1週間の予算と、1台の最低の粗利。
+        static let storePurchaseWeeklyBudget = 1_000
+        static let storePurchaseMinimumGross = 30
+        /// 社員に任せたときに出す、標準の仕入れ指示。予算と、1台の最低の粗利。
+        static let instructionBudget = 1_000
+        static let instructionMinimumGross = 30
+
+        /// 店頭買取で残す粗利。売値に対する百分率で、同じ車種区分の在庫がない店とある店。
+        static let storePurchaseMarginPercent = (withoutSimilarStock: 20, withSimilarStock: 24)
+        /// 希望額のこの百分率より低い提示はしない。
+        static let minimumOfferPercent = 80
+        /// 同じ車がこの週数以上売れ残っている店は、買い取らない。
+        static let similarStockAgedWeeks = 8
+
+        /// 売主が応じる割合。店長や社長の交渉でも使う。
+        static let sellerAcceptBaseChance = 0.80
+        static let sellerAcceptMaximumChance = 0.92
+        static let sellerAcceptLossPerRetry = 0.10
+        static let sellerAcceptLossPerDiscount = 4.1
+        static let sellerAcceptLossPerRivalGap = 1.65
+        static let sellerAcceptRivalFactor = (minimum: 0.40, maximum: 1.04)
+
+        /// 仕入担当の能力がもっとも低いときと高いときの値。
+        static let negotiationEffect = (low: -0.12, high: 0.06)
+        static let discoveryRate = (low: 0.22, high: 0.82)
+        /// 売値の読みの不確かさとして、買値から差し引く割合。
+        static let priceReserveRate = (low: 0.07, high: 0.01)
+        /// 競合の入札の読みのうち、下から何割の位置まで追うか。
+        static let bidPercentile = (low: 0.45, high: 0.80)
+        static let stockJudgement = (low: 0.30, high: 0.95)
+        /// 落札の見込みがこの割合より低い車には入札しない。
+        static let minimumBidSuccessChance = 0.15
+
+        /// 同じ車種区分をそろえる台数。見込み客の人数に応じて増やす。
+        static let baseStockPerCategory = 2
+        static let maximumExtraStockPerCategory = 2
+        /// この金額より高い車は、資金を寝かせる分だけ優先度を下げる。
+        static let affordableUnitCost = 280.0
+    }
 }

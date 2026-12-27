@@ -289,7 +289,7 @@ extension GameEngine {
     }
 
     func employeeProcurementCloseAdjustment(_ employee: StoreEmployee) -> Double {
-        interpolatedEmployeeEffect(score: employee.procurementComposite, low: -0.12, high: 0.06)
+        interpolatedEmployeeEffect(score: employee.procurementComposite, low: GameTuning.StaffBuying.negotiationEffect.low, high: GameTuning.StaffBuying.negotiationEffect.high)
     }
 
     func employeeAppraisalAccuracyBonus(_ employee: StoreEmployee) -> Int {
@@ -475,7 +475,8 @@ extension GameEngine {
             stores[index].procurementControlMode = .employee
             if procurementInstructions(for: storeID).isEmpty {
                 _ = createProcurementInstruction(
-                    storeID: storeID, totalBudget: 1_000, minimumGrossProfit: 30, categories: Set(VehicleCategory.allCases)
+                    storeID: storeID, totalBudget: GameTuning.StaffBuying.instructionBudget,
+                    minimumGrossProfit: GameTuning.StaffBuying.instructionMinimumGross, categories: Set(VehicleCategory.allCases)
                 )
             }
         }
