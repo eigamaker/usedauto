@@ -177,7 +177,7 @@ extension GameEngine {
         let salesHigh = forecasts.reduce(0) { $0 + $1.salesHigh }
         let grossLow = forecasts.reduce(0) { $0 + $1.grossProfitLow }
         let grossHigh = forecasts.reduce(0) { $0 + $1.grossProfitHigh }
-        let interest = weeklyInterestExpense * 4
+        let interest = monthlyInterest(on: debt)
         let profitLow = forecasts.reduce(0) { $0 + $1.operatingProfitLow } - interest
         let profitHigh = forecasts.reduce(0) { $0 + $1.operatingProfitHigh } - interest
         let cashDeltaLow = forecasts.reduce(0) { $0 + ($1.endingCashLow - cash) } - interest

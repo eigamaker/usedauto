@@ -4886,6 +4886,31 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(advertising, 83)
     }
 
+    /// 利息も月の額を4週に割り振る。少ない借入でも0にならず、会社全体の見通しも同じ額を引く。
+    func testFourWeeksOfInterestAddUpToTheMonth() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        for debt in [0, 500, 3_000, 8_600] {
+            game.debt = debt
+            let monthly = game.monthlyInterest(on: debt)
+            XCTAssertEqual(Double(monthly), Double(debt) * game.effectiveAnnualBorrowingRatePercent / 1_200, accuracy: 0.501)
+            XCTAssertEqual((1...4).reduce(0) { sum, week in
+                game.weekOfMonth = week
+                return sum + game.weeklyShare(ofMonthly: monthly)
+            }, monthly)
+            let store = try XCTUnwrap(game.fourWeekForecast(for: game.stores[0].id))
+            XCTAssertEqual(store.operatingProfitHigh - game.companyFourWeekForecast.operatingProfitHigh, monthly)
+        }
+        XCTAssertGreaterThan(game.monthlyInterest(on: 500), 0)
+
+        game.debt = 3_000
+        game.weekOfMonth = 1
+        let expected = game.weeklyShare(ofMonthly: game.monthlyInterest(on: 3_000))
+        game.advanceWeek()
+        XCTAssertEqual(game.lastReport?.interest, expected)
+    }
+
     /// 競合も、広告費と設備費の月額を4週ですべて払う。
     func testCompetitorsPayTheirWholeMonthlyCosts() {
         let game = GameEngine()

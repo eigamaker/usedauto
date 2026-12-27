@@ -87,8 +87,9 @@ extension GameEngine {
         return total * (turn + weeks) / periods - total * turn / periods
     }
 
-    var weeklyInterestExpense: Int {
-        max(0, Int((Double(debt) * effectiveAnnualBorrowingRatePercent / 100 / 52).rounded()))
+    /// 1か月に払う利息。1年は12か月（48週）。
+    func monthlyInterest(on debt: Int) -> Int {
+        max(0, Int((Double(debt) * effectiveAnnualBorrowingRatePercent / 100 / 12).rounded()))
     }
 
     private var borrowingLimitBeforeCredit: Int {

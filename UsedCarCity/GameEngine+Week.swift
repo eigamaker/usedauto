@@ -189,7 +189,7 @@ extension GameEngine {
         ads += regional.advertising
 
         let fixed = stores.filter(\.isOperational).reduce(0) { $0 + weeklyShare(ofMonthly: monthlyOverheadCost(for: $1)) }
-        let interest = weeklyInterestExpense
+        let interest = weeklyShare(ofMonthly: monthlyInterest(on: debt))
         let operatingProfit = revenue - costOfSales - personnel - rent - ads - depreciation - fixed - interest - claimCosts
         var cashChange = revenueToCollect - personnel - rent - ads - fixed - interest - claimCosts
         cash += cashChange

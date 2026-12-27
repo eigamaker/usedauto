@@ -694,7 +694,7 @@ extension GameEngine {
                 * economicCostMultipliers.storeOverhead
             return subtotal + Int(fixed.rounded(.up)) + rent + store.advertising + monthlyPersonnelCost(for: store)
         }
-        return (monthlyOverhead + weeklyInterestExpense * 4) * 3 / 2
+        return (monthlyOverhead + monthlyInterest(on: debt)) * 3 / 2
     }
 
     var automaticProcurementFunds: Int {
