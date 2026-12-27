@@ -62,14 +62,13 @@ extension GameEngine {
             $0 + (district.demands[$1.category] ?? 0.55)
         } / Double(stocked.count)
         let location = plot.visibility * plot.access * plot.traffic
-        let advertisingLift = min(0.42, Double(store.advertising) / 520.0)
         return [
             ResultCause("日経平均 \(nikkeiAverageYen.formatted())円", (economicIndex - 1) * 5.0),
             ResultCause("中古車需要 \(marketDemandPercentage)%", (marketDemandIndex - 1) * 5.0),
             ResultCause("地域人口 \(district.population.formatted())人", (Double(district.population) / 70_000.0 - 1) * 3.0),
             ResultCause("販売客の口コミ", (store.customerReviewAttraction(for: .buyer) - 1) * 8.0),
             ResultCause("立地・交通", (location - 1) * 3.0),
-            ResultCause("広告・認知", (advertisingLift - 0.15) * 3.0),
+            ResultCause("広告・認知", (advertisingEffect(for: store) - 1) * 3.0),
             ResultCause(stocked.isEmpty ? "希望車種の在庫なし" : "地域需要と在庫", (inventoryDemand - 1) * 4.0),
             ResultCause("近隣競争", (marketShare(for: store) - 0.5) * 5.0)
         ]
@@ -397,7 +396,7 @@ extension GameEngine {
         }
         let demand = vehicleDemand(batch.category, in: plot.district)
         let demandEffect = (demand - 1) * GameTuning.Closing.demandEffect
-        let reputationEffect = (store.reputation - GameTuning.Closing.neutralReputation) * GameTuning.Closing.reputationEffect
+        let reputationEffect = reputationCloseAdjustment(for: store)
         let acceptance = vehicleAcceptance(lead: lead, batch: batch)
         let preferenceEffect = buyerPreferenceMatchEffect(lead: lead, batch: batch)
         let catalogEffect: Double
@@ -935,6 +934,11 @@ extension GameEngine {
         return adjustment
     }
 
+    /// 評判による成約率の増減。
+    func reputationCloseAdjustment(for store: Store) -> Double {
+        (store.reputation - GameTuning.Closing.neutralReputation) * GameTuning.Closing.reputationEffect
+    }
+
     func facilitySalesCloseBonus(
         for store: Store,
         category: VehicleCategory,
@@ -968,13 +972,19 @@ extension GameEngine {
         return costsByStore
     }
 
+    /// 社員運用の店で接客する社員。販売担当を腕の順に、最後に店長。
+    func salesHandlers(of store: Store) -> [StoreEmployee] {
+        guard store.salesControlMode == .employee else { return [] }
+        return store.employees
+            .filter { $0.assignment == .sales }
+            .sorted { $0.salesComposite > $1.salesComposite }
+            + store.employees.filter { $0.assignment == .manager }
+    }
+
     func resolveAutomaticSales(for storeIndex: Int) -> AutomaticSaleResult {
         guard stores.indices.contains(storeIndex), stores[storeIndex].salesControlMode == .employee else { return AutomaticSaleResult() }
         let storeID = stores[storeIndex].id
-        let handlers = stores[storeIndex].employees
-            .filter { $0.assignment == .sales }
-            .sorted { $0.salesComposite > $1.salesComposite }
-            + stores[storeIndex].employees.filter { $0.assignment == .manager }
+        let handlers = salesHandlers(of: stores[storeIndex])
         guard !handlers.isEmpty else { return AutomaticSaleResult() }
         var result = AutomaticSaleResult()
         let strategy: SaleNegotiationStrategy = .holdPrice
@@ -1068,7 +1078,7 @@ extension GameEngine {
                     result.cashCollected += realizedPrice
                 }
                 let grossProfit = realizedPrice - unitCost
-                let commission = max(0, grossProfit) * handler.commissionRate / 100
+                let commission = handler.commission(onGrossProfit: grossProfit)
                 result.sales += 1
                 result.revenue += realizedPrice
                 result.costOfSales += unitCost
@@ -1614,7 +1624,8 @@ extension GameEngine {
         grade: SpecialtyProductGrade,
         model: VehicleCatalogEntry,
         store: Store,
-        district: DistrictKind
+        district: DistrictKind,
+        ignoresTrends: Bool
     ) -> (cost: Int, work: Int, revenue: Int) {
         let rateAndWork: (Double, Int) = switch kind {
         case .streetTuning: (GameTuning.Specialty.orderMaterialRate.streetTuning, 5)
@@ -1644,7 +1655,7 @@ extension GameEngine {
             productKind: productKind
         )
         let readiness = specialtyReadiness(for: store, productKind: productKind)
-        let trend = segmentWillingnessFactor(for: key, store: store, productState: state, grade: grade)
+        let trend = segmentWillingnessFactor(for: key, store: store, productState: state, grade: grade, ignoresTrends: ignoresTrends)
         let revenue = max(
             materialCost + GameTuning.Specialty.orderMinimumGross,
             Int(Double(materialCost)
@@ -1702,7 +1713,8 @@ extension GameEngine {
         from pool: [VehicleCatalogEntry],
         store: Store,
         district: DistrictKind,
-        seed: Int
+        seed: Int,
+        ignoresTrends: Bool = false
     ) -> (model: VehicleCatalogEntry, kind: WorkshopProjectKind, grade: SpecialtyProductGrade, terms: (cost: Int, work: Int, revenue: Int)) {
         let model = pool[abs(seed) % pool.count]
         let kind = referralProjectKind(for: productKind, seed: seed)
@@ -1712,8 +1724,10 @@ extension GameEngine {
             purpose: productKind.customerPurpose,
             productKind: productKind
         )
-        let grade = requestedSpecialtyGrade(for: key, seed: seed + 809) ?? .low
-        return (model, kind, grade, customizationOrderTerms(kind: kind, grade: grade, model: model, store: store, district: district))
+        let grade = requestedSpecialtyGrade(for: key, seed: seed + 809, ignoresTrends: ignoresTrends) ?? .low
+        return (model, kind, grade, customizationOrderTerms(
+            kind: kind, grade: grade, model: model, store: store, district: district, ignoresTrends: ignoresTrends
+        ))
     }
 
     private func generateCustomerCustomizationOrders() {
@@ -1778,6 +1792,130 @@ extension GameEngine {
         case deferred
     }
 
+    /// 客1組が、その店を選ぶ重み。毎週の来店と、4週間の見通しの両方が使う。
+    private func buyerVisitWeight(
+        of store: Store, visitWeight visit: Double, in kind: DistrictKind, category desiredCategory: VehicleCategory?,
+        purpose buyerPurpose: CustomerPurpose?, productKind buyerProductKind: MarketProductKind?,
+        grade buyerGrade: SpecialtyProductGrade?
+    ) -> Double {
+        let matchingInventory = store.inventory.reduce(0) { total, batch in
+            guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved,
+                  desiredCategory == nil || batch.category == desiredCategory,
+                  buyerProductKind == nil || marketProductMatches(actual: marketProductKind(for: batch), desired: buyerProductKind!),
+                  gradeMatches(actual: batch.productGrade, desired: buyerGrade) else {
+                return total
+            }
+            return total + batch.count
+        }
+        let nicheReadiness: Double
+        if buyerProductKind?.isNiche == true {
+            let policyFit = store.marketPolicy.targetPurpose == buyerPurpose
+                || store.marketPolicy.priorityCategories.contains(desiredCategory ?? .compact)
+            nicheReadiness = matchingInventory > 0
+                ? 1 + min(GameTuning.Visits.nicheMaximumStockLift, Double(matchingInventory) * GameTuning.Visits.nicheLiftPerMatchingCar)
+                : (policyFit
+                    ? GameTuning.Visits.nicheWithoutStockMultiplier.fittingPolicy : GameTuning.Visits.nicheWithoutStockMultiplier.otherPolicy)
+        } else {
+            nicheReadiness = matchingInventory == 0
+                ? GameTuning.Visits.standardWithoutStockMultiplier
+                : GameTuning.Visits.standardWithStockMultiplier
+                    + min(GameTuning.Visits.standardMaximumStockLift, Double(matchingInventory) * GameTuning.Visits.standardLiftPerMatchingCar)
+        }
+        let repositioning = store.marketRepositioningWeeks > 0
+            ? (store.marketRepositioningWeeks == 2
+                ? GameTuning.Visits.repositioningMultiplier.firstWeek : GameTuning.Visits.repositioningMultiplier.secondWeek)
+            : 1.0
+        let desiredKey = MarketSegmentKey(
+            district: kind,
+            category: desiredCategory ?? .compact,
+            purpose: buyerPurpose ?? .general,
+            productKind: buyerProductKind ?? .standard
+        )
+        // 地域一番店の判定は、専門の車だけが対象。
+        let referral = desiredKey.productKind.isNiche && regionalNicheLeaderKey(for: store) == desiredKey
+            ? GameTuning.Visits.regionalLeaderMultiplier : 1.0
+        let specialtyBrand = specialtyBrandAttractionMultiplier(for: store, key: desiredKey)
+        return visit
+            * buyerAttractionFactor(for: store, category: desiredCategory, purpose: buyerPurpose)
+            * (store.marketPolicy.targetPurpose == buyerPurpose
+                ? GameTuning.Visits.purposeMultiplier.matching : GameTuning.Visits.purposeMultiplier.other)
+            * nicheReadiness
+            * repositioning
+            * referral
+            * specialtyBrand
+    }
+
+    /// 今の品ぞろえと方針のままなら、その店に1週間に来る客の数。週ごとの振れと季節はならす。
+    /// `ordinary` は普通の車を探す客、`specialty` は改造した車や旧車を探す客。
+    /// 客の希望の割合と店の選ばれ方は、毎週の `generateWeeklyCustomerLeads` と同じ計算を使う。
+    /// 車検を機に買い替える固定客は、時期が決まっているので `expectedReplacementVisits` で別に数える。
+    /// 方針を変えたときの姿を見積もるなら、変えた後の店を `changed` に渡す。
+    func expectedWeeklyBuyerArrivals(to storeID: UUID, changed: Store? = nil) -> (ordinary: Double, specialty: Double) {
+        guard let store = changed ?? stores.first(where: { $0.id == storeID }), store.isOperational else { return (0, 0) }
+        let entrants = stores.compactMap { $0.isOperational ? marketEntrant($0.id == storeID ? store : $0) : nil }
+        let local = DistrictKind.allCases.reduce(into: (ordinary: 0.0, specialty: 0.0)) { result, kind in
+            let visits = entrants.map { ($0.store, visitWeight(of: $0, in: kind)) }.filter { $0.1 > 0 }
+            guard visits.contains(where: { $0.0.id == storeID }) else { return }
+            let others = competitorBuyerWeights(in: kind).reduce(GameTuning.Visits.deferredVisitWeight, +)
+            @MainActor func share(_ category: VehicleCategory, _ purpose: CustomerPurpose, _ product: MarketProductKind, _ grade: SpecialtyProductGrade?) -> Double {
+                let weights = visits.map {
+                    (id: $0.0.id, weight: buyerVisitWeight(
+                        of: $0.0, visitWeight: $0.1, in: kind, category: category, purpose: purpose, productKind: product, grade: grade
+                    ))
+                }
+                let own = weights.first { $0.id == storeID }?.weight ?? 0
+                return own / weights.reduce(others) { $0 + $1.weight }
+            }
+            let nicheKinds = MarketProductKind.allCases.filter(\.isNiche)
+            let nicheShares = nicheKinds.map { baseNicheDemandShare(for: $0, in: kind) }
+            let categories = leadCategoryWeights(in: kind)
+            let categoryTotal = categories.reduce(0.0) { $0 + $1.1 }
+            let standard = categories.reduce(0.0) { total, item in
+                let purpose = customerPurposeShares(for: item.0)
+                return total + item.1 / categoryTotal * (
+                    purpose.share * share(item.0, purpose.main, .standard, nil)
+                        + (1 - purpose.share) * share(item.0, purpose.other, .standard, nil)
+                )
+            } * max(0, 1 - nicheShares.reduce(0, +))
+            let niche = zip(nicheKinds, nicheShares).reduce(0.0) { total, item in
+                let options = nicheCategories(for: item.0)
+                return total + options.reduce(0.0) { sum, category in
+                    let purpose = item.0.customerPurpose
+                    let key = MarketSegmentKey(district: kind, category: category, purpose: purpose, productKind: item.0)
+                    let grades = specialtyGradeDemandShares(for: key)
+                    let chosen = grades.isEmpty
+                        ? share(category, purpose, item.0, nil)
+                        : grades.reduce(0.0) { $0 + $1.value * share(category, purpose, item.0, $1.key) }
+                    return sum + categoryDemandWeight(category, among: options, in: kind) * activeTrendMultiplier(for: key) * chosen
+                } * item.1
+            }
+            result.ordinary += typicalWeeklyBuyers(in: kind) * standard
+            result.specialty += typicalWeeklyBuyers(in: kind) * niche
+        }
+        // 認定を受けた専門店には、その車を指名する客が決まった数だけ来る。
+        let destination = SpecialtyShop.allCases.reduce(0) { total, shop in
+            guard !store.certifiedSpecialties.isDisjoint(with: shop.productKinds),
+                  !referralModelPool(for: specialtyProduct(of: shop, at: store), store: store).isEmpty else { return total }
+            return total + max(0, specialtyProgress(for: store, shop: shop).tier)
+        }
+        return (local.ordinary, local.specialty + Double(destination))
+    }
+
+    private func competitorBuyerWeights(in kind: DistrictKind) -> [Double] {
+        competitors.flatMap { competitor in
+            competitor.plotIDs.compactMap { plot(id: $0) }.filter { $0.district == kind }
+                .map { max(0.05, competitorMarketWeight(competitor, plot: $0)) }
+        }
+    }
+
+    /// これから `weeks` 週のうちに車検の時期が来て、買い替えに来ると見込む固定客の数。
+    func expectedReplacementVisits(to store: Store, weeks: Int) -> Double {
+        store.customers.reduce(0.0) {
+            guard $1.inspectionTurn - turn <= weeks else { return $0 }
+            return $0 + store.inspectionReturnRate(hadCheckup: $1.hadCheckup) * $1.replacementRate
+        }
+    }
+
     private func assignedStore(
         in kind: DistrictKind,
         buyerPreference: BuyerVehiclePreference?,
@@ -1810,50 +1948,10 @@ extension GameEngine {
             } else {
                 let visit = visitWeight(of: entrant, in: kind)
                 guard visit > 0 else { continue }
-                let desiredCategory = buyerPreference?.category
-                let matchingInventory = store.inventory.reduce(0) { total, batch in
-                    guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved,
-                          desiredCategory == nil || batch.category == desiredCategory,
-                          buyerProductKind == nil || marketProductMatches(actual: marketProductKind(for: batch), desired: buyerProductKind!),
-                          gradeMatches(actual: batch.productGrade, desired: buyerGrade) else {
-                        return total
-                    }
-                    return total + batch.count
-                }
-                let nicheReadiness: Double
-                if buyerProductKind?.isNiche == true {
-                    let policyFit = store.marketPolicy.targetPurpose == buyerPurpose
-                        || store.marketPolicy.priorityCategories.contains(desiredCategory ?? .compact)
-                    nicheReadiness = matchingInventory > 0
-                        ? 1 + min(GameTuning.Visits.nicheMaximumStockLift, Double(matchingInventory) * GameTuning.Visits.nicheLiftPerMatchingCar)
-                        : (policyFit
-                            ? GameTuning.Visits.nicheWithoutStockMultiplier.fittingPolicy : GameTuning.Visits.nicheWithoutStockMultiplier.otherPolicy)
-                } else {
-                    nicheReadiness = matchingInventory == 0
-                        ? GameTuning.Visits.standardWithoutStockMultiplier
-                        : GameTuning.Visits.standardWithStockMultiplier
-                            + min(GameTuning.Visits.standardMaximumStockLift, Double(matchingInventory) * GameTuning.Visits.standardLiftPerMatchingCar)
-                }
-                let repositioning = store.marketRepositioningWeeks > 0
-                    ? (store.marketRepositioningWeeks == 2
-                        ? GameTuning.Visits.repositioningMultiplier.firstWeek : GameTuning.Visits.repositioningMultiplier.secondWeek)
-                    : 1.0
-                let desiredKey = MarketSegmentKey(
-                    district: kind,
-                    category: desiredCategory ?? .compact,
-                    purpose: buyerPurpose ?? .general,
-                    productKind: buyerProductKind ?? .standard
+                weight = buyerVisitWeight(
+                    of: store, visitWeight: visit, in: kind, category: buyerPreference?.category,
+                    purpose: buyerPurpose, productKind: buyerProductKind, grade: buyerGrade
                 )
-                let referral = regionalNicheLeaderKey(for: store) == desiredKey ? GameTuning.Visits.regionalLeaderMultiplier : 1.0
-                let specialtyBrand = specialtyBrandAttractionMultiplier(for: store, key: desiredKey)
-                weight = visit
-                    * buyerAttractionFactor(for: store, category: desiredCategory, purpose: buyerPurpose)
-                    * (store.marketPolicy.targetPurpose == buyerPurpose
-                        ? GameTuning.Visits.purposeMultiplier.matching : GameTuning.Visits.purposeMultiplier.other)
-                    * nicheReadiness
-                    * repositioning
-                    * referral
-                    * specialtyBrand
             }
             choices.append((.player(store.id), weight))
         }
@@ -1961,9 +2059,10 @@ extension GameEngine {
         return false
     }
 
-    private func leadCategory(in kind: DistrictKind, seed: Int) -> VehicleCategory {
-        guard let district = districts.first(where: { $0.kind == kind }) else { return .compact }
-        let weighted = VehicleCategory.allCases.map { category -> (VehicleCategory, Double) in
+    /// 来店客が希望する車種の割合。合計は1とは限らない。
+    private func leadCategoryWeights(in kind: DistrictKind) -> [(VehicleCategory, Double)] {
+        guard let district = districts.first(where: { $0.kind == kind }) else { return [(.compact, 1)] }
+        return VehicleCategory.allCases.map { category -> (VehicleCategory, Double) in
             let demand = district.demands[category] ?? 0.42
             let economyMultiplier: Double
             switch category {
@@ -1989,6 +2088,10 @@ extension GameEngine {
             let broadDemand = category == .compact ? 1.16 : (category == .kei ? 1.04 : 1.0)
             return (category, max(0.05, demand * economyMultiplier * broadDemand))
         }
+    }
+
+    private func leadCategory(in kind: DistrictKind, seed: Int) -> VehicleCategory {
+        let weighted = leadCategoryWeights(in: kind)
         let total = weighted.reduce(0.0) { $0 + $1.1 }
         var cursor = marketRoll(seed: seed) * total
         for (category, weight) in weighted {
@@ -2216,13 +2319,19 @@ extension GameEngine {
     }
 
     func defaultCustomerPurpose(for category: VehicleCategory?, seed: Int) -> CustomerPurpose {
+        let shares = customerPurposeShares(for: category)
+        return marketRoll(seed: seed) < shares.share ? shares.main : shares.other
+    }
+
+    /// その車種を探す客の用途と、主な用途の割合。
+    private func customerPurposeShares(for category: VehicleCategory?) -> (main: CustomerPurpose, share: Double, other: CustomerPurpose) {
         switch category {
-        case .minivan: return marketRoll(seed: seed) < 0.72 ? .family : .camper
-        case .suv, .pickup: return marketRoll(seed: seed) < 0.62 ? .outdoor : .family
-        case .sedan: return marketRoll(seed: seed) < 0.35 ? .corporate : .general
-        case .kei, .compact: return marketRoll(seed: seed) < 0.66 ? .general : .family
-        case .sports: return .performance
-        case nil: return .general
+        case .minivan: (.family, 0.72, .camper)
+        case .suv, .pickup: (.outdoor, 0.62, .family)
+        case .sedan: (.corporate, 0.35, .general)
+        case .kei, .compact: (.general, 0.66, .family)
+        case .sports: (.performance, 1, .performance)
+        case nil: (.general, 1, .general)
         }
     }
 

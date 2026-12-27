@@ -142,18 +142,18 @@ struct AfterServiceStudy: View {
                 : "この計画はもう動いています。ただ、今の販売ペースでは固定客が5年目に約\(future)組まで減ります。販売を伸ばしましょう。"
         }
         let cost = forecast.growth.monthlyCostIncrease
-        if plan.inHouse, !store.handlesInspections, let first = forecast.years.first, first.addedGross < cost {
-            guard let turning = forecast.years.first(where: { $0.addedGross >= cost }) else {
-                return "自社で受けると、5年たっても増える固定費をまかなえない見込みです。しばらくは提携工場へ回して、固定客を増やしましょう。"
+        if plan.inHouse, !store.handlesInspections, let first = forecast.years.first, first.addedNetGross < cost {
+            guard let turning = forecast.years.first(where: { $0.addedNetGross >= cost }) else {
+                return "自社で受けると、5年たっても増える費用をまかなえない見込みです。しばらくは提携工場へ回して、固定客を増やしましょう。"
             }
-            return "自社で受けると、1年目は月\((cost - first.addedGross).currency)ほど足りません。固定客が増える\(turning.year)年目から黒字になる見込みです。"
+            return "自社で受けると、1年目は月\((cost - first.addedNetGross).currency)ほど足りません。固定客が増える\(turning.year)年目から黒字になる見込みです。"
         }
         if store.carePlan == .none, plan.care == .none {
             return "車検の時期を知らせないと、半分近くの客がよその店へ移ります。はがきなら月\(CustomerCarePlan.mail.monthlyCost.currency)です。"
         }
         return forecast.growth.expected.monthlyGain > 0
             ? "固定客は少しずつ増えます。1年目の収支は低くても、年を追うごとに楽になります。"
-            : "今の販売ペースでは、増える固定費をまかなえません。条件を軽くするか、先に販売を伸ばしましょう。"
+            : "今の販売ペースでは、増える費用をまかなえません。条件を軽くするか、先に販売を伸ばしましょう。"
     }
 }
 
@@ -189,10 +189,10 @@ private struct AfterServiceForecastCard: View {
                     MetricView(title: "投資後の現金", value: cash.currency, tint: cash < 0 ? GameTheme.danger : GameTheme.ink)
                 }
                 HStack(alignment: .top) {
-                    MetricView(title: "月の固定費", value: growth.monthlyCostIncrease.signedCurrency,
-                               detail: growth.payroll > 0 ? "うち給与 \(growth.payroll.currency)" : nil)
-                    MetricView(title: "必要な固定客", value: neededCustomers, detail: "増える固定費をまかなう数")
+                    MetricView(title: "月にかかる費用", value: growth.monthlyCostIncrease.signedCurrency)
+                    MetricView(title: "必要な固定客", value: neededCustomers, detail: "増える費用をまかなう数")
                 }
+                Text(growth.costBreakdown).font(.caption).foregroundStyle(.secondary)
                 Divider()
             }
             HStack(alignment: .top) {
@@ -230,7 +230,7 @@ private struct AfterServiceForecastCard: View {
     }
 
     private func gross(_ year: AfterServiceForecast.Year) -> Int {
-        forecast.isInPlace ? year.gross : year.addedGross
+        forecast.isInPlace ? year.gross : year.addedNetGross
     }
 
     private var chart: some View {
@@ -240,7 +240,7 @@ private struct AfterServiceForecastCard: View {
                 Text(forecast.isInPlace ? "粗利の移り変わり" : "増える粗利の移り変わり").font(.subheadline.bold())
                 Spacer(minLength: 4)
                 Label("月の粗利", systemImage: "square.fill").foregroundStyle(profitInk)
-                if cost > 0 { Label("固定費", systemImage: "minus").foregroundStyle(GameTheme.danger) }
+                if cost > 0 { Label("費用", systemImage: "minus").foregroundStyle(GameTheme.danger) }
             }.font(.caption2.bold())
             Chart {
                 ForEach(forecast.years) { year in
@@ -249,7 +249,7 @@ private struct AfterServiceForecastCard: View {
                         .cornerRadius(4)
                 }
                 if cost > 0 {
-                    RuleMark(y: .value("固定費", cost))
+                    RuleMark(y: .value("費用", cost))
                         .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3])).foregroundStyle(GameTheme.danger)
                 }
             }

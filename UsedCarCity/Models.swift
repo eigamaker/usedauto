@@ -3590,6 +3590,8 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
     }
     var monthlyPay: Int { monthlySalary + (assignment == .manager ? managerAllowance : 0) }
     var recentTotalCompensation: Int { monthlyPay + recentCommissions.reduce(0, +) }
+    /// 1台売ったときの歩合。1万円に満たない分は切り捨てる。
+    func commission(onGrossProfit grossProfit: Int) -> Int { max(0, grossProfit) * commissionRate / 100 }
     var salesComposite: Double { Double(salesSkill) * 0.8 + Double(researchSkill) * 0.2 }
     var procurementComposite: Double { Double(procurementSkill) * 0.8 + Double(salesSkill) * 0.2 }
     var appraisalComposite: Double { Double(serviceSkill) }
@@ -4921,6 +4923,14 @@ struct FourWeekForecast: Hashable {
     let serviceGrossProfit: Int
     let operatingProfitLow: Int
     let operatingProfitHigh: Int
+    /// 1台の粗利は車ごとに大きく違うので、粗利と利益の幅には台数の幅のほかに、その振れも入る。
+    /// `salesHigh` 台を平均の粗利で売ったときの粗利と、そのときの経費。損益分岐点の計算に使う。
+    let grossProfitAtSalesHigh: Int
+    let expensesAtSalesHigh: Int
+    /// 売れ残りを業者オークションへ出して失うと見込む額。利益から引いてある。
+    let consignmentLoss: Int
+    /// 仕入れ担当が、今の指示のまま4週間に仕入れると見込む台数。
+    let plannedPurchases: Int
     let endingCashLow: Int
     let endingCashHigh: Int
     let inventoryCapital: Int
@@ -4975,9 +4985,23 @@ struct GrowthForecast: Hashable {
     let weeks: Int
     let addedStock: Int
     let addedStockCost: Int
+    /// 計画した台数のうち、ふだん並んでいると見込む台数。来店と販売、在庫にかかる費用は、この台数で計算する。
+    let expectedStock: Int
+    // 売れた台数によらず、毎月増える費用。
+    /// 家賃と、店と設備の維持費。
     let premisesCost: Int
-    /// 新しく雇う販売担当と店長の月額。
+    /// 新しく雇う社員の月額。
     let payroll: Int
+    let advertising: Int
+    /// 投資と在庫の代金のうち、手元の現金で足りない分を借りたときの利息。
+    let interest: Int
+    /// 売れ残った車を業者オークションに出して失う額。
+    let consignmentLoss: Int
+    // 見込みどおりに売れた月の粗利と、そこから引く費用。どちらも投資をしない場合との差。
+    let addedMonthlyGross: Double
+    let commission: Double
+    let claims: Double
+    /// 投資した店で1台（専門店と固定客は1件）売るごとの粗利。
     let grossPerCar: Int
     let usesRecordedGross: Bool
     let weeklyVisitorsBefore: Double
@@ -4987,30 +5011,34 @@ struct GrowthForecast: Hashable {
     let stockOnlySales: Double
     let errorRate: Double
     let lacksSalesCapacity: Bool
-    /// 効果が少しずつ増える計画の、月ごとの粗利の増え方。空なら最初の月から出そろう。
-    var grossByMonth: [Double] = []
+    /// 効果が少しずつ増える計画の、歩合とクレーム費を引いた月ごとの粗利の増え方。空なら最初の月から出そろう。
+    var netGrossByMonth: [Double] = []
 
-    var monthlyCostIncrease: Int { premisesCost + payroll }
+    var monthlyCostIncrease: Int { premisesCost + payroll + advertising + interest + consignmentLoss }
+    /// 売れるごとに引く、歩合とクレーム費。
+    var salesCost: Double { commission + claims }
     var requiredSales: Int? {
-        grossPerCar > 0 ? Int((Double(monthlyCostIncrease) / Double(grossPerCar)).rounded(.up)) : nil
+        let net = addedMonthlySales > 0.1 ? (addedMonthlyGross - salesCost) / addedMonthlySales : Double(grossPerCar)
+        return net > 0 ? Int((Double(monthlyCostIncrease) / net).rounded(.up)) : nil
     }
-    var pessimistic: Scenario { scenario(sales: addedMonthlySales * (1 - errorRate)) }
-    var expected: Scenario { scenario(sales: addedMonthlySales) }
-    var optimistic: Scenario { scenario(sales: addedMonthlySales * (1 + errorRate)) }
+    var pessimistic: Scenario { scenario(error: -errorRate) }
+    var expected: Scenario { scenario(error: 0) }
+    var optimistic: Scenario { scenario(error: errorRate) }
 
-    private func scenario(sales: Double) -> Scenario {
-        let gain = Int((sales * Double(grossPerCar)).rounded()) - monthlyCostIncrease
+    private func scenario(error: Double) -> Scenario {
+        let net = addedMonthlyGross - salesCost
+        let gain = Int((net + abs(net) * error).rounded()) - monthlyCostIncrease
         return Scenario(
-            addedSales: sales,
+            addedSales: addedMonthlySales * (1 + error),
             monthlyGain: gain,
-            paybackMonths: gain > 0 ? paybackMonths(gain: gain, rate: sales / addedMonthlySales) : nil
+            paybackMonths: gain > 0 ? paybackMonths(gain: gain, rate: 1 + error) : nil
         )
     }
 
     private func paybackMonths(gain: Int, rate: Double) -> Int? {
-        guard !grossByMonth.isEmpty else { return (investment + gain - 1) / gain }
+        guard !netGrossByMonth.isEmpty else { return (investment + gain - 1) / gain }
         var balance = -Double(investment)
-        for (month, gross) in grossByMonth.enumerated() {
+        for (month, gross) in netGrossByMonth.enumerated() {
             balance += gross * rate - Double(monthlyCostIncrease)
             if balance >= 0 { return investment == 0 && month == 0 ? 0 : month + 1 }
         }
@@ -5020,13 +5048,23 @@ struct GrowthForecast: Hashable {
 
 /// 専門店に育てたときの試算。販売台数には持ち込み改造の件数を含める。
 struct SpecialtyForecast: Hashable {
+    /// 1か月の姿。`monthlyGain` は、専門店にしない場合との月の収支の差。
+    struct Stage: Hashable {
+        let monthlyOrders: Double
+        let monthlySales: Double
+        let monthlyGain: Int
+    }
+
+    /// 認定を受けた後の姿。回収期間は、認定までの収支の低い期間も数える。
     let growth: GrowthForecast
-    let monthlyOrders: Double
     let orderGross: Int
-    let monthlySales: Double
     let saleGross: Int
-    /// 認定を受ける前、設備と人だけをそろえた時点での月の収支。
-    let gainBeforeCertification: Int
+    /// 設備と人をそろえてから、認定を受けるまで。
+    let beforeCertification: Stage
+    let afterCertification: Stage
+    /// 方針を変えると来なくなる、普通の車を探す客への月の販売台数と、その粗利。
+    let lostMonthlySales: Double
+    let lostMonthlyGross: Int
     /// 認定までの目安。2年以内に届かない見込みならnil。
     let weeksToCertification: Int?
 }
@@ -5037,9 +5075,10 @@ struct AfterServiceForecast: Hashable {
         let year: Int
         /// 年末の固定客。
         let customers: Int
-        /// 固定客から入る月の粗利と、今の体制を続けた場合との差。
+        /// 固定客から入る月の粗利。
         let gross: Int
-        let addedGross: Int
+        /// 今の体制を続けた場合との粗利の差。買い替えの販売にかかる歩合とクレーム費を引いた額。
+        let addedNetGross: Int
         var id: Int { year }
     }
 

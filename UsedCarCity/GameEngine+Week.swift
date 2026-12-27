@@ -120,7 +120,6 @@ extension GameEngine {
             let district = district(for: plot)
             let demand = demandFit(store: stores[index], district: district)
             let conceptMatch = 1.0
-            let marketing = 0.85 + min(0.35, Double(stores[index].advertising) / 600.0)
             let share = marketShare(for: stores[index])
             let competition = 0.62 + share * 0.76
             let capacity = min(stores[index].inventoryCount, stores[index].type.capacity)
@@ -147,21 +146,16 @@ extension GameEngine {
                 notes.append("\(stores[index].name)社員：販売商談と同時に下取り車\(automatic.tradeIns)台を在庫化")
             }
             let staffCost = weeklyPersonnelCost(for: stores[index]) + automatic.commission
-            let combinedRent = stores[index].leaseContracts.reduce(0) { $0 + $1.monthlyRent }
-            let storeRent = stores[index].acquisition == .lease ? max(1, combinedRent / 4) : 0
-            let weeklyAdvertising = stores[index].advertising / 4
-            let weeklyFixedCost = Int((
-                Double(stores[index].overheadMonthlyCost)
-                    * economicCostMultipliers.storeOverhead / 4
-            ).rounded())
-            let storeDepreciation = (stores[index].type.buildCost + stores[index].facilityInvestment)
-                / GameTuning.StoreCosts.depreciationWeeks
+            let storeRent = weeklyShare(ofMonthly: monthlyRent(for: stores[index]))
+            let weeklyAdvertising = weeklyShare(ofMonthly: stores[index].advertising)
+            let weeklyFixedCost = weeklyShare(ofMonthly: monthlyOverheadCost(for: stores[index]))
+            let storeDepreciation = depreciationCost(of: stores[index])
             let storeClaimCosts = claimCostsByStore[stores[index].id] ?? 0
             let storeProfit = storeRevenue - storeCOGS - staffCost - storeRent - weeklyAdvertising - weeklyFixedCost - storeDepreciation - storeClaimCosts
             stores[index].lastSales = sales
             stores[index].lastRevenue = storeRevenue
             stores[index].lastProfit = storeProfit
-            stores[index].causes = makeCauses(demand: demand, concept: conceptMatch, conceptName: derivedBusinessName(for: stores[index]), marketing: marketing, competition: competition, inventory: capacity)
+            stores[index].causes = makeCauses(demand: demand, concept: conceptMatch, conceptName: derivedBusinessName(for: stores[index]), marketing: advertisingEffect(for: stores[index]), competition: competition, inventory: capacity)
             stores[index].causes.append(ResultCause(
                 stores[index].reviewCount == 0 ? "口コミ実績なし" : "来店客口コミ",
                 (stores[index].customerReviewAttraction(for: .buyer) - 1) * 5
@@ -193,13 +187,8 @@ extension GameEngine {
         personnel += Int((Double(regional.fixedCosts) * economicCostMultipliers.storeOverhead).rounded())
         ads += regional.advertising
 
-        let fixed = stores.filter(\.isOperational).reduce(0) {
-            $0 + Int((
-                Double($1.overheadMonthlyCost)
-                    * economicCostMultipliers.storeOverhead / 4
-            ).rounded())
-        }
-        let interest = weeklyInterestExpense
+        let fixed = stores.filter(\.isOperational).reduce(0) { $0 + weeklyShare(ofMonthly: monthlyOverheadCost(for: $1)) }
+        let interest = weeklyShare(ofMonthly: monthlyInterest(on: debt))
         let operatingProfit = revenue - costOfSales - personnel - rent - ads - depreciation - fixed - interest - claimCosts
         var cashChange = revenueToCollect - personnel - rent - ads - fixed - interest - claimCosts
         cash += cashChange
@@ -382,7 +371,7 @@ extension GameEngine {
     private func makeCauses(demand: Double, concept: Double, conceptName: String, marketing: Double, competition: Double, inventory: Int) -> [ResultCause] {
         var causes = [ResultCause(demand >= 1 ? "地区需要との相性" : "需要とのミスマッチ", (demand - 1) * 4.2)]
         causes.append(ResultCause("\(conceptName)と立地", (concept - 1) * 4.8))
-        causes.append(ResultCause("広告と認知度", (marketing - 0.9) * 5))
+        causes.append(ResultCause("広告と認知度", (marketing - 1) * 5))
         causes.append(ResultCause("競合店舗の影響", (competition - 1) * 4.5))
         if inventory < 6 { causes.append(ResultCause("在庫不足", -1.4)) }
         return causes

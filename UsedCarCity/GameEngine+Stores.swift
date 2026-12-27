@@ -401,10 +401,10 @@ extension GameEngine {
         return min(1.35, max(0.55, store.reputation * marketing * plot.access * competitivePressure))
     }
 
+    /// 標準店を出したときの1か月の粗利の見込みを、家賃と店の維持費で割った値。1なら、この2つをちょうどまかなえる。
     func profitabilityScore(for plot: LandPlot) -> Double {
-        let sales = estimatedSales(for: plot).upperBound
         let cost = Double(plot.monthlyRent + StoreType.standard.monthlyFixedCost)
-        return Double(sales * 35) / max(1, cost)
+        return expectedMonthlySales(for: plot) * 35 / max(1, cost)
     }
 
     func isAvailable(_ occupant: PlotOccupant) -> Bool {
@@ -449,6 +449,11 @@ extension GameEngine {
         let effectiveAdvertising = Double(advertising) / economicCostMultipliers.advertising
         return GameTuning.Visits.attractionWithoutAdvertising
             + GameTuning.Visits.advertisingMaximumLift * min(1, max(0, effectiveAdvertising / GameTuning.Visits.monthlyAdvertisingForMaximumLift))
+    }
+
+    /// 広告と調査担当の広告分析を合わせて、販売客の来店を何倍にするか。実際の集客にも、画面の説明にも使う。
+    func advertisingEffect(for store: Store) -> Double {
+        advertisingAttractionFactor(store.advertising) * employeeMarketingEfficiency(for: store.id, buyers: true)
     }
 
     func facilityMarketFactor(_ store: Store) -> Double {

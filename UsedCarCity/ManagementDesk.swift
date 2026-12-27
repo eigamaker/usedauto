@@ -223,8 +223,9 @@ private struct FoundingComparison: View {
     }
 }
 
-// Derive the expense line from the same forecast used by Finance. Both
-// endpoints include identical overhead. No hypothetical orders reach the engine.
+// Start from the average gross and the expenses at the high end of the sales forecast.
+// The profit endpoints also carry the spread between cars, so they cannot be split back into expenses.
+// No hypothetical orders reach the engine.
 private struct FourWeekPlan: View {
     let forecast: FourWeekForecast
     let storeOnly: Bool
@@ -249,14 +250,14 @@ private struct FourWeekPlan: View {
 
     var body: some View {
         let sales = units ?? forecast.salesHigh
-        let baseline = Basis(gross: forecast.grossProfitHigh, count: max(1, forecast.salesHigh))
+        let baseline = Basis(gross: forecast.grossProfitAtSalesHigh, count: max(1, forecast.salesHigh))
         let basis = margin.map { Basis(gross: $0, count: 1) } ?? baseline
         // 車検と点検の粗利は台数によらず入るので、その分だけ損益分岐点が下がる。
         let service = forecast.serviceGrossProfit
-        let expenses = forecast.grossProfitHigh + service - forecast.operatingProfitHigh + additional
+        let expenses = forecast.expensesAtSalesHigh + additional
         let amount = basis.gross * sales / basis.count + service - expenses
         let target = basis.breakeven(costs: max(0, expenses - service))
-        let initialTarget = baseline.breakeven(costs: max(0, forecast.grossProfitHigh - forecast.operatingProfitHigh))
+        let initialTarget = baseline.breakeven(costs: max(0, forecast.expensesAtSalesHigh - service))
         let maxUnits = max(20, forecast.salesHigh * 2 + 4, min(100, initialTarget ?? 0))
         let upperMargin = max(100, Int(baseline.mean.rounded(.up)) * 2)
         let lowerMargin = min(0, Int(baseline.mean.rounded(.down)))
@@ -277,6 +278,11 @@ private struct FourWeekPlan: View {
                            high: forecast.salesHigh)
             if service > 0 {
                 Text("固定客の車検・点検・修理で約\(service.currency)の粗利が見込めます。グラフの経費は、その分を差し引いています。")
+                    .font(.caption.bold()).foregroundStyle(GameTheme.navy)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if forecast.consignmentLoss > 0 {
+                Text("経費には、売れ残りを業者オークションへ出すときの損 約\(forecast.consignmentLoss.currency)を含みます。")
                     .font(.caption.bold()).foregroundStyle(GameTheme.navy)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -303,9 +309,9 @@ private struct FourWeekPlan: View {
             }.tint(GameTheme.navy)
             Text(forecast.salesHigh == 0
                  ? "予測販売が0台のため初期粗利は未設定です。想定の粗利と台数を入力してください。"
-                 : "初期値は販売予測の上限台数と、そのときの1台あたりの概算粗利です。")
+                 : "初期値は販売予測の上限台数と、値引き後の1台あたりの平均の粗利です。")
                 .font(.caption).foregroundStyle(.secondary)
-            Text("試算は店舗の設定や所持金に影響しません。台数を変えても経費は一定です。")
+            Text("試算は店舗の設定や所持金に影響しません。台数を変えても経費は一定です。社員の歩合は、販売予測の上限の台数で見込んだ額です。")
                 .font(.caption).foregroundStyle(.secondary)
         }.gameCard(padding: 14)
         VStack(alignment: .leading, spacing: 11) {
@@ -326,7 +332,7 @@ private struct FourWeekPlan: View {
             range("営業利益", forecast.operatingProfitLow, forecast.operatingProfitHigh)
             if !storeOnly { range("4週後の現金", forecast.endingCashLow, forecast.endingCashHigh) }
             Text(storeOnly ? "店舗単体の見込み。全社の借入利息は除きます。" :
-                 "翠浜市の営業店舗と借入利息を集計。今後の追加仕入れ・設備投資・地域事業は含みません。")
+                 "翠浜市の営業店舗と借入利息を集計。仕入れ担当に任せた分のほかの追加仕入れ・設備投資・地域事業は含みません。")
                 .font(.caption).foregroundStyle(.secondary)
         }.gameCard(padding: 14)
         AnalystNote(text: forecast.bottleneck + "。在庫・客足・営業枠を据え置いた場合の見通しです。")
