@@ -1138,7 +1138,7 @@ extension GameEngine {
     }
 
     private func serviceCustomer(buying batch: InventoryBatch, seed: Int) -> ServiceCustomer {
-        let remaining = ServiceCustomer.remainingInspection
+        let remaining = GameTuning.LoyalCustomers.remainingInspection
         return ServiceCustomer(
             modelID: batch.modelID, category: batch.category, modelYear: batch.modelYear, mileage: batch.mileage,
             quality: batch.quality, soldTurn: turn,

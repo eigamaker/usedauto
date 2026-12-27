@@ -325,4 +325,44 @@ enum GameTuning {
         /// 認定Lv.1〜3に必要な知名度。
         static let recognitionForTier = (first: 40, second: 60, third: 80)
     }
+
+    enum LoyalCustomers {
+        /// 車検は2年（96週）ごと。
+        static let inspectionInterval = 96
+        /// 車検の合間は、半年ごとに点検や修理で来店する。
+        static let checkupLeads = [72, 48, 24]
+        /// 売った車に残っている車検の週数。
+        static let remainingInspection = 24..<96
+        /// 車検で戻った客が、車検を通さずに買い替える割合。この店で車検を重ねるほど増える。
+        static let replacementRates = [0.10, 0.30, 0.45]
+
+        /// 車検の時期に店へ戻る割合。土台に、自社で受けられる店、案内の方法、点検を受けた客、口コミの分を足す。
+        static let baseReturnRate = 0.50
+        static let inHouseReturnBonus = 0.12
+        static let checkupReturnBonus = 0.08
+        static let reviewMaximumReturnEffect = 0.10
+        static let maximumReturnRate = 0.92
+        static let carePlanMonthlyCost = (mail: 4, call: 12)
+        static let carePlanReturnBonus = (mail: 0.10, call: 0.18)
+        /// 半年ごとの点検や修理に来る割合。
+        static let carePlanCheckupRate = (none: 0.25, mail: 0.45, call: 0.60)
+
+        /// 車検1件の代金と費用。税金・保険・交換部品を含む総額。
+        static let inspectionTicket = (
+            kei: (price: 13, cost: 6), compact: (price: 15, cost: 7), sedan: (price: 18, cost: 8),
+            minivan: (price: 20, cost: 9), suvAndPickup: (price: 21, cost: 9), sports: (price: 26, cost: 11)
+        )
+        /// 点検1件の代金と費用。オイルやタイヤの交換と修理をならした額。
+        static let checkupTicket = (
+            kei: (price: 9, cost: 4), compactAndSedan: (price: 10, cost: 4),
+            minivanSuvAndPickup: (price: 12, cost: 5), sports: (price: 16, cost: 6)
+        )
+        /// 輸入車と旧車は、部品も工賃も4割高い。
+        static let premiumTicketMultiplier = 1.4
+        static let inspectionWork = 2
+        /// 変えるときは、固定客の見込み（`afterServiceOutlook`）の「点検1件で1工数」も直す。
+        static let checkupWork = 1
+        /// 提携工場へ回した車検で店に残る紹介料。
+        static let referralFee = 2
+    }
 }

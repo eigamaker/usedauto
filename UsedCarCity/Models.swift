@@ -3999,17 +3999,6 @@ struct Store: Identifiable, Codable, Hashable {
 
 /// 車を買ってくれたお客さん。車検の時期が来るたびに、店へ戻るか、買い替えるか、よその店へ移るかを決める。
 struct ServiceCustomer: Codable, Hashable {
-    /// 車検は2年ごと。
-    static let inspectionInterval = 96
-    /// 車検の合間は、半年ごとに点検や修理で来店する。
-    static let checkupLeads = [72, 48, 24]
-    /// 売った車に残っている車検の週数。
-    static let remainingInspection = 24..<96
-    /// 点検を受けた客が、次の車検で戻る割合の上乗せ。
-    static let checkupReturnBonus = 0.08
-    /// 車検で戻った客が、車検を通さずに買い替える割合。この店で車検を重ねるほど増える。
-    static let replacementRates = [0.10, 0.30, 0.45]
-
     let modelID: String
     let category: VehicleCategory
     let modelYear: Int
@@ -4023,49 +4012,45 @@ struct ServiceCustomer: Codable, Hashable {
     var hadCheckup = false
 
     var replacementRate: Double {
-        Self.replacementRates[min(inspections, Self.replacementRates.count - 1)]
+        GameTuning.LoyalCustomers.replacementRates[min(inspections, GameTuning.LoyalCustomers.replacementRates.count - 1)]
     }
-    func isCheckupDue(at turn: Int) -> Bool { Self.checkupLeads.contains(inspectionTurn - turn) }
+    func isCheckupDue(at turn: Int) -> Bool { GameTuning.LoyalCustomers.checkupLeads.contains(inspectionTurn - turn) }
 }
 
 /// 固定客の整備1件の代金と費用。車検は税金・保険・交換部品を含む総額、点検はオイルやタイヤの交換と修理をならした額。
 struct ServiceTicket: Hashable {
-    /// 提携工場へ回した車検で店に残る紹介料。
-    static let referralFee = 2
-
     let price: Int
     let cost: Int
     /// 整備担当が使う工数。
     let work: Int
 
     var gross: Int { price - cost }
-    var outsourced: ServiceTicket { ServiceTicket(price: price, cost: price - Self.referralFee, work: 0) }
+    var outsourced: ServiceTicket { ServiceTicket(price: price, cost: price - GameTuning.LoyalCustomers.referralFee, work: 0) }
 
     static func inspection(_ category: VehicleCategory, isPremium: Bool) -> ServiceTicket {
         let amounts: (price: Int, cost: Int) = switch category {
-        case .kei: (13, 6)
-        case .compact: (15, 7)
-        case .sedan: (18, 8)
-        case .minivan: (20, 9)
-        case .suv, .pickup: (21, 9)
-        case .sports: (26, 11)
+        case .kei: GameTuning.LoyalCustomers.inspectionTicket.kei
+        case .compact: GameTuning.LoyalCustomers.inspectionTicket.compact
+        case .sedan: GameTuning.LoyalCustomers.inspectionTicket.sedan
+        case .minivan: GameTuning.LoyalCustomers.inspectionTicket.minivan
+        case .suv, .pickup: GameTuning.LoyalCustomers.inspectionTicket.suvAndPickup
+        case .sports: GameTuning.LoyalCustomers.inspectionTicket.sports
         }
-        return ticket(amounts, isPremium: isPremium, work: 2)
+        return ticket(amounts, isPremium: isPremium, work: GameTuning.LoyalCustomers.inspectionWork)
     }
 
     static func checkup(_ category: VehicleCategory, isPremium: Bool) -> ServiceTicket {
         let amounts: (price: Int, cost: Int) = switch category {
-        case .kei: (9, 4)
-        case .compact, .sedan: (10, 4)
-        case .minivan, .suv, .pickup: (12, 5)
-        case .sports: (16, 6)
+        case .kei: GameTuning.LoyalCustomers.checkupTicket.kei
+        case .compact, .sedan: GameTuning.LoyalCustomers.checkupTicket.compactAndSedan
+        case .minivan, .suv, .pickup: GameTuning.LoyalCustomers.checkupTicket.minivanSuvAndPickup
+        case .sports: GameTuning.LoyalCustomers.checkupTicket.sports
         }
-        return ticket(amounts, isPremium: isPremium, work: 1)
+        return ticket(amounts, isPremium: isPremium, work: GameTuning.LoyalCustomers.checkupWork)
     }
 
-    /// 輸入車と旧車は、部品も工賃も4割高い。
     private static func ticket(_ amounts: (price: Int, cost: Int), isPremium: Bool, work: Int) -> ServiceTicket {
-        let rate = isPremium ? 1.4 : 1
+        let rate = isPremium ? GameTuning.LoyalCustomers.premiumTicketMultiplier : 1
         return ServiceTicket(
             price: Int((Double(amounts.price) * rate).rounded()),
             cost: Int((Double(amounts.cost) * rate).rounded()),
@@ -4089,24 +4074,24 @@ enum CustomerCarePlan: String, Codable, CaseIterable, Identifiable {
     var monthlyCost: Int {
         switch self {
         case .none: 0
-        case .mail: 4
-        case .call: 12
+        case .mail: GameTuning.LoyalCustomers.carePlanMonthlyCost.mail
+        case .call: GameTuning.LoyalCustomers.carePlanMonthlyCost.call
         }
     }
     /// 車検で戻ってくる割合の上乗せ。
     var returnBonus: Double {
         switch self {
         case .none: 0
-        case .mail: 0.10
-        case .call: 0.18
+        case .mail: GameTuning.LoyalCustomers.carePlanReturnBonus.mail
+        case .call: GameTuning.LoyalCustomers.carePlanReturnBonus.call
         }
     }
     /// 半年ごとの点検や修理に来る割合。
     var checkupRate: Double {
         switch self {
-        case .none: 0.25
-        case .mail: 0.45
-        case .call: 0.60
+        case .none: GameTuning.LoyalCustomers.carePlanCheckupRate.none
+        case .mail: GameTuning.LoyalCustomers.carePlanCheckupRate.mail
+        case .call: GameTuning.LoyalCustomers.carePlanCheckupRate.call
         }
     }
 }
@@ -4136,9 +4121,10 @@ extension Store {
     /// 車検の時期を迎えた客が店へ戻る割合。
     func inspectionReturnRate(hadCheckup: Bool) -> Double {
         let service = Double((reviewScore(for: .service) ?? 70) - 70) * 0.004
-        let rate = 0.50 + (handlesInspections ? 0.12 : 0) + carePlan.returnBonus
-            + (hadCheckup ? ServiceCustomer.checkupReturnBonus : 0) + min(0.10, max(-0.10, service))
-        return min(0.92, rate)
+        let rate = GameTuning.LoyalCustomers.baseReturnRate + (handlesInspections ? GameTuning.LoyalCustomers.inHouseReturnBonus : 0) + carePlan.returnBonus
+            + (hadCheckup ? GameTuning.LoyalCustomers.checkupReturnBonus : 0)
+            + min(GameTuning.LoyalCustomers.reviewMaximumReturnEffect, max(-GameTuning.LoyalCustomers.reviewMaximumReturnEffect, service))
+        return min(GameTuning.LoyalCustomers.maximumReturnRate, rate)
     }
 
     func inspectionsDue(within weeks: Int, from turn: Int) -> Int {

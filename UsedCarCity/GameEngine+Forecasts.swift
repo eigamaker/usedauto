@@ -639,7 +639,7 @@ extension GameEngine {
         let premisesCost = planned.overheadMonthlyCost - store.overheadMonthlyCost
         let customers = average(next) { $0.customers }
         let tickets = averageTickets(at: store, handled: planned.handlesInspections)
-        let checkupShare = planned.handlesInspections ? 1 - pow(1 - care.checkupRate, Double(ServiceCustomer.checkupLeads.count)) : 0
+        let checkupShare = planned.handlesInspections ? 1 - pow(1 - care.checkupRate, Double(GameTuning.LoyalCustomers.checkupLeads.count)) : 0
         let growth = GrowthForecast(
             investment: needsWorkshop ? StoreFacility.serviceWorkshop.installationCost : 0,
             weeks: 0,
@@ -712,9 +712,9 @@ extension GameEngine {
     }
 
     private func afterServiceOutlook(for store: Store, weeklySales: Double, grossPerSale: Int) -> [AfterServiceMonth] {
-        let interval = ServiceCustomer.inspectionInterval
-        let remaining = ServiceCustomer.remainingInspection
-        let rates = ServiceCustomer.replacementRates
+        let interval = GameTuning.LoyalCustomers.inspectionInterval
+        let remaining = GameTuning.LoyalCustomers.remainingInspection
+        let rates = GameTuning.LoyalCustomers.replacementRates
         let handled = store.handlesInspections
         let tickets = averageTickets(at: store, handled: handled)
         let labor = handled
@@ -749,7 +749,7 @@ extension GameEngine {
                     month.replacementSales += replaced
                     sales += replaced
                     guard handled else { continue }
-                    for lead in ServiceCustomer.checkupLeads {
+                    for lead in GameTuning.LoyalCustomers.checkupLeads {
                         let first = waiting[level][lead] * checkupRate
                         checkups += first + checked[level][lead] * checkupRate
                         waiting[level][lead] -= first
@@ -757,12 +757,12 @@ extension GameEngine {
                     }
                 }
                 let inspections = inspected.reduce(0, +)
-                let inHouse = min(inspections, max(0, labor - checkups) / 2)
+                let inHouse = min(inspections, max(0, labor - checkups) / Double(GameTuning.LoyalCustomers.inspectionWork))
                 month.inspections += inHouse
                 month.outsourcedInspections += inspections - inHouse
                 month.checkups += checkups
                 month.gross += inHouse * tickets.inspection
-                    + (inspections - inHouse) * Double(ServiceTicket.referralFee)
+                    + (inspections - inHouse) * Double(GameTuning.LoyalCustomers.referralFee)
                     + checkups * tickets.checkup
                 for level in rates.indices {
                     waiting[min(level + 1, rates.count - 1)][interval] += inspected[level]

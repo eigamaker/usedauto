@@ -673,7 +673,7 @@ extension GameEngine {
                     week.revenue += ticket.price
                     week.cost += ticket.cost
                     customer.inspections += 1
-                    customer.inspectionTurn = today + ServiceCustomer.inspectionInterval
+                    customer.inspectionTurn = today + GameTuning.LoyalCustomers.inspectionInterval
                     customer.hadCheckup = false
                 } else if customer.isCheckupDue(at: today), marketRoll(seed: seed + 7) < store.carePlan.checkupRate {
                     let ticket = ServiceTicket.checkup(customer.category, isPremium: isPremium)
