@@ -301,9 +301,10 @@ extension GameEngine {
         }
     }
 
-    func specialtyGradeDemandShares(for key: MarketSegmentKey) -> [SpecialtyProductGrade: Double] {
+    /// 客が求める改造の等級の割合。`ignoresTrends` は、今の流行が終わった後の姿を見積もるときに使う。
+    func specialtyGradeDemandShares(for key: MarketSegmentKey, ignoresTrends: Bool = false) -> [SpecialtyProductGrade: Double] {
         guard key.productKind.supportsGrades else { return [:] }
-        let strength = activeTrendPhaseStrength(for: key)
+        let strength = ignoresTrends ? 0 : activeTrendPhaseStrength(for: key)
         return [
             .low: 0.65 + (0.15 - 0.65) * strength,
             .middle: 0.30 + (0.35 - 0.30) * strength,
@@ -311,9 +312,9 @@ extension GameEngine {
         ]
     }
 
-    func requestedSpecialtyGrade(for key: MarketSegmentKey, seed: Int) -> SpecialtyProductGrade? {
+    func requestedSpecialtyGrade(for key: MarketSegmentKey, seed: Int, ignoresTrends: Bool = false) -> SpecialtyProductGrade? {
         guard key.productKind.supportsGrades else { return nil }
-        let shares = specialtyGradeDemandShares(for: key)
+        let shares = specialtyGradeDemandShares(for: key, ignoresTrends: ignoresTrends)
         let lowShare = shares[.low] ?? 0.65
         let middleShare = shares[.middle] ?? 0.30
         let roll = transactionRoll(seed: seed)
@@ -392,9 +393,10 @@ extension GameEngine {
         for key: MarketSegmentKey,
         store: Store? = nil,
         productState: VehicleProductState? = nil,
-        grade: SpecialtyProductGrade? = nil
+        grade: SpecialtyProductGrade? = nil,
+        ignoresTrends: Bool = false
     ) -> Double {
-        let normalizedTrend = activeTrendPhaseStrength(for: key)
+        let normalizedTrend = ignoresTrends ? 0 : activeTrendPhaseStrength(for: key)
         let readiness = store.map { specialtyReadiness(for: $0, productKind: key.productKind) } ?? 0.65
         let ceiling = specialtyPriceCeiling(for: key.productKind, productState: productState, grade: grade)
         return 1 + (ceiling - 1) * normalizedTrend * readiness

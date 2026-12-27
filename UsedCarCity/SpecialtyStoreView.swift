@@ -67,7 +67,7 @@ struct SpecialtyStudy: View {
         ReportPaper {
             DetailCover(art: "DetailGarage", caption: store.map { "\($0.name)を\(plan.shop?.name ?? "専門店")へ" } ?? "専門店の候補") {
                 DetailScore("初期投資", forecast?.growth.investment.currency ?? "—")
-                DetailScore("月の収支", forecast?.growth.expected.monthlyGain.signedCurrency ?? "—", highlight: true)
+                DetailScore("認定後の月収支", forecast?.growth.expected.monthlyGain.signedCurrency ?? "—", highlight: true)
                 DetailScore("認定まで", forecast?.certificationText ?? "—")
             }
             if game.stores.count > 1 {
@@ -143,7 +143,7 @@ struct SpecialtyStudy: View {
                 Spacer(minLength: 4)
                 if forecast != nil {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text("月の収支").font(.caption2).foregroundStyle(.secondary)
+                        Text("認定後の月収支").font(.caption2).foregroundStyle(.secondary)
                         Text(gain.signedCurrency).font(.subheadline.weight(.heavy).monospacedDigit())
                             .foregroundStyle(gain < 0 ? GameTheme.danger : profitInk)
                     }

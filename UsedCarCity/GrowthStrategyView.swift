@@ -367,7 +367,9 @@ private struct OpeningStudy: View {
                     Text("購入").tag(AcquisitionMode.purchase)
                 }.pickerStyle(.segmented)
                 StockSlider(stock: $plan.stock, range: 1...plan.type.capacity)
-                Text("新しい店は、広告を出さない初めの設定で試算します。").font(.caption).foregroundStyle(.secondary)
+                Text("新しい店は、広告を出さない初めの設定で試算します。仕入れ担当も雇うなら、その月給が別にかかります。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 SalespersonToggle(isOn: $plan.hires)
                 Toggle(isOn: $plan.manages) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -618,7 +620,7 @@ struct GrowthForecastCard: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "投資の見通し", subtitle: specialty == nil
                          ? "工期\(forecast.weeks)週間。\(stock)台の計画で、ふだんは\(forecast.expectedStock)台並ぶ見込みです"
-                         : "認定を受けた後の姿です。改装車\(stock)台の計画で、ふだんは\(forecast.expectedStock)台並ぶ見込みです")
+                         : "下の表は認定を受けた後の姿です。改装車\(stock)台の計画で、ふだんは\(forecast.expectedStock)台並ぶ見込みです")
             HStack(alignment: .top) {
                 MetricView(title: "初期投資", value: forecast.investment.currency)
                 MetricView(title: "投資後の現金", value: cash.currency, tint: cash < 0 ? GameTheme.danger : GameTheme.ink)
@@ -641,17 +643,7 @@ struct GrowthForecastCard: View {
                            value: forecast.requiredSales.map { "月\($0)\(unit)" } ?? "—", detail: "増える費用をまかなう\(unit)数")
             }
             if let specialty {
-                HStack(alignment: .top) {
-                    MetricView(title: "持ち込み改造", value: String(format: "月%.1f件", specialty.monthlyOrders),
-                               detail: "1件の粗利 \(specialty.orderGross.currency)")
-                    MetricView(title: "改装車の販売", value: String(format: "月%.1f台", specialty.monthlySales),
-                               detail: "1台の粗利 \(specialty.saleGross.currency)")
-                }
-                if specialty.weeksToCertification != 0 {
-                    MetricView(title: "認定を受けるまでの月の収支", value: specialty.gainBeforeCertification.signedCurrency,
-                               detail: "設備と整備担当だけをそろえた時点の見込みです",
-                               tint: specialty.gainBeforeCertification < 0 ? GameTheme.danger : profitInk)
-                }
+                SpecialtyStageTable(forecast: specialty)
             } else {
                 HStack(alignment: .top) {
                     MetricView(title: "全店の来店", value: String(format: "週%.1f → %.1f人", forecast.weeklyVisitorsBefore, forecast.weeklyVisitorsAfter),
@@ -676,7 +668,7 @@ struct GrowthForecastCard: View {
 
     private var assumptions: String {
         if specialty != nil {
-            return "持ち込みの件数と代金は、地区の需要と店の体制から計算しています。誤差は±\(Int((forecast.errorRate * 100).rounded()))%です。方針の変更で減る一般の客と、流行による件数の増減は含めていません。"
+            return "持ち込みの件数と代金は、地区の需要と店の体制から計算しています。誤差は±\(Int((forecast.errorRate * 100).rounded()))%です。流行は半年ほどで終わるので、件数と値段の上がり下がりは含めていません。一般の客が減って売れ残る車を業者オークションへ出すときの損も、増える分は含めていません。"
         }
         let gross = "1台の粗利は\(forecast.usesRecordedGross ? "直近12週の実績" : "今の在庫の見込み")から\(forecast.grossPerCar.currency)。"
         let error = "販売の誤差は±\(Int((forecast.errorRate * 100).rounded()))%です。"
@@ -684,6 +676,47 @@ struct GrowthForecastCard: View {
             ? "調査担当の能力が上がると幅は狭まります。"
             : "市場調査の担当を置くと幅が狭まります。"
         return gross + error + researcher + "並ぶ台数、売れ残りの損、クレーム費は、自社の実績に目安を混ぜて見込んでいます。"
+    }
+}
+
+/// 専門店の1か月の姿を、認定を受けるまでと受けた後で並べる。
+private struct SpecialtyStageTable: View {
+    let forecast: SpecialtyForecast
+
+    var body: some View {
+        // 認定済みなら、今の姿だけを見せる。
+        let isCertified = forecast.weeksToCertification == 0
+        VStack(alignment: .leading, spacing: 8) {
+            Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 8) {
+                GridRow {
+                    Text("").frame(maxWidth: .infinity).gridColumnAlignment(.leading)
+                    if !isCertified { Text("認定まで") }
+                    Text("認定後")
+                }.font(.caption.bold()).foregroundStyle(GameTheme.panelEdge)
+                row("持ち込み改造", isCertified) { Text(String(format: "月%.1f件", $0.monthlyOrders)) }
+                row("改装車の販売", isCertified) { Text(String(format: "月%.1f台", $0.monthlySales)) }
+                row("月の収支", isCertified) {
+                    Text($0.monthlyGain.signedCurrency).foregroundStyle($0.monthlyGain < 0 ? GameTheme.danger : profitInk)
+                }
+            }
+            Text("粗利は、持ち込み1件が\(forecast.orderGross.currency)、改装車1台が\(forecast.saleGross.currency)の見込みです。"
+                 + (isCertified ? "" : forecast.weeksToCertification.map { "認定までは約\($0)週かかります。" } ?? "認定には2年以上かかります。"))
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if forecast.lostMonthlyGross > 0 {
+                Text("方針を変えると普通の車を探す客が減り、店頭の販売が\(String(format: "月%.1f台", forecast.lostMonthlySales))、粗利が約\(forecast.lostMonthlyGross.currency)減ります。月の収支から差し引いています。")
+                    .font(.caption.bold()).foregroundStyle(GameTheme.navy)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func row(_ title: String, _ isCertified: Bool, value: (SpecialtyForecast.Stage) -> some View) -> some View {
+        GridRow {
+            Text(title).font(.subheadline.bold())
+            if !isCertified { value(forecast.beforeCertification) }
+            value(forecast.afterCertification)
+        }.font(.subheadline.weight(.heavy).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
     }
 }
 

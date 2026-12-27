@@ -21,29 +21,103 @@ extension GameEngine {
         salesHandlers(of: store).reduce(0) { $0 + salesWorkCapacity(of: $1) }
     }
 
-    /// 1台売れるごとに見込む歩合。社長と社員は、接客に回せる工数の割合で売り分けると見る。
-    /// 歩合は1台ずつ端数を切り捨てるので、平均の粗利からではなく、車ごとに計算して平均する。
-    private func expectedCommissionPerSale(
-        at store: Store, weeklyWorkCapacity: Double, stock: [(margin: Int, count: Int)]
-    ) -> Double {
-        let units = stock.reduce(0) { $0 + $1.count }
-        guard units > 0, weeklyWorkCapacity > 0 else { return 0 }
-        return salesHandlers(of: store).reduce(0) { total, handler in
-            let commission = stock.reduce(0) { $0 + handler.commission(onGrossProfit: $1.margin) * $1.count }
-            let share = Double(salesWorkCapacity(of: handler)) / weeklyWorkCapacity
-            return total + Double(commission) / Double(units) * share
-        }
-    }
-
     /// 今後4週間の来店数。1週目は実際に来ている客、2週目からは、週ごとの振れをならした見込みに、その週の季節を掛ける。
-    func expectedFourWeekVisits(to store: Store) -> Int {
-        guard let entrant = marketEntrant(store) else { return store.buyerArrivalsThisWeek }
-        let weekly = expectedWeeklyVisits(to: entrant, among: operatingEntrants, pool: typicalWeeklyBuyers)
-            * GameTuning.Visits.visitRealization
+    /// `weekly` は、季節をならした1週間の見込み。
+    func expectedFourWeekVisits(to store: Store, weekly: Double) -> Int {
         let laterSeasons = (1...3).reduce(0.0) {
             $0 + buyerSeasonIndex(in: weekOfMonth + $1 > 4 ? month % 12 + 1 : month)
         }
-        return store.buyerArrivalsThisWeek + Int((weekly * laterSeasons).rounded())
+        return store.buyerArrivalsThisWeek
+            + Int((weekly * laterSeasons + expectedReplacementVisits(to: store, weeks: 3)).rounded())
+    }
+
+    /// 見通しに使う、店の車1台。`appeal` は、今週の客に選ばれる見込みの合計。
+    private struct ForecastCar {
+        let price: Int
+        let margin: Int
+        let count: Int
+        let isOwnerOnly: Bool
+        var appeal = 0.0
+    }
+
+    /// 店頭で1台売れるごとに見込む、値引き後の値段と粗利。粗利は車ごとに違うので、散らばりも持つ。
+    private struct ExpectedSale {
+        var price = 0.0
+        var gross = 0.0
+        var spread = 0.0
+        var commission = 0.0
+    }
+
+    /// 直近12週の自店の販売記録に、今の在庫からの見積もりを4週分混ぜる。
+    /// 在庫の平均をそのまま使うと、予算に合わず売れ残る高い車の粗利まで数えてしまうので、今週の客に選ばれやすい車ほど重く数える。
+    private func expectedSale(
+        at store: Store, cars: [ForecastCar], fourWeekSales: Double, weeklyWorkCapacity: Double
+    ) -> ExpectedSale {
+        let recorded = retailSales(weeks: 12).filter { $0.storeID == store.id }
+        let handlers = salesHandlers(of: store)
+        let staffShare = weeklyWorkCapacity > 0 ? min(1, Double(staffSalesWorkCapacity(of: store)) / weeklyWorkCapacity) : 0
+        // 客に合う車が1台もなければ、どの車も同じ重みで見る。
+        let hasAppeal = cars.contains { $0.appeal > 0 }
+        let weights = cars.map { hasAppeal ? $0.appeal : Double($0.count) }
+        let totalWeight = weights.reduce(0, +)
+        let blend = totalWeight > 0
+            ? max(1, fourWeekSales * GameTuning.InvestmentForecast.guideBlendWeeks / 4) : 0
+        let total = Double(recorded.count) + blend
+        guard total > 0 else { return ExpectedSale() }
+        // 社員は値札どおりに売り、社長は客に合わせて値引きする。
+        let discount = GameTuning.InvestmentForecast.ownerDiscountRate * (1 - staffShare)
+        let stock = zip(cars, weights).map {
+            (weight: $1 * blend / max(totalWeight, .leastNonzeroMagnitude),
+             price: Double($0.price) * (1 - discount), gross: Double($0.margin) - Double($0.price) * discount)
+        }
+        let samples = recorded.map { (weight: 1.0, price: Double($0.price), gross: Double($0.gross)) } + stock
+        func average(_ value: ((weight: Double, price: Double, gross: Double)) -> Double) -> Double {
+            samples.reduce(0) { $0 + $1.weight * value($1) } / total
+        }
+        var sale = ExpectedSale(price: average(\.price), gross: average(\.gross))
+        // 散らばりは平均より多くの記録がないと小さく出るので、48週分に目安を同じ重みで混ぜて測る。
+        let longRecord = retailSales(weeks: 48).filter { $0.storeID == store.id }
+        let guide = sale.price * GameTuning.Closing.forecastGrossSpreadShareOfPrice
+        let guideWeight = max(1, blend)
+        let squares = longRecord.reduce(guide * guide * guideWeight) {
+            $0 + (Double($1.gross) - sale.gross) * (Double($1.gross) - sale.gross)
+        }
+        sale.spread = (squares / (Double(longRecord.count) + guideWeight)).squareRoot()
+        // 社員に売らせない車は、社長が売るので歩合が付かない。
+        let ownerOnly = totalWeight > 0 ? zip(cars, weights).reduce(0) { $1.0.isOwnerOnly ? $0 + $1.1 : $0 } / totalWeight : 0
+        sale.commission = weeklyWorkCapacity > 0 ? handlers.reduce(0) {
+            $0 + Double($1.commission(onGrossProfit: Int(sale.gross.rounded())))
+                * Double(salesWorkCapacity(of: $1)) / weeklyWorkCapacity
+        } * (1 - ownerOnly) : 0
+        return sale
+    }
+
+    /// 業者オークションの出品損の、4週間ごとの振れ（分散）。まとめて出す月と出さない月があるので、直近48週の記録から測る。
+    private func consignmentLossVariance(at store: Store) -> Double {
+        let recent = reports.prefix(48)
+        guard !recent.isEmpty else { return 0 }
+        let squares = recent.flatMap(\.vehicleTransactions).reduce(0.0) { total, record in
+            guard case .sale(_, _, store.id, _, _, _, _, _, let count, let detail) = record, detail.channel == "AA出品" else { return total }
+            return total + Double(detail.grossProfit * detail.grossProfit * count)
+        }
+        return squares * 4 / Double(recent.count)
+    }
+
+    /// 仕入れを任せた社員が、今の指示のまま4週間に仕入れると見込む台数と費用。直近12週の実績のペースで続くと見る。
+    /// 社長が自分で仕入れる車は、これから決めることなので数えない。
+    private func expectedStaffPurchases(at store: Store) -> (count: Int, cost: Int) {
+        let hasOrders = store.storePurchasePolicy.weeklyBudget > 0
+            || procurementInstructions(for: store.id).contains { $0.status == .active && $0.totalBudget > 0 }
+        guard store.procurementControlMode == .employee, store.headcount(.procurement) > 0, hasOrders else { return (0, 0) }
+        let recent = reports.prefix(12)
+        guard !recent.isEmpty else { return (0, 0) }
+        let bought = recent.flatMap(\.vehicleTransactions).reduce(into: (count: 0, cost: 0)) { total, record in
+            guard case .acquisition(_, _, store.id, _, _, _, _, let count, let detail) = record, detail.source != .tradeIn else { return }
+            total.count += count
+            total.cost += detail.paidAmount * count
+        }
+        let pace = 4 / Double(recent.count)
+        return (Int((Double(bought.count) * pace).rounded()), Int((Double(bought.cost) * pace).rounded()))
     }
 
     /// 入庫待ちの車が、店に着いたときの姿。
@@ -61,27 +135,34 @@ extension GameEngine {
               store.isOperational,
               let plot = plot(id: store.plotID) else { return nil }
         let discount = store.inventorySaleCampaign?.tier.discountRate ?? 0
-        let currentQuotes = store.inventory.compactMap { batch -> (batch: InventoryBatch, price: Int, margin: Int, count: Int, effort: Int)? in
+        var displayed = store.inventory.compactMap { batch -> (batch: InventoryBatch, car: ForecastCar)? in
             guard batch.count > 0, !batch.isInWorkshop, !batch.isReserved else { return nil }
-            let quote = saleQuote(for: batch, store: store, district: plot.district)
-            let price = Int(Double(quote.price) * (1 - discount))
-            return (batch, price, price - batch.averageCost, batch.count, salesWorkEffort(for: batch.category))
+            let price = Int(Double(saleQuote(for: batch, store: store, district: plot.district).price) * (1 - discount))
+            return (batch, ForecastCar(
+                price: price, margin: price - batch.averageCost, count: batch.count, isOwnerOnly: batch.isProtectedFromAutomaticSales
+            ))
         }
-        let incoming = inboundShipments.filter { $0.storeID == storeID }
-        let currentUnits = currentQuotes.reduce(0) { $0 + $1.count }
-        let sellableUnits = currentUnits + incoming.reduce(0) { $0 + $1.count }
-        let fourWeekDemand = expectedFourWeekVisits(to: store)
-        let incomingUnits = incoming.reduce(0) { $0 + $1.count }
-        let forecastUnits = currentUnits + incomingUnits
-        let forecastEffort = currentQuotes.reduce(0) { $0 + $1.effort * $1.count }
-            + incoming.reduce(0) { $0 + salesWorkEffort(for: $1.category) * $1.count }
-        let averageSalesEffort = forecastUnits > 0
-            ? Double(forecastEffort) / Double(forecastUnits)
+        let shipments = inboundShipments.filter { $0.storeID == storeID }
+        // 入庫待ちの車も、店に並べたときの値札で見積もる。
+        let incoming = shipments.map { shipment -> ForecastCar in
+            let quote = saleQuote(for: arrivedVehicle(shipment), store: store, district: plot.district)
+            let price = Int(Double(quote.price) * (1 - discount))
+            return ForecastCar(price: price, margin: price - shipment.unitCost, count: shipment.count, isOwnerOnly: false)
+        }
+        let purchases = expectedStaffPurchases(at: store)
+        let unitsOnHand = displayed.reduce(0) { $0 + $1.car.count } + incoming.reduce(0) { $0 + $1.count }
+        let sellableUnits = unitsOnHand + purchases.count
+        let efforts = displayed.map { (salesWorkEffort(for: $0.batch.category), $0.car.count) }
+            + shipments.map { (salesWorkEffort(for: $0.category), $0.count) }
+        let averageSalesEffort = unitsOnHand > 0
+            ? Double(efforts.reduce(0) { $0 + $1.0 * $1.1 }) / Double(unitsOnHand)
             : Double(salesWorkEffort(for: recommendedCategories(for: plot.district).first ?? .compact))
-        let automaticSalesWorkCapacity = staffSalesWorkCapacity(of: store)
         // オーナーの工数は全店で共有。営業枠は商談数を制限し、成約はその一部だけ。
         let ownerShare = Double(ownerWeeklyWorkCapacity) / Double(max(1, stores.filter(\.isOperational).count))
-        let weeklySalesWorkCapacity = ownerShare + Double(automaticSalesWorkCapacity)
+        let weeklySalesWorkCapacity = ownerShare + Double(staffSalesWorkCapacity(of: store))
+        let arrivals = expectedWeeklyBuyerArrivals(to: storeID)
+        let weeklyVisits = arrivals.ordinary + arrivals.specialty
+        let fourWeekDemand = expectedFourWeekVisits(to: store, weekly: weeklyVisits)
         let fourWeekCapacity = Int(weeklySalesWorkCapacity * 4 / max(1, averageSalesEffort))
         let meetings = min(fourWeekDemand, fourWeekCapacity)
 
@@ -89,63 +170,65 @@ extension GameEngine {
         let leads = buyerLeads.lazy.filter { $0.storeID == storeID }.prefix(16)
         var coverage = 0.0
         var observations = 0
-        for lead in leads where !currentQuotes.isEmpty {
-            var best = 0.0
-            for quote in currentQuotes {
-                let payment = quote.price - (lead.tradeInVehicle?.appraisedValue ?? 0)
+        for lead in leads where !displayed.isEmpty {
+            let chances = displayed.map { item -> Double in
+                let payment = item.car.price - (lead.tradeInVehicle?.appraisedValue ?? 0)
                 let budget = budgetAcceptance(payment: payment, lead: lead)
-                if budget <= best { continue }
-                best = max(best, budget * vehicleAcceptance(lead: lead, batch: quote.batch).factor)
-                if best >= 1 { break }
+                return budget > 0 ? min(1, budget * vehicleAcceptance(lead: lead, batch: item.batch).factor) : 0
             }
+            let best = chances.max() ?? 0
             coverage += best
             observations += 1
+            // 客が買うのは1台なので、その客の見込みを、合う度合いで車に振り分ける。
+            let total = zip(chances, displayed).reduce(0) { $0 + $1.0 * Double($1.1.car.count) }
+            guard total > 0 else { continue }
+            for index in displayed.indices {
+                displayed[index].car.appeal += best * chances[index] * Double(displayed[index].car.count) / total
+            }
         }
         let fit = (coverage + 4 * GameTuning.Closing.forecastNeutralFit) / Double(observations + 4)
         let skillLift = employeeSalesCloseAdjustment(for: storeID)
         let pricing = (1 - store.priceIndex) + (store.inventorySaleCampaign?.tier.closeBonus ?? 0)
         let conversion = min(GameTuning.Closing.forecastMaximumChance, max(GameTuning.Closing.forecastMinimumChance,
             GameTuning.Closing.forecastBaseChance + skillLift + pricing + reputationCloseAdjustment(for: store)))
-        let closeLow = max(0, fit * conversion - GameTuning.Closing.forecastLowMargin)
-        let closeHigh = min(GameTuning.Closing.maximumChance, fit * conversion + GameTuning.Closing.forecastHighMargin)
+        let closeRate = visitCloseRate(for: storeID, weeklyVisits: weeklyVisits, standard: fit * conversion)
+        let closeLow = max(0, closeRate - GameTuning.Closing.forecastLowMargin)
+        let closeHigh = min(GameTuning.Closing.maximumChance, closeRate + GameTuning.Closing.forecastHighMargin)
         let salesLow = min(sellableUnits, Int((Double(meetings) * closeLow).rounded(.down)))
         let salesHigh = min(sellableUnits, Int((Double(meetings) * closeHigh).rounded(.up)))
+        let expectedSales = min(Double(sellableUnits), Double(meetings) * closeRate)
 
-        let currentPriceTotal = currentQuotes.reduce(0) { $0 + $1.price * $1.count }
-        let currentMarginTotal = currentQuotes.reduce(0) { $0 + $1.margin * $1.count }
-        // 入庫待ちの車も、店に並べたときの値札で見積もる。
-        let incomingQuotes = incoming.map { shipment -> (price: Int, margin: Int, count: Int) in
-            let quote = saleQuote(for: arrivedVehicle(shipment), store: store, district: plot.district)
-            let price = Int(Double(quote.price) * (1 - discount))
-            return (price, price - shipment.unitCost, shipment.count)
+        let sale = expectedSale(
+            at: store, cars: displayed.map(\.car) + incoming, fourWeekSales: expectedSales,
+            weeklyWorkCapacity: weeklySalesWorkCapacity
+        )
+        // 台数の外れ、売れる車ごとの粗利の違い、出品損の振れは別々に起きるので、二乗して足す。
+        let swing = GameTuning.Closing.forecastGrossSpread
+            * (sale.spread * sale.spread * expectedSales + consignmentLossVariance(at: store)).squareRoot()
+        func grossProfit(at sales: Int, _ direction: Double) -> Int {
+            let salesGap = (Double(sales) - expectedSales) * sale.gross
+            return Int((expectedSales * sale.gross + direction * (salesGap * salesGap + swing * swing).squareRoot()).rounded())
         }
-        let incomingPriceTotal = incomingQuotes.reduce(0) { $0 + $1.price * $1.count }
-        let incomingMarginTotal = incomingQuotes.reduce(0) { $0 + $1.margin * $1.count }
-        let pricedUnits = currentUnits + incomingUnits
-        // 売れる車がなければ販売は0台なので、値段も0でよい。
-        let averagePrice = (currentPriceTotal + incomingPriceTotal) / max(1, pricedUnits)
-        let averageMargin = (currentMarginTotal + incomingMarginTotal) / max(1, pricedUnits)
-        let grossProfitLow = salesLow * averageMargin
-        let grossProfitHigh = salesHigh * averageMargin
+        let grossProfitLow = grossProfit(at: salesLow, -1)
+        let grossProfitHigh = grossProfit(at: salesHigh, 1)
+        let grossProfitAtSalesHigh = Int((Double(salesHigh) * sale.gross).rounded())
         let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent(for: store) + store.advertising
             + monthlyOverheadCost(for: store)
         let fourWeekDepreciation = depreciationCost(of: store, weeks: 4)
-        // 社員に売らせない車は、社長が売るので歩合が付かない。
-        let commissionPerSale = expectedCommissionPerSale(
-            at: store, weeklyWorkCapacity: weeklySalesWorkCapacity,
-            stock: currentQuotes.map { ($0.batch.isProtectedFromAutomaticSales ? 0 : $0.margin, $0.count) }
-                + incomingQuotes.map { ($0.margin, $0.count) }
-        )
-        let commissionLow = Int((Double(salesLow) * commissionPerSale).rounded())
-        let commissionHigh = Int((Double(salesHigh) * commissionPerSale).rounded())
+        let commissionLow = Int((Double(salesLow) * sale.commission).rounded())
+        let commissionHigh = Int((Double(salesHigh) * sale.commission).rounded())
         let serviceGrossProfit = expectedServiceGrossProfit(for: store, weeks: 4)
-        let operatingProfitLow = grossProfitLow + serviceGrossProfit - fourWeekCashExpenses - fourWeekDepreciation - commissionLow
-        let operatingProfitHigh = grossProfitHigh + serviceGrossProfit - fourWeekCashExpenses - fourWeekDepreciation - commissionHigh
-        let endingCashLow = cash + salesLow * averagePrice + serviceGrossProfit - fourWeekCashExpenses - commissionLow
-        let endingCashHigh = cash + salesHigh * averagePrice + serviceGrossProfit - fourWeekCashExpenses - commissionHigh
+        let consignmentLoss = Int((Double(unitsOnHand) * consignmentLossPerStockedCar).rounded())
+        let costs = fourWeekCashExpenses + fourWeekDepreciation + consignmentLoss
+        let operatingProfitLow = grossProfitLow + serviceGrossProfit - costs - commissionLow
+        let operatingProfitHigh = grossProfitHigh + serviceGrossProfit - costs - commissionHigh
+        // 仕入れ担当に任せた分の支払いは、指示を変えない限り出ていく。
+        let cashBeforeSales = cash + serviceGrossProfit - fourWeekCashExpenses - purchases.cost
+        let endingCashLow = cashBeforeSales + Int((Double(salesLow) * sale.price).rounded()) - commissionLow
+        let endingCashHigh = cashBeforeSales + Int((Double(salesHigh) * sale.price).rounded()) - commissionHigh
         let inventoryCapital = store.inventory.reduce(0) { $0 + $1.averageCost * $1.count }
-            + incoming.reduce(0) { $0 + $1.unitCost * $1.count }
-        let estimatedInventoryMarketValue = currentPriceTotal + incomingPriceTotal
+            + shipments.reduce(0) { $0 + $1.unitCost * $1.count }
+        let estimatedInventoryMarketValue = (displayed.map(\.car) + incoming).reduce(0) { $0 + $1.price * $1.count }
         let bottleneck: String
         if sellableUnits == 0 {
             bottleneck = "販売可能な在庫がありません"
@@ -170,6 +253,10 @@ extension GameEngine {
             serviceGrossProfit: serviceGrossProfit,
             operatingProfitLow: operatingProfitLow,
             operatingProfitHigh: operatingProfitHigh,
+            grossProfitAtSalesHigh: grossProfitAtSalesHigh,
+            expensesAtSalesHigh: costs + commissionHigh,
+            consignmentLoss: consignmentLoss,
+            plannedPurchases: purchases.count,
             endingCashLow: endingCashLow,
             endingCashHigh: endingCashHigh,
             inventoryCapital: inventoryCapital,
@@ -201,6 +288,10 @@ extension GameEngine {
             serviceGrossProfit: forecasts.reduce(0) { $0 + $1.serviceGrossProfit },
             operatingProfitLow: profitLow,
             operatingProfitHigh: profitHigh,
+            grossProfitAtSalesHigh: forecasts.reduce(0) { $0 + $1.grossProfitAtSalesHigh },
+            expensesAtSalesHigh: forecasts.reduce(0) { $0 + $1.expensesAtSalesHigh } + interest,
+            consignmentLoss: forecasts.reduce(0) { $0 + $1.consignmentLoss },
+            plannedPurchases: forecasts.reduce(0) { $0 + $1.plannedPurchases },
             endingCashLow: cash + cashDeltaLow,
             endingCashHigh: cash + cashDeltaHigh,
             inventoryCapital: inventoryCapital,
@@ -522,8 +613,9 @@ extension GameEngine {
         let pool = referralModelPool(for: product, store: prepared)
         guard !pool.isEmpty else { return nil }
         let draws = (0..<36).map {
-            drawCustomizationOrder(for: product, from: pool, store: certified, district: district, seed: 23_123 + $0 * 97)
+            drawCustomizationOrder(for: product, from: pool, store: certified, district: district, seed: 23_123 + $0 * 97, ignoresTrends: true)
         }
+        // 流行は半年で終わり、設備は残る。流行中の値段が続くとは見ずに、終わった後の代金で見積もる。
         let orderGross = draws.reduce(0) { $0 + $1.terms.revenue - $1.terms.cost } / draws.count
         let averageWork = Double(draws.reduce(0) { $0 + $1.terms.work }) / Double(draws.count)
         // 1件に投入できる週の工数には上限がある。
@@ -582,11 +674,37 @@ extension GameEngine {
         let now = outlook(store, tier: progress.tier, stock: displayed)
         let beforeCertification = outlook(prepared, tier: progress.tier, stock: usualStock)
         let planned = outlook(certified, tier: max(1, progress.tier), stock: usualStock)
+        let addedUsualStock = max(0, usualStock - displayed)
+        // 方針を専門に合わせると、ほかの用途の客が離れ、仕入れも方針の車種に寄るので、合う車のない客も来なくなる。
+        // 店頭で売れるはずだった分の粗利を差し引く。
+        let ordinaryBefore = expectedWeeklyBuyerArrivals(to: storeID).ordinary
+        var ordinaryAfter = ordinaryBefore
+        if prepared.marketPolicy != store.marketPolicy {
+            var focused = prepared
+            focused.inventory = assumedInventory(
+                of: VehicleCategory.allCases.filter(prepared.marketPolicy.priorityCategories.contains),
+                count: max(0, displayedStock(of: store) - addedUsualStock)
+            )
+            ordinaryAfter = expectedWeeklyBuyerArrivals(to: storeID, changed: focused).ordinary
+        }
+        let ordinarySale = saleOutlook(retail, at: store)
+        let lostSales = max(0, ordinaryBefore - ordinaryAfter) * 4 * visitCloseRate(for: storeID, weeklyVisits: ordinaryBefore)
+        let lostGross = lostSales * ordinarySale.gross
+        let lostNet = lostSales * (ordinarySale.gross - ordinarySale.commission - claimCostPerSale)
+        // 認定を受けるまでは、設備と人の費用だけが先にかかる。回収期間は、その期間も入れて数える。
+        let weeksToCertification = weeksToCertification(
+            progress,
+            recentSales: shop.productKinds.map { specialtyBrandProfile(for: store, productKind: $0).recentSales }.max() ?? 0,
+            weeklyOrders: beforeCertification.orders / 4,
+            weeklySales: beforeCertification.sales / 4
+        )
+        let netBefore = net(beforeCertification) - net(now) - lostNet
+        let netAfter = net(planned) - net(now) - lostNet
+        let monthsBefore = weeksToCertification.map { ($0 + 3) / 4 } ?? GameTuning.Specialty.paybackMonthLimit
         let addedJobs = max(0, planned.orders + planned.sales - now.orders - now.sales)
-        let addedGross = gross(planned) - gross(now)
+        let addedGross = gross(planned) - gross(now) - lostGross
         let needsFacility = !store.facilities.contains(shop.facility)
         let addedStock = max(0, stock - displayed)
-        let addedUsualStock = max(0, usualStock - displayed)
         let unitCost = baseCost * segmentCapitalMultiplier(for: product)
         let investment = needsFacility ? shop.facility.installationCost : 0
         let present = planningEntrants
@@ -605,8 +723,8 @@ extension GameEngine {
             interest: addedInterest(toFund: investment + Int(Double(addedUsualStock) * unitCost)),
             consignmentLoss: Int((Double(addedUsualStock) * consignmentLossPerStockedCar).rounded()),
             addedMonthlyGross: addedGross,
-            commission: (planned.sales - now.sales) * sale.commission,
-            claims: (planned.sales - now.sales) * claimCostPerSale,
+            commission: (planned.sales - now.sales) * sale.commission - lostSales * ordinarySale.commission,
+            claims: (planned.sales - now.sales - lostSales) * claimCostPerSale,
             grossPerCar: addedJobs > 0 ? Int((addedGross / addedJobs).rounded()) : orderGross,
             usesRecordedGross: retail.isRecorded,
             weeklyVisitorsBefore: visitors,
@@ -614,21 +732,25 @@ extension GameEngine {
             addedMonthlySales: addedJobs,
             stockOnlySales: 0,
             errorRate: min(0.60, (leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25) * 2),
-            lacksSalesCapacity: planned.isShorthanded
+            lacksSalesCapacity: planned.isShorthanded,
+            netGrossByMonth: weeksToCertification == 0 ? [] : (0..<GameTuning.Specialty.paybackMonthLimit).map {
+                $0 < monthsBefore ? netBefore : netAfter
+            }
         )
         return SpecialtyForecast(
             growth: growth,
-            monthlyOrders: planned.orders,
             orderGross: orderGross,
-            monthlySales: planned.sales,
             saleGross: saleGross,
-            gainBeforeCertification: Int((net(beforeCertification) - net(now)).rounded()) - growth.monthlyCostIncrease,
-            weeksToCertification: weeksToCertification(
-                progress,
-                recentSales: shop.productKinds.map { specialtyBrandProfile(for: store, productKind: $0).recentSales }.max() ?? 0,
-                weeklyOrders: beforeCertification.orders / 4,
-                weeklySales: beforeCertification.sales / 4
-            )
+            beforeCertification: .init(
+                monthlyOrders: beforeCertification.orders, monthlySales: beforeCertification.sales,
+                monthlyGain: Int(netBefore.rounded()) - growth.monthlyCostIncrease
+            ),
+            afterCertification: .init(
+                monthlyOrders: planned.orders, monthlySales: planned.sales, monthlyGain: growth.expected.monthlyGain
+            ),
+            lostMonthlySales: lostSales,
+            lostMonthlyGross: Int(lostGross.rounded()),
+            weeksToCertification: weeksToCertification
         )
     }
 
@@ -918,8 +1040,11 @@ extension GameEngine {
 
     /// 地区で売れ筋の3車種をそろえた想定在庫。
     private func assumedInventory(in kind: DistrictKind, count: Int) -> [InventoryBatch] {
-        let categories = recommendedCategories(for: kind).prefix(3)
-        return categories.enumerated().compactMap { offset, category in
+        assumedInventory(of: Array(recommendedCategories(for: kind).prefix(3)), count: count)
+    }
+
+    private func assumedInventory(of categories: [VehicleCategory], count: Int) -> [InventoryBatch] {
+        categories.enumerated().compactMap { offset, category in
             let units = count / categories.count + (offset < count % categories.count ? 1 : 0)
             guard units > 0 else { return nil }
             return InventoryBatch(modelID: "", category: category, count: units, modelYear: year - 3, mileage: 40_000, acquiredTurn: turn)
@@ -1031,9 +1156,10 @@ extension GameEngine {
         monthlyInterest(on: debt + max(0, amount - cash)) - monthlyInterest(on: debt)
     }
 
-    /// 来店1人あたりの成約率。直近12週の実績に、標準の18%を4週分混ぜて振れを抑える。
-    private func visitCloseRate(for storeID: UUID?, weeklyVisits: Double) -> Double {
-        let standard = GameTuning.Closing.forecastVisitChance
+    /// 来店1人あたりの成約率。直近12週の実績に、標準の値を4週分混ぜて振れを抑える。
+    private func visitCloseRate(
+        for storeID: UUID?, weeklyVisits: Double, standard: Double = GameTuning.Closing.forecastVisitChance
+    ) -> Double {
         guard weeklyVisits > 0 else { return standard }
         let results = reports.prefix(12).flatMap { report in
             report.storeResults.filter {
@@ -1112,7 +1238,7 @@ extension GameEngine {
             )
             let price = saleQuote(for: unit, store: store, district: district).price
             unit.averageCost = Int(Double(price) * (1 - retail.gross / retail.price))
-            return workshopProjectPreview(for: unit, in: store, kind: project.kind, grade: project.grade, fulfillment: .outsourced)
+            return workshopProjectPreview(for: unit, in: store, kind: project.kind, grade: project.grade, fulfillment: .outsourced, ignoresTrends: true)
                 .map { ($0.projectedSalePrice, $0.projectedSalePrice - unit.averageCost - $0.cost) }
         }
         guard !cars.isEmpty else { return retail }

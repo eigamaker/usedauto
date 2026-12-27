@@ -4923,6 +4923,14 @@ struct FourWeekForecast: Hashable {
     let serviceGrossProfit: Int
     let operatingProfitLow: Int
     let operatingProfitHigh: Int
+    /// 1台の粗利は車ごとに大きく違うので、粗利と利益の幅には台数の幅のほかに、その振れも入る。
+    /// `salesHigh` 台を平均の粗利で売ったときの粗利と、そのときの経費。損益分岐点の計算に使う。
+    let grossProfitAtSalesHigh: Int
+    let expensesAtSalesHigh: Int
+    /// 売れ残りを業者オークションへ出して失うと見込む額。利益から引いてある。
+    let consignmentLoss: Int
+    /// 仕入れ担当が、今の指示のまま4週間に仕入れると見込む台数。
+    let plannedPurchases: Int
     let endingCashLow: Int
     let endingCashHigh: Int
     let inventoryCapital: Int
@@ -5040,13 +5048,23 @@ struct GrowthForecast: Hashable {
 
 /// 専門店に育てたときの試算。販売台数には持ち込み改造の件数を含める。
 struct SpecialtyForecast: Hashable {
+    /// 1か月の姿。`monthlyGain` は、専門店にしない場合との月の収支の差。
+    struct Stage: Hashable {
+        let monthlyOrders: Double
+        let monthlySales: Double
+        let monthlyGain: Int
+    }
+
+    /// 認定を受けた後の姿。回収期間は、認定までの収支の低い期間も数える。
     let growth: GrowthForecast
-    let monthlyOrders: Double
     let orderGross: Int
-    let monthlySales: Double
     let saleGross: Int
-    /// 認定を受ける前、設備と人だけをそろえた時点での月の収支。
-    let gainBeforeCertification: Int
+    /// 設備と人をそろえてから、認定を受けるまで。
+    let beforeCertification: Stage
+    let afterCertification: Stage
+    /// 方針を変えると来なくなる、普通の車を探す客への月の販売台数と、その粗利。
+    let lostMonthlySales: Double
+    let lostMonthlyGross: Int
     /// 認定までの目安。2年以内に届かない見込みならnil。
     let weeksToCertification: Int?
 }

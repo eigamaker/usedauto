@@ -8,8 +8,9 @@ enum GameTuning {
     enum Visits {
         /// 比較だけで終える客の重み。競合がいない地区でも全員が来店するわけではない。
         static let deferredVisitWeight = 0.35
-        /// 見込みで使う、商圏の計算上の来客のうち実際に来店する割合。希望の車がない客や口コミを見てやめる客がいる。
+        /// 投資の試算と区画の比較で使う、商圏の計算上の来客のうち実際に来店する割合。
         /// バランス検証の1年目の記録では、在庫10台前後の店で0.41〜0.67（地区ごとの平均）だった。
+        /// 4週間の見通しは、客の希望と品ぞろえから来店を計算するので使わない（`expectedWeeklyBuyerArrivals`）。
         static let visitRealization = 0.5
 
         /// 品ぞろえの集客。基準の台数までは等倍で、増やすほど伸びは小さくなる。
@@ -108,6 +109,11 @@ enum GameTuning {
         static let forecastHighMargin = 0.10
         /// 在庫と客の希望が合う割合。商談が少ないうちは、この値に寄せる。
         static let forecastNeutralFit = 0.40
+        /// 4週間の見通しで、1台ごとの粗利の振れを幅に入れる倍率。正規分布で8割が入る幅。
+        static let forecastGrossSpread = 1.28
+        /// 販売の記録が少ないうちの、1台ごとの粗利の振れ（標準偏差）。売値に対する割合。
+        /// 毎週の記録のテスト（3社、1年目の152台）では、会社ごとに0.16〜0.25、全体で0.20だった。
+        static let forecastGrossSpreadShareOfPrice = 0.20
         /// 出店と大型化の試算の、来店1人あたりの成約率。実績が短いうちは、この週数分だけ混ぜる。
         static let forecastVisitChance = 0.18
         static let forecastVisitChanceBlendWeeks: Double = 4
@@ -301,6 +307,8 @@ enum GameTuning {
         )
         static let orderRepairWork = 8
         static let orderClassicPriceLimit = 900
+        /// 専門店の試算で、投資の回収を調べる月数。10年。
+        static let paybackMonthLimit = 120
         static let orderMinimumMaterialCost = 20
         static let orderMinimumGross = 35
         /// 持ち込みの代金は材料費の何倍か。専門の準備度（0〜1）に応じて増える。

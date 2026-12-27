@@ -29,7 +29,8 @@ extension GameEngine {
         in store: Store,
         kind: WorkshopProjectKind,
         grade requestedGrade: SpecialtyProductGrade? = nil,
-        fulfillment requestedMode: WorkFulfillmentMode = .automatic
+        fulfillment requestedMode: WorkFulfillmentMode = .automatic,
+        ignoresTrends: Bool = false
     ) -> WorkshopProjectPreview? {
         guard let plot = plot(id: store.plotID),
               let model = VehicleCatalog.entry(id: batch.modelID) else { return nil }
@@ -251,7 +252,8 @@ extension GameEngine {
                     for: projectedKey,
                     store: store,
                     productState: targetState,
-                    grade: resolvedGrade
+                    grade: resolvedGrade,
+                    ignoresTrends: ignoresTrends
                 )
         ))
         let specialtyPriceCap = resolvedGrade != nil
