@@ -120,13 +120,9 @@ extension GameEngine {
         let averageMargin = pricedUnits > 0 ? (currentMarginTotal + incomingMarginTotal) / pricedUnits : fallbackMargin
         let grossProfitLow = salesLow * averageMargin
         let grossProfitHigh = salesHigh * averageMargin
-        let monthlyRent = store.acquisition == .lease
-            ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
-            : 0
-        let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent + store.advertising
-            + weeklyOverheadCost(for: store) * 4
-        let fourWeekDepreciation = (store.type.buildCost + store.facilityInvestment)
-            / GameTuning.StoreCosts.depreciationMonths
+        let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent(for: store) + store.advertising
+            + monthlyOverheadCost(for: store)
+        let fourWeekDepreciation = depreciationCost(of: store, weeks: 4)
         // 社員に売らせない車は、社長が売るので歩合が付かない。
         let commissionPerSale = expectedCommissionPerSale(
             at: store, weeklyWorkCapacity: weeklySalesWorkCapacity,

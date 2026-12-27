@@ -131,10 +131,7 @@ extension GameEngine {
     }
 
     func weeklyPersonnelCost(for store: Store) -> Int {
-        let monthlyCost = monthlyPersonnelCost(for: store)
-        let base = monthlyCost / 4
-        let remainder = monthlyCost % 4
-        return base + (weekOfMonth <= remainder ? 1 : 0)
+        weeklyShare(ofMonthly: monthlyPersonnelCost(for: store))
     }
 
     func employeeCandidates(for storeID: UUID) -> [StoreEmployee] {

@@ -147,12 +147,10 @@ extension GameEngine {
                 notes.append("\(stores[index].name)社員：販売商談と同時に下取り車\(automatic.tradeIns)台を在庫化")
             }
             let staffCost = weeklyPersonnelCost(for: stores[index]) + automatic.commission
-            let combinedRent = stores[index].leaseContracts.reduce(0) { $0 + $1.monthlyRent }
-            let storeRent = stores[index].acquisition == .lease ? max(1, combinedRent / 4) : 0
-            let weeklyAdvertising = stores[index].advertising / 4
-            let weeklyFixedCost = weeklyOverheadCost(for: stores[index])
-            let storeDepreciation = (stores[index].type.buildCost + stores[index].facilityInvestment)
-                / GameTuning.StoreCosts.depreciationWeeks
+            let storeRent = weeklyShare(ofMonthly: monthlyRent(for: stores[index]))
+            let weeklyAdvertising = weeklyShare(ofMonthly: stores[index].advertising)
+            let weeklyFixedCost = weeklyShare(ofMonthly: monthlyOverheadCost(for: stores[index]))
+            let storeDepreciation = depreciationCost(of: stores[index])
             let storeClaimCosts = claimCostsByStore[stores[index].id] ?? 0
             let storeProfit = storeRevenue - storeCOGS - staffCost - storeRent - weeklyAdvertising - weeklyFixedCost - storeDepreciation - storeClaimCosts
             stores[index].lastSales = sales
@@ -190,7 +188,7 @@ extension GameEngine {
         personnel += Int((Double(regional.fixedCosts) * economicCostMultipliers.storeOverhead).rounded())
         ads += regional.advertising
 
-        let fixed = stores.filter(\.isOperational).reduce(0) { $0 + weeklyOverheadCost(for: $1) }
+        let fixed = stores.filter(\.isOperational).reduce(0) { $0 + weeklyShare(ofMonthly: monthlyOverheadCost(for: $1)) }
         let interest = weeklyInterestExpense
         let operatingProfit = revenue - costOfSales - personnel - rent - ads - depreciation - fixed - interest - claimCosts
         var cashChange = revenueToCollect - personnel - rent - ads - fixed - interest - claimCosts

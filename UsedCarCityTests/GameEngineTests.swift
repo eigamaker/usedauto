@@ -4804,27 +4804,58 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.expectedFourWeekVisits(to: store), later + 7)
     }
 
-    /// 店の維持費は、毎週の処理が払う額と同じように、物価の指数を掛けて引く。
-    func testForecastSubtractsTheOverheadPaidEachWeek() throws {
+    /// 月額を4で割った余りも計上し、1か月の合計を月額にそろえる。4週間の見通しも同じ額を引く。
+    func testFourWeeksOfCostsAddUpToTheMonthlyAmounts() throws {
         let game = GameEngine()
         game.resetGame()
         startPlayableGame(game, plan: .family)
+        for amount in [0, 1, 2, 3, 18, 79, 480] {
+            let weeks = (1...4).map { week in
+                game.weekOfMonth = week
+                return game.weeklyShare(ofMonthly: amount)
+            }
+            XCTAssertEqual(weeks.reduce(0, +), amount)
+            XCTAssertLessThanOrEqual(weeks.max()! - weeks.min()!, 1)
+        }
+
+        // 償却費は、どの週から数えても、960週で建物と設備の総額になる。
+        let total = game.stores[0].type.buildCost + game.stores[0].facilityInvestment
+        for turn in [0, 7, 95] {
+            game.turn = turn
+            XCTAssertEqual(game.depreciationCost(of: game.stores[0], weeks: 960), total)
+            let weekly = (turn..<turn + 960).reduce(0) { sum, week in
+                game.turn = week
+                return sum + game.depreciationCost(of: game.stores[0])
+            }
+            XCTAssertEqual(weekly, total)
+        }
+
+        game.turn = 0
+        game.weekOfMonth = 1
         game.stores[0].salesControlMode = .owner
+        game.stores[0].advertising = 83
         game.economicState.costPressureIndex = 1.3
         let store = game.stores[0]
-        let weekly = game.weeklyOverheadCost(for: store)
-        XCTAssertGreaterThan(weekly * 4, store.overheadMonthlyCost)
-
+        let overhead = game.monthlyOverheadCost(for: store)
+        XCTAssertGreaterThan(overhead, store.overheadMonthlyCost)
+        let expected = game.monthlyPersonnelCost(for: store) + game.monthlyRent(for: store) + 83 + overhead
         let forecast = try XCTUnwrap(game.fourWeekForecast(for: store.id))
-        let rent = store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
-        let depreciation = (store.type.buildCost + store.facilityInvestment) / GameTuning.StoreCosts.depreciationMonths
         XCTAssertEqual(
             forecast.grossProfitHigh + forecast.serviceGrossProfit - forecast.operatingProfitHigh,
-            game.monthlyPersonnelCost(for: store) + rent + store.advertising + weekly * 4 + depreciation
+            expected + game.depreciationCost(of: store, weeks: 4)
         )
 
-        game.advanceWeek()
-        XCTAssertEqual(game.lastReport?.fixedCosts, weekly)
+        let overheadThisWeek = game.weeklyShare(ofMonthly: overhead)
+        var rent = 0, advertising = 0
+        for week in 0..<4 {
+            game.advanceWeek()
+            let report = try XCTUnwrap(game.lastReport)
+            if week == 0 { XCTAssertEqual(report.fixedCosts, overheadThisWeek) }
+            rent += report.rent
+            advertising += report.advertising
+        }
+        XCTAssertEqual(rent, game.monthlyRent(for: store))
+        XCTAssertEqual(advertising, 83)
     }
 
     /// 歩合は、社員が売ると見込む分だけ引く。

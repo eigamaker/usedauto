@@ -244,8 +244,7 @@ enum GameTuning {
         /// 在庫セールの宣伝費。最低額と、展示できる台数1台ごとの額の、大きいほう。
         static let saleCampaignMinimumCost = (ten: 120, fifteen: 180, twenty: 260)
         static let saleCampaignCostPerSlot = (ten: 8, fifteen: 12, twenty: 16)
-        /// 建物と設備は20年（240か月 = 960週）で償却する。見込みは月ごと、毎週の処理は週ごとに割る。
-        static let depreciationMonths = 240
+        /// 建物と設備は20年（960週）で償却する。
         static let depreciationWeeks = 960
         /// 店を閉めたとき、建物と設備の費用と、在庫の仕入れ値のうち、何割が戻るか。
         static let closingBuildingRecoveryTenths = 3

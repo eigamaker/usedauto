@@ -66,9 +66,25 @@ extension GameEngine {
         }
     }
 
-    /// 1週間に払う店の維持費。物価の指数で上下する。
-    func weeklyOverheadCost(for store: Store) -> Int {
-        Int((Double(store.overheadMonthlyCost) * economicCostMultipliers.storeOverhead / 4).rounded())
+    /// 月額のうち、今週に計上する分。4で割った余りは月の初めの週に1ずつ足し、1か月の合計を月額にそろえる。
+    func weeklyShare(ofMonthly amount: Int) -> Int {
+        amount / 4 + (weekOfMonth <= amount % 4 ? 1 : 0)
+    }
+
+    /// 1か月に払う店の維持費。物価の指数で上下する。
+    func monthlyOverheadCost(for store: Store) -> Int {
+        Int((Double(store.overheadMonthlyCost) * economicCostMultipliers.storeOverhead).rounded())
+    }
+
+    func monthlyRent(for store: Store) -> Int {
+        store.acquisition == .lease ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent } : 0
+    }
+
+    /// 建物と設備を20年で償却する、今週からの費用。累計の差で割り振るので、端数が消えない。
+    func depreciationCost(of store: Store, weeks: Int = 1) -> Int {
+        let total = store.type.buildCost + store.facilityInvestment
+        let periods = GameTuning.StoreCosts.depreciationWeeks
+        return total * (turn + weeks) / periods - total * turn / periods
     }
 
     var weeklyInterestExpense: Int {
