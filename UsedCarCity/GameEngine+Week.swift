@@ -120,7 +120,6 @@ extension GameEngine {
             let district = district(for: plot)
             let demand = demandFit(store: stores[index], district: district)
             let conceptMatch = 1.0
-            let marketing = 0.85 + min(0.35, Double(stores[index].advertising) / 600.0)
             let share = marketShare(for: stores[index])
             let competition = 0.62 + share * 0.76
             let capacity = min(stores[index].inventoryCount, stores[index].type.capacity)
@@ -156,7 +155,7 @@ extension GameEngine {
             stores[index].lastSales = sales
             stores[index].lastRevenue = storeRevenue
             stores[index].lastProfit = storeProfit
-            stores[index].causes = makeCauses(demand: demand, concept: conceptMatch, conceptName: derivedBusinessName(for: stores[index]), marketing: marketing, competition: competition, inventory: capacity)
+            stores[index].causes = makeCauses(demand: demand, concept: conceptMatch, conceptName: derivedBusinessName(for: stores[index]), marketing: advertisingEffect(for: stores[index]), competition: competition, inventory: capacity)
             stores[index].causes.append(ResultCause(
                 stores[index].reviewCount == 0 ? "口コミ実績なし" : "来店客口コミ",
                 (stores[index].customerReviewAttraction(for: .buyer) - 1) * 5
@@ -372,7 +371,7 @@ extension GameEngine {
     private func makeCauses(demand: Double, concept: Double, conceptName: String, marketing: Double, competition: Double, inventory: Int) -> [ResultCause] {
         var causes = [ResultCause(demand >= 1 ? "地区需要との相性" : "需要とのミスマッチ", (demand - 1) * 4.2)]
         causes.append(ResultCause("\(conceptName)と立地", (concept - 1) * 4.8))
-        causes.append(ResultCause("広告と認知度", (marketing - 0.9) * 5))
+        causes.append(ResultCause("広告と認知度", (marketing - 1) * 5))
         causes.append(ResultCause("競合店舗の影響", (competition - 1) * 4.5))
         if inventory < 6 { causes.append(ResultCause("在庫不足", -1.4)) }
         return causes

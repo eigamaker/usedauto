@@ -5943,6 +5943,28 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.advertisingAttractionFactor(fullBudget * 2), 1.60, accuracy: 0.001)
     }
 
+    /// 画面で説明する広告の効果は、実際の集客に掛ける倍率から出す。
+    func testAdvertisingIsExplainedWithTheFactorThatBringsVisitors() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game)
+        func explained() throws -> Double {
+            try XCTUnwrap(game.customerTrafficFactors(for: game.stores[0]).first { $0.title == "広告・認知" }).effect
+        }
+        for advertising in [0, 200, 500] {
+            game.stores[0].advertising = advertising
+            XCTAssertEqual(try explained(), (game.advertisingAttractionFactor(advertising) - 1) * 3, accuracy: 0.001)
+        }
+        game.stores[0].advertising = 0
+        XCTAssertLessThan(try explained(), 0)
+
+        game.stores[0].advertising = 500
+        let factor = game.advertisingEffect(for: game.stores[0])
+        game.advanceWeek()
+        let weekly = try XCTUnwrap(game.stores[0].causes.first { $0.title == "広告と認知度" })
+        XCTAssertEqual(weekly.effect, (factor - 1) * 5, accuracy: 0.05)
+    }
+
     func testReturnToTitlePreservesSaveAndLoadRestoresIt() {
         let game = GameEngine()
         game.resetGame()

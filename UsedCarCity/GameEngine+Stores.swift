@@ -451,6 +451,11 @@ extension GameEngine {
             + GameTuning.Visits.advertisingMaximumLift * min(1, max(0, effectiveAdvertising / GameTuning.Visits.monthlyAdvertisingForMaximumLift))
     }
 
+    /// 広告と調査担当の広告分析を合わせて、販売客の来店を何倍にするか。実際の集客にも、画面の説明にも使う。
+    func advertisingEffect(for store: Store) -> Double {
+        advertisingAttractionFactor(store.advertising) * employeeMarketingEfficiency(for: store.id, buyers: true)
+    }
+
     func facilityMarketFactor(_ store: Store) -> Double {
         1 + min(GameTuning.Visits.facilityMaximumLift, Double(store.facilities.count) * GameTuning.Visits.liftPerFacility)
             // 固定客の紹介。50組で上限に届く。

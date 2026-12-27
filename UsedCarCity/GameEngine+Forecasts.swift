@@ -322,8 +322,7 @@ extension GameEngine {
             * assortmentAttraction(displayedStock: entrant.displayedStock)
         let location = plot.visibility * plot.access * plot.traffic
         let campaign = store.inventorySaleCampaign?.tier.trafficMultiplier ?? 1
-        let marketing = advertisingAttractionFactor(store.advertising)
-            * employeeMarketingEfficiency(for: store.id, buyers: true)
+        let marketing = advertisingEffect(for: store)
         let priceAppeal = 1 - (store.priceIndex - 1) * GameTuning.Visits.priceSensitivity
         let reviews = store.customerReviewAttraction(for: .buyer)
         return max(0.08, inventoryFit * facilityMarketFactor(store) * location * marketing * campaign * priceAppeal * reviews * competitiveStoreMarketFactor(in: plot.district))

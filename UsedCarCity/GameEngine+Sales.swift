@@ -62,14 +62,13 @@ extension GameEngine {
             $0 + (district.demands[$1.category] ?? 0.55)
         } / Double(stocked.count)
         let location = plot.visibility * plot.access * plot.traffic
-        let advertisingLift = min(0.42, Double(store.advertising) / 520.0)
         return [
             ResultCause("日経平均 \(nikkeiAverageYen.formatted())円", (economicIndex - 1) * 5.0),
             ResultCause("中古車需要 \(marketDemandPercentage)%", (marketDemandIndex - 1) * 5.0),
             ResultCause("地域人口 \(district.population.formatted())人", (Double(district.population) / 70_000.0 - 1) * 3.0),
             ResultCause("販売客の口コミ", (store.customerReviewAttraction(for: .buyer) - 1) * 8.0),
             ResultCause("立地・交通", (location - 1) * 3.0),
-            ResultCause("広告・認知", (advertisingLift - 0.15) * 3.0),
+            ResultCause("広告・認知", (advertisingEffect(for: store) - 1) * 3.0),
             ResultCause(stocked.isEmpty ? "希望車種の在庫なし" : "地域需要と在庫", (inventoryDemand - 1) * 4.0),
             ResultCause("近隣競争", (marketShare(for: store) - 0.5) * 5.0)
         ]
