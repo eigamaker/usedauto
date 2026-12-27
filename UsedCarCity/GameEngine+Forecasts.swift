@@ -72,12 +72,14 @@ extension GameEngine {
             coverage += best
             observations += 1
         }
-        let fit = (coverage + 4 * 0.40) / Double(observations + 4)
+        let fit = (coverage + 4 * GameTuning.Closing.forecastNeutralFit) / Double(observations + 4)
         let skillLift = employeeSalesCloseAdjustment(for: storeID)
         let pricing = (1 - store.priceIndex) + (store.inventorySaleCampaign?.tier.closeBonus ?? 0)
-        let conversion = min(0.90, max(0.30, 0.64 + skillLift + pricing + (store.reputation - 0.65) * 0.10))
-        let closeLow = max(0, fit * conversion - 0.08)
-        let closeHigh = min(0.93, fit * conversion + 0.10)
+        let conversion = min(GameTuning.Closing.forecastMaximumChance, max(GameTuning.Closing.forecastMinimumChance,
+            GameTuning.Closing.forecastBaseChance + skillLift + pricing
+                + (store.reputation - GameTuning.Closing.neutralReputation) * GameTuning.Closing.forecastReputationEffect))
+        let closeLow = max(0, fit * conversion - GameTuning.Closing.forecastLowMargin)
+        let closeHigh = min(GameTuning.Closing.maximumChance, fit * conversion + GameTuning.Closing.forecastHighMargin)
         let salesLow = min(sellableUnits, Int((Double(meetings) * closeLow).rounded(.down)))
         let salesHigh = min(sellableUnits, Int((Double(meetings) * closeHigh).rounded(.up)))
 
@@ -455,14 +457,6 @@ extension GameEngine {
         )
     }
 
-    /// なじみの店で買い替える客の、成約率の上乗せ。
-    static let returningCustomerCloseBonus = 0.10
-    /// 買い替えに来た固定客1組あたりの成約率。希望の車が店頭にない場合も含めた目安。
-    private static let returningCustomerCloseRate = 0.40
-
-    /// 専門の車を求める来店客1組あたりの成約率。希望の車種や仕上げの在庫がない場合も含めた目安。
-    private static let specialtyCloseRate = 0.30
-
     /// 専門店に育てたときの効果を、今の方針と設備を続けた場合との差で測る。
     /// 持ち込み改造の件数と代金は、毎週の依頼を作る計算と同じものを使う。
     func specialtyForecast(
@@ -510,7 +504,7 @@ extension GameEngine {
             let localBuyers = nicheBuyers * visitShare * appeal / (1 + visitShare * (appeal - 1))
             let sales = min(
                 Double(stock),
-                (localBuyers + Double(tier)) * 4 * (Self.specialtyCloseRate + shop.closeBonus(tier: tier))
+                (localBuyers + Double(tier)) * 4 * (GameTuning.Closing.forecastSpecialtyChance + shop.closeBonus(tier: tier))
             )
             let readiness = specialtyReadiness(for: store, productKind: product)
             guard store.facilities.contains(shop.facility), readiness >= 0.50,
@@ -743,7 +737,7 @@ extension GameEngine {
                     waiting[level][0] = 0
                     checked[level][0] = 0
                     inspected[level] = returned * (1 - rates[level])
-                    let replaced = returned * rates[level] * Self.returningCustomerCloseRate
+                    let replaced = returned * rates[level] * GameTuning.Closing.forecastReturningCustomerChance
                     month.replacementSales += replaced
                     sales += replaced
                     guard handled else { continue }
@@ -860,7 +854,7 @@ extension GameEngine {
 
     /// 来店1人あたりの成約率。直近12週の実績に、標準の18%を4週分混ぜて振れを抑える。
     private func visitCloseRate(for storeID: UUID?, weeklyVisits: Double) -> Double {
-        let standard = 0.18
+        let standard = GameTuning.Closing.forecastVisitChance
         guard weeklyVisits > 0 else { return standard }
         let results = reports.prefix(12).flatMap { report in
             report.storeResults.filter {
@@ -870,8 +864,9 @@ extension GameEngine {
         let storeCount = storeID == nil ? max(1, stores.filter(\.isOperational).count) : 1
         let weeks = Double(results.count) / Double(storeCount)
         let sales = Double(results.reduce(0) { $0 + $1.sales })
-        let rate = (sales + standard * weeklyVisits * 4) / (weeklyVisits * (weeks + 4))
-        return min(0.60, max(0.08, rate))
+        let blendWeeks = GameTuning.Closing.forecastVisitChanceBlendWeeks
+        let rate = (sales + standard * weeklyVisits * blendWeeks) / (weeklyVisits * (weeks + blendWeeks))
+        return min(GameTuning.Closing.forecastVisitMaximumChance, max(GameTuning.Closing.forecastVisitMinimumChance, rate))
     }
 
     /// 店頭での1台あたり粗利。直近12週に3台以上売れていれば実績、なければ在庫の売値から見積もる。

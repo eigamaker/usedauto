@@ -242,10 +242,10 @@ extension GameEngine {
 
     func inventoryFreshnessCloseAdjustment(for batch: InventoryBatch) -> Double {
         let age = inventoryAgeWeeks(for: batch)
-        if age <= 2 { return 0.08 }
-        if age <= 4 { return 0.04 }
-        if age <= 12 { return 0 }
-        return -min(0.12, Double(age - 12) * 0.005)
+        if age <= GameTuning.Closing.freshStockWeeks { return GameTuning.Closing.freshStockBonus }
+        if age <= GameTuning.Closing.recentStockWeeks { return GameTuning.Closing.recentStockBonus }
+        if age <= GameTuning.Closing.agedStockWeeks { return 0 }
+        return -min(GameTuning.Closing.agedStockMaximumPenalty, Double(age - GameTuning.Closing.agedStockWeeks) * GameTuning.Closing.agedStockPenaltyPerWeek)
     }
 
     func inventoryAgeLabel(for batch: InventoryBatch) -> String {
@@ -484,7 +484,7 @@ extension GameEngine {
     func specialtyCloseAdjustment(for batch: InventoryBatch, purpose: CustomerPurpose, in district: DistrictKind) -> Double {
         if let productPurpose = batch.productState.purpose {
             let matches = productPurpose == purpose || (productPurpose == .work && purpose == .corporate)
-            return matches ? 0.14 : -0.18
+            return matches ? GameTuning.Closing.customizedPurposeEffect.matching : GameTuning.Closing.customizedPurposeEffect.other
         }
         if batch.isRareClassic {
             switch district {

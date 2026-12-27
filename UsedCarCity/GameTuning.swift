@@ -57,4 +57,66 @@ enum GameTuning {
         static let sellerPriorityCategoryMultiplier = (matching: 1.75, other: 0.35)
         static let sellerFacilityMultiplier = (serviceWorkshop: 1.24, corporateDesk: 1.42, importLounge: 1.18)
     }
+
+    enum Closing {
+        /// 商談の進め方ごとの値引きと、成約率の土台。店員は holdPrice を使う。
+        static let strategyDiscountRate: (holdPrice: Double, smallDiscount: Double, closeDeal: Double) = (0, 0.03, 0.07)
+        static let strategyBaseChance = (holdPrice: 0.30, smallDiscount: 0.43, closeDeal: 0.55)
+        static let minimumChance = 0.03
+        static let maximumChance = 0.93
+
+        /// 希望の条件に合う車を勧めたときの上乗せ。
+        static let preferenceMatchBonus = (category: 0.16, categoryOrigin: 0.25, maker: 0.24, exactModel: 0.30, budgetFirst: 0.12)
+        static let nicheMatchBonus = 0.12
+        /// 評判がこの値のとき、成約率への影響は0になる。
+        static let neutralReputation = 0.65
+        static let reputationEffect = 0.12
+        static let demandEffect = 0.08
+        static let qualityEffect = 0.42
+        static let priceEffect = 1.10
+
+        static let facilityBonus = (kidsSpace: 0.08, corporateDesk: 0.07, importLounge: 0.07)
+        static let saleCampaignBonus = (ten: 0.08, fifteen: 0.12, twenty: 0.16)
+        /// 認定Lv.0〜3で、専門の車の成約率に加わる分。
+        static let classicCertificationBonus: [Double] = [0, 0.07, 0.11, 0.15]
+        static let sportsCertificationBonus: [Double] = [0, 0.05, 0.08, 0.12]
+        static let otherCertificationBonus: [Double] = [0, 0.04, 0.07, 0.10]
+        /// 改造した車の用途が、客の用途と合うときと合わないとき。
+        static let customizedPurposeEffect = (matching: 0.14, other: -0.18)
+        /// なじみの店で買い替える客の上乗せ。
+        static let returningCustomerBonus = 0.10
+
+        /// 仕入れてからの週数による上乗せと、長く残った車の下がり方。
+        static let freshStockWeeks = 2
+        static let freshStockBonus = 0.08
+        static let recentStockWeeks = 4
+        static let recentStockBonus = 0.04
+        static let agedStockWeeks = 12
+        static let agedStockPenaltyPerWeek = 0.005
+        static let agedStockMaximumPenalty = 0.12
+
+        /// 店員の能力がもっとも低いときと高いときの増減。
+        static let salespersonEffect = (low: -0.12, high: 0.06)
+        static let alternativeProposalEffect = (low: -0.06, high: 0.09)
+
+        // 見込みだけで使う成約率。
+        /// 4週間の見通しの、商談1件あたりの成約率。
+        static let forecastBaseChance = 0.64
+        static let forecastMinimumChance = 0.30
+        static let forecastMaximumChance = 0.90
+        static let forecastReputationEffect = 0.10
+        static let forecastLowMargin = 0.08
+        static let forecastHighMargin = 0.10
+        /// 在庫と客の希望が合う割合。商談が少ないうちは、この値に寄せる。
+        static let forecastNeutralFit = 0.40
+        /// 出店と大型化の試算の、来店1人あたりの成約率。実績が短いうちは、この週数分だけ混ぜる。
+        static let forecastVisitChance = 0.18
+        static let forecastVisitChanceBlendWeeks: Double = 4
+        static let forecastVisitMinimumChance = 0.08
+        static let forecastVisitMaximumChance = 0.60
+        /// 買い替えに来た固定客1組あたり。希望の車が店頭にない場合も含めた目安。
+        static let forecastReturningCustomerChance = 0.40
+        /// 専門の車を求める来店客1組あたり。希望の車種や仕上げの在庫がない場合も含めた目安。
+        static let forecastSpecialtyChance = 0.30
+    }
 }

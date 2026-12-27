@@ -470,16 +470,16 @@ enum SaleNegotiationStrategy: String, CaseIterable, Identifiable {
 
     var discountRate: Double {
         switch self {
-        case .holdPrice: 0
-        case .smallDiscount: 0.03
-        case .closeDeal: 0.07
+        case .holdPrice: GameTuning.Closing.strategyDiscountRate.holdPrice
+        case .smallDiscount: GameTuning.Closing.strategyDiscountRate.smallDiscount
+        case .closeDeal: GameTuning.Closing.strategyDiscountRate.closeDeal
         }
     }
     var baseCloseChance: Double {
         switch self {
-        case .holdPrice: 0.30
-        case .smallDiscount: 0.43
-        case .closeDeal: 0.55
+        case .holdPrice: GameTuning.Closing.strategyBaseChance.holdPrice
+        case .smallDiscount: GameTuning.Closing.strategyBaseChance.smallDiscount
+        case .closeDeal: GameTuning.Closing.strategyBaseChance.closeDeal
         }
     }
 }
@@ -2262,7 +2262,11 @@ enum InventorySaleTier: Int, Codable, CaseIterable, Identifiable, Hashable {
         }
     }
     var closeBonus: Double {
-        switch self { case .ten: 0.08; case .fifteen: 0.12; case .twenty: 0.16 }
+        switch self {
+        case .ten: GameTuning.Closing.saleCampaignBonus.ten
+        case .fifteen: GameTuning.Closing.saleCampaignBonus.fifteen
+        case .twenty: GameTuning.Closing.saleCampaignBonus.twenty
+        }
     }
     func advertisingCost(capacity: Int) -> Int {
         switch self {
@@ -4662,9 +4666,9 @@ enum SpecialtyShop: String, CaseIterable, Identifiable, Hashable {
     /// 認定Lv.1〜3で、専門の車の成約率に加わる分。
     func closeBonus(tier: Int) -> Double {
         let bonuses: [Double] = switch self {
-        case .classic: [0, 0.07, 0.11, 0.15]
-        case .sports: [0, 0.05, 0.08, 0.12]
-        default: [0, 0.04, 0.07, 0.10]
+        case .classic: GameTuning.Closing.classicCertificationBonus
+        case .sports: GameTuning.Closing.sportsCertificationBonus
+        default: GameTuning.Closing.otherCertificationBonus
         }
         return bonuses[min(3, max(0, tier))]
     }

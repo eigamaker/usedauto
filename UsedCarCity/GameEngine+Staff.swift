@@ -272,12 +272,12 @@ extension GameEngine {
     }
 
     func employeeSalesCloseAdjustment(_ employee: StoreEmployee) -> Double {
-        interpolatedEmployeeEffect(score: employee.salesComposite, low: -0.12, high: 0.06)
+        interpolatedEmployeeEffect(score: employee.salesComposite, low: GameTuning.Closing.salespersonEffect.low, high: GameTuning.Closing.salespersonEffect.high)
     }
 
     func employeeAlternativeProposalAdjustment(_ employee: StoreEmployee, lead: BuyerLead, batch: InventoryBatch) -> Double {
         guard !inventoryPreferenceMatches(batch, preference: lead.preference) else { return 0 }
-        return interpolatedEmployeeEffect(score: employee.salesComposite, low: -0.06, high: 0.09)
+        return interpolatedEmployeeEffect(score: employee.salesComposite, low: GameTuning.Closing.alternativeProposalEffect.low, high: GameTuning.Closing.alternativeProposalEffect.high)
     }
 
     func employeeSalesCloseAdjustment(for storeID: UUID) -> Double {

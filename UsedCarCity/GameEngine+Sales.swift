@@ -396,8 +396,8 @@ extension GameEngine {
             offer = rawOffer
         }
         let demand = vehicleDemand(batch.category, in: plot.district)
-        let demandEffect = (demand - 1) * 0.08
-        let reputationEffect = (store.reputation - 0.65) * 0.12
+        let demandEffect = (demand - 1) * GameTuning.Closing.demandEffect
+        let reputationEffect = (store.reputation - GameTuning.Closing.neutralReputation) * GameTuning.Closing.reputationEffect
         let acceptance = vehicleAcceptance(lead: lead, batch: batch)
         let preferenceEffect = buyerPreferenceMatchEffect(lead: lead, batch: batch)
         let catalogEffect: Double
@@ -406,10 +406,10 @@ extension GameEngine {
         } else {
             catalogEffect = 0
         }
-        let qualityEffect = (batch.quality - lead.minimumQuality) * 0.42
+        let qualityEffect = (batch.quality - lead.minimumQuality) * GameTuning.Closing.qualityEffect
         let yearEffect = lead.minimumModelYear > 0 && batch.modelYear >= lead.minimumModelYear ? 0.03 : 0
         let mileageEffect = lead.maximumMileage < .max && batch.mileage <= lead.maximumMileage ? 0.03 : 0
-        let pricingEffect = (1 - store.priceIndex) * lead.priceSensitivity * 1.10
+        let pricingEffect = (1 - store.priceIndex) * lead.priceSensitivity * GameTuning.Closing.priceEffect
         let freshnessEffect = inventoryFreshnessCloseAdjustment(for: batch)
         let specialtyEffect = specialtyCloseAdjustment(for: batch, purpose: lead.purpose, in: plot.district)
         let disclosedIssueEffect = batch.disclosedIssue == nil ? 0.0 : -0.06
@@ -436,7 +436,7 @@ extension GameEngine {
         } ?? 0
         let campaignCloseBonus = store.inventorySaleCampaign?.tier.closeBonus ?? 0
         let vehicleEffect = preferenceEffect + catalogEffect + qualityEffect + yearEffect + mileageEffect + disclosedIssueEffect
-        let familiarityEffect = lead.isReturning ? Self.returningCustomerCloseBonus : 0
+        let familiarityEffect = lead.isReturning ? GameTuning.Closing.returningCustomerBonus : 0
         let storeEffect = reputationEffect + expertiseEffect + facilityEffect + staffEffect + certificationEffect + familiarityEffect
         let marketEffect = demandEffect + pricingEffect + specialtyEffect + competitiveEffect + directRivalEffect
         let baseChance = strategy.baseCloseChance + campaignCloseBonus + vehicleEffect + storeEffect + marketEffect
@@ -445,8 +445,8 @@ extension GameEngine {
             let payment = max(0, offer - allowance)
             let savings = Double(max(0, lead.budget - payment)) / Double(max(1, lead.budget))
             let priceBenefit = min(0.07, savings * 0.30) + (allowance > 0 ? 0.03 : 0)
-            let chance = max(0.03, min(0.93, baseChance + priceBenefit) + freshnessEffect)
-            let result = min(0.93, chance) * acceptance.factor * budgetAcceptance(payment: payment, lead: lead)
+            let chance = max(GameTuning.Closing.minimumChance, min(GameTuning.Closing.maximumChance, baseChance + priceBenefit) + freshnessEffect)
+            let result = min(GameTuning.Closing.maximumChance, chance) * acceptance.factor * budgetAcceptance(payment: payment, lead: lead)
             return result < 0.005 ? 0 : result
         }
         return SalePreview(
@@ -806,13 +806,13 @@ extension GameEngine {
               marketProductMatches(actual: marketProductKind(for: batch), desired: lead.desiredProductKind),
               gradeMatches(actual: batch.productGrade, desired: lead.desiredGrade) else { return 0 }
         let bonus: Double = switch lead.preference {
-        case .category: 0.16
-        case .categoryOrigin: 0.25
-        case .maker: 0.24
-        case .exactModel: 0.30
-        case .budgetFirst: 0.12
+        case .category: GameTuning.Closing.preferenceMatchBonus.category
+        case .categoryOrigin: GameTuning.Closing.preferenceMatchBonus.categoryOrigin
+        case .maker: GameTuning.Closing.preferenceMatchBonus.maker
+        case .exactModel: GameTuning.Closing.preferenceMatchBonus.exactModel
+        case .budgetFirst: GameTuning.Closing.preferenceMatchBonus.budgetFirst
         }
-        return bonus + (lead.desiredProductKind.isNiche ? 0.12 : 0)
+        return bonus + (lead.desiredProductKind.isNiche ? GameTuning.Closing.nicheMatchBonus : 0)
     }
 
     func inventoryPreferenceMatches(_ batch: InventoryBatch, preference: BuyerVehiclePreference) -> Bool {
@@ -924,13 +924,13 @@ extension GameEngine {
     private func facilityCloseAdjustment(store: Store, category: VehicleCategory, origin: VehicleOrigin? = nil, purpose: CustomerPurpose? = nil) -> Double {
         var adjustment = 0.0
         if store.facilities.contains(.kidsSpace), purpose == .family {
-            adjustment += 0.08
+            adjustment += GameTuning.Closing.facilityBonus.kidsSpace
         }
         if store.facilities.contains(.corporateDesk), [.corporate, .work].contains(purpose) {
-            adjustment += 0.07
+            adjustment += GameTuning.Closing.facilityBonus.corporateDesk
         }
         if store.facilities.contains(.importLounge), origin == .imported {
-            adjustment += 0.07
+            adjustment += GameTuning.Closing.facilityBonus.importLounge
         }
         return adjustment
     }
