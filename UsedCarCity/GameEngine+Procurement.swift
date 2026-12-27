@@ -1192,7 +1192,7 @@ extension GameEngine {
             guard hasSpecialtyFacility,
                   store.employees.contains(where: { $0.assignment == .service }) else { continue }
             let readiness = specialtyReadiness(for: store, productKind: productKind)
-            guard readiness >= 0.50 else { continue }
+            guard readiness >= GameTuning.Specialty.referralMinimumReadiness else { continue }
             let certificationTier = specialtyCertificationTier(for: store, productKind: productKind)
             let referralMultiplier = certificationTier > 0 ? certificationTier + 1 : 1
             if productKind == .collector {

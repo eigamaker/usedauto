@@ -497,9 +497,9 @@ extension GameEngine {
         }
         let orderGross = draws.reduce(0) { $0 + $1.terms.revenue - $1.terms.cost } / draws.count
         let averageWork = Double(draws.reduce(0) { $0 + $1.terms.work }) / Double(draws.count)
-        // 1件に投入できるのは週20工数まで。
+        // 1件に投入できる週の工数には上限がある。
         let averageWeeks = draws.reduce(0.0) {
-            $0 + (Double($1.terms.work) / 20).rounded(.up) + Double($1.kind.completionInspectionWeeks)
+            $0 + (Double($1.terms.work) / Double(GameTuning.Specialty.weeklyWorkLimitPerProject)).rounded(.up) + Double($1.kind.completionInspectionWeeks)
         } / Double(draws.count)
         let nicheBuyers = typicalWeeklyBuyers(in: district)
             * shop.productKinds.reduce(0.0) { $0 + baseNicheDemandShare(for: $1, in: district) }
@@ -515,7 +515,7 @@ extension GameEngine {
                 (localBuyers + Double(tier)) * 4 * (GameTuning.Closing.forecastSpecialtyChance + shop.closeBonus(tier: tier))
             )
             let readiness = specialtyReadiness(for: store, productKind: product)
-            guard store.facilities.contains(shop.facility), readiness >= 0.50,
+            guard store.facilities.contains(shop.facility), readiness >= GameTuning.Specialty.orderMinimumReadiness,
                   specialtyReferralProduct(for: store) == product else { return (0, sales, false) }
             let wanted = 4 * expectedCustomizationOrders(
                 for: product, in: district, weeklyBuyers: typicalWeeklyBuyers(in: district),
@@ -787,17 +787,22 @@ extension GameEngine {
         func remaining(_ kind: SpecialtyRequirement.Kind) -> Double {
             progress.requirements.first { $0.kind == kind }.map { Double(max(0, $0.target - $0.current)) } ?? 0
         }
-        // 内製1件で店の技術が2、会社の技術が2の4分の1だけ伸びる。販売する車の改装も数える。
+        // 内製1件で店と会社の技術が伸びる。販売する車の改装も数える。
+        let expertisePerProject = GameTuning.Specialty.totalExpertisePerInHouseProject
         let weeklyProjects = weeklyOrders + weeklySales
         func salesPoints(after week: Int) -> Double {
-            let kept = Double(recentSales) * max(0, 1 - Double(week) / 12)
-            return min(25, (kept + weeklySales * Double(min(12, week))) * 2.5)
+            let kept = Double(recentSales) * max(0, 1 - Double(week) / Double(GameTuning.Specialty.recognitionSalesWeeks))
+            return min(
+                GameTuning.Specialty.recognitionMaximumFromSales,
+                (kept + weeklySales * Double(min(GameTuning.Specialty.recognitionSalesWeeks, week))) * GameTuning.Specialty.recognitionPerSale
+            )
         }
         return (1...96).first { week in
             let projects = weeklyProjects * Double(week)
             let sales = weeklySales * Double(week)
-            let recognition = projects * 2.5 * 0.35 + salesPoints(after: week) - salesPoints(after: 0)
-            return projects >= remaining(.projects) && projects * 2.5 >= remaining(.expertise)
+            let recognition = projects * expertisePerProject * GameTuning.Specialty.recognitionPerExpertise
+                + salesPoints(after: week) - salesPoints(after: 0)
+            return projects >= remaining(.projects) && projects * expertisePerProject >= remaining(.expertise)
                 && sales >= remaining(.sales) && recognition >= remaining(.recognition)
         }
     }

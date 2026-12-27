@@ -1567,7 +1567,7 @@ extension GameEngine {
         case .outdoor: return .outdoor
         case .general, .family:
             let restorationExpertise = store.expertise.project(.refurbishment)
-                + companyExpertise.project(.refurbishment) * 0.25
+                + companyExpertise.project(.refurbishment) * GameTuning.Specialty.companyExpertiseShare
             return restorationExpertise >= Double(SpecialtyShop.classicOrderExpertise) ? .collector : nil
         }
     }
@@ -1617,23 +1617,24 @@ extension GameEngine {
         district: DistrictKind
     ) -> (cost: Int, work: Int, revenue: Int) {
         let rateAndWork: (Double, Int) = switch kind {
-        case .streetTuning: (0.22, 5)
-        case .driftTuning: (0.38, 7)
-        case .circuitTuning: (0.55, 9)
-        case .liftSeatConversion: (0.22, 5)
-        case .wheelchairConversion: (0.40, 8)
-        case .mobileSalesConversion: (0.30, 6)
-        case .kitchenCarConversion: (0.60, 10)
-        case .camperConversion: (0.62, 10)
-        case .workConversion: (0.22, 5)
-        case .outdoorConversion: (0.18, 4)
-        case .refurbishment: (model.isRareClassic ? 0.32 : 0.28, 6)
-        case .basicService: (0.06, 1)
-        case .repair: (0.18, 3)
+        case .streetTuning: (GameTuning.Specialty.orderMaterialRate.streetTuning, 5)
+        case .driftTuning: (GameTuning.Specialty.orderMaterialRate.driftTuning, 7)
+        case .circuitTuning: (GameTuning.Specialty.orderMaterialRate.circuitTuning, 9)
+        case .liftSeatConversion: (GameTuning.Specialty.orderMaterialRate.liftSeat, 5)
+        case .wheelchairConversion: (GameTuning.Specialty.orderMaterialRate.wheelchair, 8)
+        case .mobileSalesConversion: (GameTuning.Specialty.orderMaterialRate.mobileSales, 6)
+        case .kitchenCarConversion: (GameTuning.Specialty.orderMaterialRate.kitchenCar, 10)
+        case .camperConversion: (GameTuning.Specialty.orderMaterialRate.camper, 10)
+        case .workConversion: (GameTuning.Specialty.orderMaterialRate.workCargo, 5)
+        case .outdoorConversion: (GameTuning.Specialty.orderMaterialRate.outdoor, 4)
+        case .refurbishment:
+            (model.isRareClassic ? GameTuning.Specialty.orderMaterialRate.classicRefurbishment : GameTuning.Specialty.orderMaterialRate.refurbishment, 6)
+        case .basicService: (GameTuning.Specialty.orderMaterialRate.basicService, 1)
+        case .repair: (GameTuning.Specialty.orderMaterialRate.repair, 3)
         }
         // 旧車は相場の開きが大きいので、作業の見積もりは900万円の車を上限にする。
-        let quotedPrice = model.isRareClassic ? min(900, model.referenceRetailPrice) : model.referenceRetailPrice
-        let materialCost = max(20, Int(Double(quotedPrice) * rateAndWork.0 * grade.costMultiplier))
+        let quotedPrice = model.isRareClassic ? min(GameTuning.Specialty.orderClassicPriceLimit, model.referenceRetailPrice) : model.referenceRetailPrice
+        let materialCost = max(GameTuning.Specialty.orderMinimumMaterialCost, Int(Double(quotedPrice) * rateAndWork.0 * grade.costMultiplier))
         let state = kind.productState ?? .stock
         let productKind = MarketProductKind.resolve(productState: state, isRareClassic: model.isRareClassic)
         let key = MarketSegmentKey(
@@ -1645,23 +1646,29 @@ extension GameEngine {
         let readiness = specialtyReadiness(for: store, productKind: productKind)
         let trend = segmentWillingnessFactor(for: key, store: store, productState: state, grade: grade)
         let revenue = max(
-            materialCost + 35,
-            Int(Double(materialCost) * (1.35 + readiness * 0.50) * trend)
+            materialCost + GameTuning.Specialty.orderMinimumGross,
+            Int(Double(materialCost)
+                * (GameTuning.Specialty.orderPriceMultiplier + readiness * GameTuning.Specialty.orderPriceMultiplierPerReadiness) * trend)
         )
         let baseWork: Int = switch kind {
-        case .basicService: 5
-        case .repair: 8
-        case .refurbishment: 20
-        case .camperConversion, .circuitTuning, .kitchenCarConversion: 30
-        case .workConversion, .streetTuning, .liftSeatConversion: 18
-        case .outdoorConversion: 16
-        case .driftTuning: 24
-        case .wheelchairConversion, .mobileSalesConversion: 22
+        case .basicService: GameTuning.Specialty.projectWork.basicService
+        case .repair: GameTuning.Specialty.orderRepairWork
+        case .refurbishment: GameTuning.Specialty.projectWork.refurbishment
+        case .camperConversion: GameTuning.Specialty.projectWork.camper
+        case .circuitTuning: GameTuning.Specialty.projectWork.circuitTuning
+        case .kitchenCarConversion: GameTuning.Specialty.projectWork.kitchenCar
+        case .workConversion: GameTuning.Specialty.projectWork.workCargo
+        case .streetTuning: GameTuning.Specialty.projectWork.streetTuning
+        case .liftSeatConversion: GameTuning.Specialty.projectWork.liftSeat
+        case .outdoorConversion: GameTuning.Specialty.projectWork.outdoor
+        case .driftTuning: GameTuning.Specialty.projectWork.driftTuning
+        case .wheelchairConversion: GameTuning.Specialty.projectWork.wheelchair
+        case .mobileSalesConversion: GameTuning.Specialty.projectWork.mobileSales
         }
         let workMultiplier: Double = switch grade {
-        case .low: 1.0
-        case .middle: 1.5
-        case .high: 2.0
+        case .low: GameTuning.Specialty.gradeWorkMultiplier.low
+        case .middle: GameTuning.Specialty.gradeWorkMultiplier.middle
+        case .high: GameTuning.Specialty.gradeWorkMultiplier.high
         }
         let work = Int((Double(baseWork) * workMultiplier).rounded(.up))
         return (materialCost, work, revenue)
@@ -1676,14 +1683,16 @@ extension GameEngine {
         trend: Double,
         tier: Int
     ) -> Double {
-        let cap = productKind == .collector ? 4.0 : (productKind == .sportTuned ? 6.0 : 3.0)
+        let cap = productKind == .collector
+            ? GameTuning.Specialty.orderWeeklyMaximum.collector
+            : (productKind == .sportTuned ? GameTuning.Specialty.orderWeeklyMaximum.sportTuned : GameTuning.Specialty.orderWeeklyMaximum.other)
         return min(
             cap,
-            0.35 + weeklyBuyers
-                * max(0.018, baseNicheDemandShare(for: productKind, in: district))
+            GameTuning.Specialty.orderWeeklyBase + weeklyBuyers
+                * max(GameTuning.Specialty.orderMinimumDemandShare, baseNicheDemandShare(for: productKind, in: district))
                 * readiness
                 * trend
-                * 0.75
+                * GameTuning.Specialty.orderDemandRate
                 * Double(tier + 1)
         )
     }
@@ -1715,7 +1724,7 @@ extension GameEngine {
             let requiredFacility: StoreFacility = productKind == .collector ? .serviceWorkshop : .customWorkshop
             guard store.facilities.contains(requiredFacility) else { continue }
             let readiness = specialtyReadiness(for: store, productKind: productKind)
-            guard readiness >= 0.50 else { continue }
+            guard readiness >= GameTuning.Specialty.orderMinimumReadiness else { continue }
             let pool = referralModelPool(for: productKind, store: store)
             guard !pool.isEmpty else { continue }
             let representative = pool[abs(turn * 47 + store.plotID) % pool.count]

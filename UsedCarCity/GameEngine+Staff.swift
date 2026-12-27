@@ -317,7 +317,9 @@ extension GameEngine {
             .filter({ $0.assignment == .service })
             .map(\.serviceComposite)
             .max() else { return 0 }
-        return Int(interpolatedEmployeeEffect(score: skill, low: 5, high: 40).rounded())
+        return Int(interpolatedEmployeeEffect(
+            score: skill, low: GameTuning.Specialty.technicianDiscountPercent.low, high: GameTuning.Specialty.technicianDiscountPercent.high
+        ).rounded())
     }
 
     func assignedEmployees(storeID: UUID, assignment: EmployeeAssignment) -> [StoreEmployee] {
@@ -726,7 +728,7 @@ extension GameEngine {
                 }.filter { preview in
                     guard productKind.supportsGrades || preview.outsourced else { return true }
                     let totalCost = batch.averageCost + preview.cost
-                    return preview.projectedSalePrice >= Int(Double(totalCost) * 1.05)
+                    return preview.projectedSalePrice >= Int(Double(totalCost) * GameTuning.Specialty.automaticProjectMinimumSaleMultiplier)
                 }
                 guard let preview = previews.max(by: {
                     ($0.projectedSalePrice - batch.averageCost - $0.cost)

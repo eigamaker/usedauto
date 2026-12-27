@@ -1516,9 +1516,9 @@ enum SpecialtyProductGrade: String, Codable, CaseIterable, Identifiable, Compara
 
     var costMultiplier: Double {
         switch self {
-        case .low: 1.0
-        case .middle: 1.6
-        case .high: 2.6
+        case .low: GameTuning.Specialty.gradeCostMultiplier.low
+        case .middle: GameTuning.Specialty.gradeCostMultiplier.middle
+        case .high: GameTuning.Specialty.gradeCostMultiplier.high
         }
     }
 
@@ -1913,8 +1913,8 @@ enum OutsourcePartnerKind: String, Codable, CaseIterable, Identifiable, Hashable
 
     var costMultiplier: Double {
         switch self {
-        case .generalRepair, .fabrication: 1.60
-        case .specialist: 1.75
+        case .generalRepair, .fabrication: GameTuning.Specialty.outsourceCostMultiplier.standard
+        case .specialist: GameTuning.Specialty.outsourceCostMultiplier.specialist
         }
     }
 
@@ -4593,8 +4593,6 @@ struct SpecialtyBrandProfile: Identifiable, Hashable {
 enum SpecialtyShop: String, CaseIterable, Identifiable, Hashable {
     case outdoor, work, welfare, mobileBusiness, camper, sports, classic
 
-    /// 認定に必要な知名度。60と80で認定Lv.が上がる。
-    static let requiredRecognition = 40
     /// クラシックの持ち込み依頼が届き始める、リストアの技術。
     static let classicOrderExpertise = 15
 

@@ -371,7 +371,7 @@ extension GameEngine {
             ? store.facilities.contains(.customWorkshop)
             : store.facilities.contains(.serviceWorkshop)
         let staffReady = store.employees.contains { $0.assignment == .service }
-        let expertise = min(1, (store.expertise.project(project) + companyExpertise.project(project) * 0.25) / 50)
+        let expertise = min(1, (store.expertise.project(project) + companyExpertise.project(project) * GameTuning.Specialty.companyExpertiseShare) / 50)
         let recognition = Double(specialtyBrandProfile(for: store, productKind: productKind).recognition) / 100
         return min(1,
             (policyPurpose ? 0.25 : 0)

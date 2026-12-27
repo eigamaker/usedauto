@@ -252,4 +252,77 @@ enum GameTuning {
         static let closingBuildingRecoveryTenths = 3
         static let closingInventoryRecoveryTenths = 8
     }
+
+    enum Specialty {
+        /// 在庫を改造する費用。車の価格に対する割合と最低額。何の価格に掛けるかは元の式にある。
+        static let refurbishmentCostRate = (classic: 0.52, other: 0.28)
+        static let refurbishmentMinimumCost = 80
+        static let camperCost = (rate: 0.90, minimum: 180)
+        static let workCost = (rate: 0.22, minimum: 45)
+        static let outdoorCost = (rate: 0.18, minimum: 35)
+        static let streetTuningCost = (rate: 0.22, minimum: 70)
+        static let driftTuningCost = (rate: 0.38, minimum: 120)
+        static let circuitTuningCost = (rate: 0.55, minimum: 180)
+        static let liftSeatCost = (rate: 0.22, minimum: 65)
+        static let wheelchairCost = (rate: 0.40, minimum: 110)
+        static let mobileSalesCost = (rate: 0.30, minimum: 90)
+        static let kitchenCarCost = (rate: 0.60, minimum: 170)
+        /// 仕事ごとの工数。在庫の改造と、客の持ち込みの両方で使う。
+        static let projectWork = (
+            basicService: 5, refurbishment: 20, camper: 30, workCargo: 18, outdoor: 16,
+            streetTuning: 18, driftTuning: 24, circuitTuning: 30, liftSeat: 18, wheelchair: 22,
+            mobileSales: 22, kitchenCar: 30
+        )
+        static let repairWork = (minor: 8, major: 16, immobile: 24)
+        static let gradeCostMultiplier = (low: 1.0, middle: 1.6, high: 2.6)
+        static let gradeWorkMultiplier = (low: 1.0, middle: 1.5, high: 2.0)
+        /// 1件の仕事に、自社で投入できる週の工数の上限。
+        static let weeklyWorkLimitPerProject = 20
+        static let outsourcedWorkPerWeek = 20.0
+
+        /// 外注の費用の倍率。
+        static let outsourceCostMultiplier = (standard: 1.60, specialist: 1.75)
+        /// 自社で作業するときの値引き（%）。整備担当の能力がもっとも低いときと高いとき、作業場の分、費用の下限。
+        static let technicianDiscountPercent: (low: Double, high: Double) = (5, 40)
+        static let workshopDiscountPercent = 30
+        static let inHouseMinimumCostPercent = 30
+        /// 社員が改造を始める条件。仕上げた車の売値が、総額の何倍以上か。
+        static let automaticProjectMinimumSaleMultiplier = 1.05
+
+        /// 客の持ち込みの材料費。参考小売価格に対する割合。
+        static let orderMaterialRate = (
+            streetTuning: 0.22, driftTuning: 0.38, circuitTuning: 0.55, liftSeat: 0.22, wheelchair: 0.40,
+            mobileSales: 0.30, kitchenCar: 0.60, camper: 0.62, workCargo: 0.22, outdoor: 0.18,
+            classicRefurbishment: 0.32, refurbishment: 0.28, basicService: 0.06, repair: 0.18
+        )
+        static let orderRepairWork = 8
+        static let orderClassicPriceLimit = 900
+        static let orderMinimumMaterialCost = 20
+        static let orderMinimumGross = 35
+        /// 持ち込みの代金は材料費の何倍か。専門の準備度（0〜1）に応じて増える。
+        static let orderPriceMultiplier = 1.35
+        static let orderPriceMultiplierPerReadiness = 0.50
+        /// 持ち込みの依頼が届き始める準備度と、専門の車の紹介が届き始める準備度。
+        static let orderMinimumReadiness = 0.50
+        static let referralMinimumReadiness = 0.50
+        /// 1週間に届く持ち込みの件数。
+        static let orderWeeklyMaximum = (collector: 4.0, sportTuned: 6.0, other: 3.0)
+        static let orderWeeklyBase = 0.35
+        static let orderMinimumDemandShare = 0.018
+        static let orderDemandRate = 0.75
+
+        /// 会社全体の技術のうち、それぞれの店で使える割合。
+        static let companyExpertiseShare = 0.25
+        static let expertisePerInHouseProject = 2.0
+        static let expertisePerOutsourcedProject = 1.0
+        /// 内製1件で、店から見た技術が伸びる量。会社の技術の分も含む。
+        static let totalExpertisePerInHouseProject = expertisePerInHouseProject * (1 + companyExpertiseShare)
+        /// 専門店の知名度の点数。直近12週の販売が1台ごとに効き、上限がある。
+        static let recognitionPerExpertise = 0.35
+        static let recognitionPerSale = 2.5
+        static let recognitionMaximumFromSales = 25.0
+        static let recognitionSalesWeeks = 12
+        /// 認定Lv.1〜3に必要な知名度。
+        static let recognitionForTier = (first: 40, second: 60, third: 80)
+    }
 }
