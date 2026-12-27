@@ -3145,16 +3145,16 @@ enum EmployeeCompensationType: String, Codable, CaseIterable, Identifiable {
     }
     var salaryFactor: Double {
         switch self {
-        case .fixed: 1.0
-        case .balanced: 0.92
-        case .performance: 0.84
+        case .fixed: GameTuning.Payroll.planSalaryRate.fixed
+        case .balanced: GameTuning.Payroll.planSalaryRate.balanced
+        case .performance: GameTuning.Payroll.planSalaryRate.performance
         }
     }
     var commissionRate: Int {
         switch self {
-        case .fixed: 2
-        case .balanced: 4
-        case .performance: 8
+        case .fixed: GameTuning.Payroll.planCommissionPercent.fixed
+        case .balanced: GameTuning.Payroll.planCommissionPercent.balanced
+        case .performance: GameTuning.Payroll.planCommissionPercent.performance
         }
     }
 }
@@ -3568,10 +3568,14 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         )
     }
     var compensationType: EmployeeCompensationType {
-        commissionRate >= 8 ? .performance : commissionRate >= 4 ? .balanced : .fixed
+        commissionRate >= GameTuning.Payroll.planCommissionPercent.performance
+            ? .performance : commissionRate >= GameTuning.Payroll.planCommissionPercent.balanced ? .balanced : .fixed
     }
     /// 店長を任せている間だけ、月給に上乗せする手当。
-    var managerAllowance: Int { 5 + max(0, managementSkill - 40) / 4 }
+    var managerAllowance: Int {
+        GameTuning.Payroll.managerBaseAllowance
+            + max(0, managementSkill - GameTuning.Payroll.managerAllowanceStartSkill) / GameTuning.Payroll.managerAllowanceSkillDivisor
+    }
     var monthlyPay: Int { monthlySalary + (assignment == .manager ? managerAllowance : 0) }
     var recentTotalCompensation: Int { monthlyPay + recentCommissions.reduce(0, +) }
     var salesComposite: Double { Double(salesSkill) * 0.8 + Double(researchSkill) * 0.2 }
@@ -3634,9 +3638,12 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         let values = [sales, procurement, research, service]
         let sorted = values.sorted(by: >)
         let average = Double(values.reduce(0, +)) / Double(values.count)
-        let marketValue = Double(sorted[0]) * 0.65 + Double(sorted[1]) * 0.20 + average * 0.15
-        let specialistPremium = Double(max(0, sorted[0] - sorted[1] - 15)) * 0.35
-        return min(130, max(24, Int((10 + marketValue * 0.95 + specialistPremium).rounded())))
+        let weight = GameTuning.Payroll.marketSalaryWeight
+        let marketValue = Double(sorted[0]) * weight.best + Double(sorted[1]) * weight.second + average * weight.average
+        let specialistPremium = Double(max(0, sorted[0] - sorted[1] - GameTuning.Payroll.specialistStartGap))
+            * GameTuning.Payroll.specialistPremiumPerSkill
+        let salary = Int((GameTuning.Payroll.marketSalaryBase + marketValue * GameTuning.Payroll.marketSalaryPerSkill + specialistPremium).rounded())
+        return min(GameTuning.Payroll.marketSalaryMaximum, max(GameTuning.Payroll.marketSalaryMinimum, salary))
     }
 }
 

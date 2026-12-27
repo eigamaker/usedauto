@@ -91,10 +91,10 @@ extension GameEngine {
     }
 
     var maxEmployeesPerStore: Int { 15 }
-    var employeeTrainingCost: Int { 30 }
+    var employeeTrainingCost: Int { GameTuning.Payroll.trainingCost }
 
     private var currentHiringWageMultiplier: Double {
-        min(1.25, max(0.85,
+        min(GameTuning.Payroll.hiringWageMaximumMultiplier, max(GameTuning.Payroll.hiringWageMinimumMultiplier,
             1
                 + (economicState.realActivityIndex - 1) * 0.45
                 + (economicState.costPressureIndex - 1) * 0.35
@@ -104,12 +104,12 @@ extension GameEngine {
     func updateAnnualWages(at currentTurn: Int, notes: inout [String]) {
         guard currentTurn > 0 else { return }
         if currentTurn % 48 == 44 {
-            let estimatedRaise = min(8, max(0, Int(((currentHiringWageMultiplier - 1) * 100).rounded())))
+            let estimatedRaise = min(GameTuning.Payroll.annualRaiseMaximumPercent, max(0, Int(((currentHiringWageMultiplier - 1) * 100).rounded())))
             notes.append("給与改定予告：4週後の年次改定は平均約+\(estimatedRaise)%の見込みです")
             return
         }
         guard currentTurn.isMultiple(of: 48) else { return }
-        let raiseRate = min(0.08, max(0, currentHiringWageMultiplier - 1))
+        let raiseRate = min(GameTuning.Payroll.annualRaiseMaximumRate, max(0, currentHiringWageMultiplier - 1))
         guard raiseRate > 0 else {
             notes.append("年次給与改定：景気と採用相場を踏まえ、在籍社員の給与を据え置きました")
             return
@@ -500,7 +500,7 @@ extension GameEngine {
         case .management:
             stores[storeIndex].employees[employeeIndex].managementSkill = min(99, stores[storeIndex].employees[employeeIndex].managementSkill + 3)
         }
-        stores[storeIndex].employees[employeeIndex].monthlySalary += 1
+        stores[storeIndex].employees[employeeIndex].monthlySalary += GameTuning.Payroll.salaryIncreaseAfterTraining
         stores[storeIndex].employees[employeeIndex].lastTrainingTurn = turn
         save()
         return true
@@ -510,8 +510,8 @@ extension GameEngine {
     func raiseEmployeeSalary(_ employeeID: UUID, at storeID: UUID) -> Bool {
         guard let storeIndex = stores.firstIndex(where: { $0.id == storeID }),
               let employeeIndex = stores[storeIndex].employees.firstIndex(where: { $0.id == employeeID }),
-              stores[storeIndex].employees[employeeIndex].monthlySalary < 130 else { return false }
-        stores[storeIndex].employees[employeeIndex].monthlySalary += 2
+              stores[storeIndex].employees[employeeIndex].monthlySalary < GameTuning.Payroll.manualRaiseSalaryLimit else { return false }
+        stores[storeIndex].employees[employeeIndex].monthlySalary += GameTuning.Payroll.manualRaiseAmount
         save()
         return true
     }
@@ -652,7 +652,7 @@ extension GameEngine {
         }
         let newOverall = employee.overallSkill
         if newOverall / 5 > oldOverall / 5 {
-            employee.monthlySalary += 1
+            employee.monthlySalary += GameTuning.Payroll.salaryIncreaseAfterGrowth
         }
         stores[storeIndex].employees[employeeIndex] = employee
     }
