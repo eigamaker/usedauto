@@ -401,10 +401,10 @@ extension GameEngine {
         return min(1.35, max(0.55, store.reputation * marketing * plot.access * competitivePressure))
     }
 
+    /// 標準店を出したときの1か月の粗利の見込みを、家賃と店の維持費で割った値。1なら、この2つをちょうどまかなえる。
     func profitabilityScore(for plot: LandPlot) -> Double {
-        let sales = estimatedSales(for: plot).upperBound
         let cost = Double(plot.monthlyRent + StoreType.standard.monthlyFixedCost)
-        return Double(sales * 35) / max(1, cost)
+        return expectedMonthlySales(for: plot) * 35 / max(1, cost)
     }
 
     func isAvailable(_ occupant: PlotOccupant) -> Bool {

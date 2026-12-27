@@ -334,11 +334,16 @@ extension GameEngine {
         return max(0.01, competitor.strength * inventoryFit * stockFactor * advertising * priceAppeal * branch.reputation * expertise * plot.visibility * plot.access * plot.traffic * competitiveRivalMarketFactor(competitor.id, in: plot.district))
     }
 
-    func estimatedSales(for plot: LandPlot, type: StoreType = .standard, marketPolicy: StoreMarketPolicy = StoreMarketPolicy()) -> ClosedRange<Int> {
-        if let existing = store(at: plot.id) {
-            let mid = max(1, Int(Double(weeklyBuyerPool(in: plot.district) * 4) * marketShare(for: existing)))
-            return max(1, Int(Double(mid) * 0.78))...max(2, Int(Double(mid) * 1.18))
-        }
+    /// その区画の店が1か月に売る台数の見込み。区画どうしを比べるために使う。
+    /// 商圏の客のうち実際に来る割合と、来店1人あたりの成約率は、投資の試算と同じ数字を使う。
+    func expectedMonthlySales(for plot: LandPlot, type: StoreType = .standard, marketPolicy: StoreMarketPolicy = StoreMarketPolicy()) -> Double {
+        let share = store(at: plot.id).map(marketShare(for:)) ?? expectedShare(at: plot, type: type, marketPolicy: marketPolicy)
+        return Double(weeklyBuyerPool(in: plot.district) * 4) * share
+            * GameTuning.Visits.visitRealization * GameTuning.Closing.forecastVisitChance
+    }
+
+    /// その区画に店を出したとき、地区の客のうち何割がその店を選ぶか。
+    private func expectedShare(at plot: LandPlot, type: StoreType, marketPolicy: StoreMarketPolicy) -> Double {
         let district = district(for: plot)
         let demand = district.demands.values.reduce(0, +) / Double(max(1, district.demands.count))
         let location = plot.visibility * plot.access * plot.traffic
@@ -350,9 +355,7 @@ extension GameEngine {
                 / Double(marketPolicy.priorityCategories.count)
         }
         let candidateWeight = max(0.08, focusedDemand * location * type.serviceQuality)
-        let share = candidateWeight / max(0.01, totalMarketWeight(in: plot.district) + candidateWeight)
-        let mid = max(1, Int(Double(weeklyBuyerPool(in: plot.district) * 4) * share))
-        return max(1, Int(Double(mid) * 0.78))...max(2, Int(Double(mid) * 1.18))
+        return candidateWeight / max(0.01, totalMarketWeight(in: plot.district) + candidateWeight)
     }
 
     /// 競合がこの地区で直近4週に売った台数の推定。調査担当の能力が高いほど幅が狭まる。

@@ -568,13 +568,33 @@ final class GameEngineTests: XCTestCase {
         let downtown = game.plots.first(where: { $0.district == .downtown })!
 
         XCTAssertGreaterThan(
-            game.estimatedSales(for: industrial, marketPolicy: StoreMarketPolicy(priorityCategories: [.minivan, .pickup], targetPurpose: .work)).upperBound,
-            game.estimatedSales(for: industrial, marketPolicy: StoreMarketPolicy(priorityCategories: [.sports], targetPurpose: .general)).upperBound
+            game.expectedMonthlySales(for: industrial, marketPolicy: StoreMarketPolicy(priorityCategories: [.minivan, .pickup], targetPurpose: .work)),
+            game.expectedMonthlySales(for: industrial, marketPolicy: StoreMarketPolicy(priorityCategories: [.sports], targetPurpose: .general))
         )
         XCTAssertGreaterThan(
-            game.estimatedSales(for: downtown, marketPolicy: StoreMarketPolicy(priorityCategories: [.sedan, .sports], priorityOrigins: [.imported], targetPurpose: .general)).upperBound,
-            game.estimatedSales(for: downtown, marketPolicy: StoreMarketPolicy(priorityCategories: [.pickup], targetPurpose: .work)).upperBound
+            game.expectedMonthlySales(for: downtown, marketPolicy: StoreMarketPolicy(priorityCategories: [.sedan, .sports], priorityOrigins: [.imported], targetPurpose: .general)),
+            game.expectedMonthlySales(for: downtown, marketPolicy: StoreMarketPolicy(priorityCategories: [.pickup], targetPurpose: .work))
         )
+    }
+
+    /// 来た客の数ではなく、そのうち買う客の数を見込む。立地のわずかな差も、端数を切らずに順位へ反映する。
+    func testPlotsAreRankedByExpectedSalesInsteadOfVisitors() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        let store = game.stores[0]
+        let own = try XCTUnwrap(game.plot(id: store.plotID))
+        let visitors = Double(game.weeklyBuyerPool(in: own.district) * 4) * game.marketShare(for: store)
+            * GameTuning.Visits.visitRealization
+        XCTAssertGreaterThan(visitors, 0)
+        XCTAssertEqual(
+            game.expectedMonthlySales(for: own), visitors * GameTuning.Closing.forecastVisitChance, accuracy: 0.001
+        )
+
+        let plot = try XCTUnwrap(game.plots.first { game.isAvailable($0.occupant) && $0.development == nil })
+        var better = plot
+        better.visibility *= 1.01
+        XCTAssertGreaterThan(game.profitabilityScore(for: better), game.profitabilityScore(for: plot))
     }
 
     func testStorePolicyDoesNotForceAConceptOrSignatureFacility() throws {
