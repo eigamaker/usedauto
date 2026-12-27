@@ -210,6 +210,12 @@ extension GameEngine {
         competitors.reduce(0) { $0 + $1.plotIDs.compactMap { plot(id: $0) }.filter { $0.district == district }.count }
     }
 
+    /// 競合の1店が1週間に払う固定費。広告費と設備費は月額。
+    func competitorWeeklyCost(of branch: CompetitorBranch, activeCampaigns: Int) -> Int {
+        35 + weeklyShare(ofMonthly: branch.advertising + branch.facilities.reduce(0) { $0 + $1.monthlyCost })
+            + activeCampaigns * 25
+    }
+
     func simulateCompetitors(notes: inout [String]) {
         progressPriceWars(notes: &notes)
         for index in competitors.indices {
@@ -222,8 +228,9 @@ extension GameEngine {
             }.count
             let activeCampaigns = activePriceWars.filter { $0.competitorID == competitors[index].id }.count
             for branchIndex in competitors[index].branches.indices {
-                let facilityCost = competitors[index].branches[branchIndex].facilities.reduce(0) { $0 + $1.monthlyCost } / 4
-                let fixedCost = 35 + competitors[index].branches[branchIndex].advertising / 4 + facilityCost + activeCampaigns * 25
+                let fixedCost = competitorWeeklyCost(
+                    of: competitors[index].branches[branchIndex], activeCampaigns: activeCampaigns
+                )
                 competitors[index].cash -= fixedCost
                 competitors[index].branches[branchIndex].lastRevenue = competitors[index].branches[branchIndex].currentRevenue
                 competitors[index].branches[branchIndex].lastProfit = competitors[index].branches[branchIndex].currentProfit - fixedCost

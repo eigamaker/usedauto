@@ -4858,6 +4858,21 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(advertising, 83)
     }
 
+    /// 競合も、広告費と設備費の月額を4週ですべて払う。
+    func testCompetitorsPayTheirWholeMonthlyCosts() {
+        let game = GameEngine()
+        game.resetGame()
+        var branch = game.competitors[0].branches[0]
+        branch.advertising = 83
+        branch.facilities = [.kidsSpace, .importLounge]
+        let paid = (1...4).reduce(0) { sum, week in
+            game.weekOfMonth = week
+            return sum + game.competitorWeeklyCost(of: branch, activeCampaigns: 1)
+        }
+        let facilities = StoreFacility.kidsSpace.monthlyCost + StoreFacility.importLounge.monthlyCost
+        XCTAssertEqual(paid, 83 + facilities + (35 + 25) * 4)
+    }
+
     /// 歩合は、社員が売ると見込む分だけ引く。
     func testForecastSubtractsTheCommissionOnCarsSoldByStaff() throws {
         let game = GameEngine()
