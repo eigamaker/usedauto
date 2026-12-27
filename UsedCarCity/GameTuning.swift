@@ -104,7 +104,6 @@ enum GameTuning {
         static let forecastBaseChance = 0.64
         static let forecastMinimumChance = 0.30
         static let forecastMaximumChance = 0.90
-        static let forecastReputationEffect = 0.10
         static let forecastLowMargin = 0.08
         static let forecastHighMargin = 0.10
         /// 在庫と客の希望が合う割合。商談が少ないうちは、この値に寄せる。

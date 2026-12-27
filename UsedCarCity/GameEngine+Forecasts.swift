@@ -92,8 +92,7 @@ extension GameEngine {
         let skillLift = employeeSalesCloseAdjustment(for: storeID)
         let pricing = (1 - store.priceIndex) + (store.inventorySaleCampaign?.tier.closeBonus ?? 0)
         let conversion = min(GameTuning.Closing.forecastMaximumChance, max(GameTuning.Closing.forecastMinimumChance,
-            GameTuning.Closing.forecastBaseChance + skillLift + pricing
-                + (store.reputation - GameTuning.Closing.neutralReputation) * GameTuning.Closing.forecastReputationEffect))
+            GameTuning.Closing.forecastBaseChance + skillLift + pricing + reputationCloseAdjustment(for: store)))
         let closeLow = max(0, fit * conversion - GameTuning.Closing.forecastLowMargin)
         let closeHigh = min(GameTuning.Closing.maximumChance, fit * conversion + GameTuning.Closing.forecastHighMargin)
         let salesLow = min(sellableUnits, Int((Double(meetings) * closeLow).rounded(.down)))

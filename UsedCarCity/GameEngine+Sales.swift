@@ -397,7 +397,7 @@ extension GameEngine {
         }
         let demand = vehicleDemand(batch.category, in: plot.district)
         let demandEffect = (demand - 1) * GameTuning.Closing.demandEffect
-        let reputationEffect = (store.reputation - GameTuning.Closing.neutralReputation) * GameTuning.Closing.reputationEffect
+        let reputationEffect = reputationCloseAdjustment(for: store)
         let acceptance = vehicleAcceptance(lead: lead, batch: batch)
         let preferenceEffect = buyerPreferenceMatchEffect(lead: lead, batch: batch)
         let catalogEffect: Double
@@ -933,6 +933,11 @@ extension GameEngine {
             adjustment += GameTuning.Closing.facilityBonus.importLounge
         }
         return adjustment
+    }
+
+    /// 評判による成約率の増減。
+    func reputationCloseAdjustment(for store: Store) -> Double {
+        (store.reputation - GameTuning.Closing.neutralReputation) * GameTuning.Closing.reputationEffect
     }
 
     func facilitySalesCloseBonus(
