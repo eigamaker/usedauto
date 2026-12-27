@@ -74,7 +74,7 @@ extension GameEngine {
         procurementWeekActivities = [:]
         beginProcurementWeek()
         beginEmployeeWeek()
-        let resolvedClaimCount = customerClaims(dueBy: turn + 1).count
+        let resolvedClaimCount = pendingCustomerClaims.filter { $0.dueTurn <= turn + 1 }.count
         let claimCostsByStore = resolveCustomerClaims(at: turn + 1, notes: &notes)
         let claimCosts = claimCostsByStore.values.reduce(0, +)
         let consignment = settleAuctionConsignments(notes: &notes)

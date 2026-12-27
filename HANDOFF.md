@@ -127,7 +127,7 @@ SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使って�
 計算を変えるときに、対で直す場所：
 
 - 固定客：見込みの `afterServiceOutlook` と、毎週の処理 `serveReturningCustomers`
-- 店の費用：「今後4週間の見通し」の `fourWeekForecast` と、毎週の処理 `advanceWeek`。維持費（`weeklyOverheadCost`）、歩合（`commission(onGrossProfit:)`）、クレーム費（`customerClaims(dueBy:)`）は同じ関数を呼ぶ。費用の種類を増やすときは両方に足す
+- 店の費用：「今後4週間の見通し」の `fourWeekForecast` と、毎週の処理 `advanceWeek`。維持費（`weeklyOverheadCost`）と歩合（`commission(onGrossProfit:)`）は同じ関数を呼ぶ。費用の種類を増やすときは両方に足す。販売後クレームは、起きるまでプレイヤーに知らせないので、見通しには入れない
 - 買取査定と工房：どちらも `workshopProjectPreview`
 
 古い文書（内容をそのまま信じない）：

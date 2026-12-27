@@ -4852,22 +4852,18 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(try forecast(.owner, commissionRate: 8), try forecast(.owner, commissionRate: 0))
     }
 
-    /// すでに予定されている販売後クレームは、4週間のうちに払う、その店の分だけ引く。
-    func testForecastSubtractsTheClaimsDueWithinFourWeeks() throws {
+    /// 販売後クレームは、起きるまでプレイヤーに知らせない。見通しからも分からないようにする。
+    func testForecastDoesNotRevealScheduledClaims() throws {
         let game = GameEngine()
         game.resetGame()
         startPlayableGame(game, plan: .family)
         let storeID = game.stores[0].id
         let before = try XCTUnwrap(game.fourWeekForecast(for: storeID))
-        for (store, cost, dueTurn) in [(storeID, 40, game.turn + 4), (storeID, 70, game.turn + 5), (UUID(), 90, game.turn + 1)] {
-            game.pendingCustomerClaims.append(PendingCustomerClaim(
-                id: UUID(), customerID: UUID(), storeID: store, vehicleName: "", issue: .repairedHistory,
-                salePrice: 200, compensationCost: cost, dueTurn: dueTurn
-            ))
-        }
-        let after = try XCTUnwrap(game.fourWeekForecast(for: storeID))
-        XCTAssertEqual(before.operatingProfitHigh - after.operatingProfitHigh, 40)
-        XCTAssertEqual(before.endingCashLow - after.endingCashLow, 40)
+        game.pendingCustomerClaims.append(PendingCustomerClaim(
+            id: UUID(), customerID: UUID(), storeID: storeID, vehicleName: "", issue: .repairedHistory,
+            salePrice: 200, compensationCost: 40, dueTurn: game.turn + 1
+        ))
+        XCTAssertEqual(game.fourWeekForecast(for: storeID), before)
     }
 
     func testCashCrisisAllowsOneRecoveryWeekBeforeGameOver() {

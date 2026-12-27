@@ -130,16 +130,13 @@ extension GameEngine {
             stock: currentQuotes.map { ($0.batch.isProtectedFromAutomaticSales ? 0 : $0.margin, $0.count) }
                 + incomingQuotes.map { ($0.margin, $0.count) }
         )
-        let scheduledClaims = customerClaims(dueBy: turn + 4).reduce(0) {
-            $1.storeID == storeID ? $0 + $1.compensationCost : $0
-        }
-        let variableLow = Int((Double(salesLow) * commissionPerSale).rounded()) + scheduledClaims
-        let variableHigh = Int((Double(salesHigh) * commissionPerSale).rounded()) + scheduledClaims
+        let commissionLow = Int((Double(salesLow) * commissionPerSale).rounded())
+        let commissionHigh = Int((Double(salesHigh) * commissionPerSale).rounded())
         let serviceGrossProfit = expectedServiceGrossProfit(for: store, weeks: 4)
-        let operatingProfitLow = grossProfitLow + serviceGrossProfit - fourWeekCashExpenses - fourWeekDepreciation - variableLow
-        let operatingProfitHigh = grossProfitHigh + serviceGrossProfit - fourWeekCashExpenses - fourWeekDepreciation - variableHigh
-        let endingCashLow = cash + salesLow * averagePrice + serviceGrossProfit - fourWeekCashExpenses - variableLow
-        let endingCashHigh = cash + salesHigh * averagePrice + serviceGrossProfit - fourWeekCashExpenses - variableHigh
+        let operatingProfitLow = grossProfitLow + serviceGrossProfit - fourWeekCashExpenses - fourWeekDepreciation - commissionLow
+        let operatingProfitHigh = grossProfitHigh + serviceGrossProfit - fourWeekCashExpenses - fourWeekDepreciation - commissionHigh
+        let endingCashLow = cash + salesLow * averagePrice + serviceGrossProfit - fourWeekCashExpenses - commissionLow
+        let endingCashHigh = cash + salesHigh * averagePrice + serviceGrossProfit - fourWeekCashExpenses - commissionHigh
         let inventoryCapital = store.inventory.reduce(0) { $0 + $1.averageCost * $1.count }
             + incoming.reduce(0) { $0 + $1.unitCost * $1.count }
         let estimatedInventoryMarketValue = currentPriceTotal + incomingPriceTotal

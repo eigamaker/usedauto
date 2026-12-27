@@ -949,13 +949,8 @@ extension GameEngine {
         facilityCloseAdjustment(store: store, category: category, origin: origin, purpose: purpose)
     }
 
-    /// その週までに補償費を払う、販売後クレーム。
-    func customerClaims(dueBy turn: Int) -> [PendingCustomerClaim] {
-        pendingCustomerClaims.filter { $0.dueTurn <= turn }
-    }
-
     func resolveCustomerClaims(at resolvingTurn: Int, notes: inout [String]) -> [UUID: Int] {
-        let dueClaims = customerClaims(dueBy: resolvingTurn)
+        let dueClaims = pendingCustomerClaims.filter { $0.dueTurn <= resolvingTurn }
         var costsByStore: [UUID: Int] = [:]
         for claim in dueClaims {
             costsByStore[claim.storeID, default: 0] += claim.compensationCost
