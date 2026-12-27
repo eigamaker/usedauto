@@ -4984,6 +4984,51 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(try forecast(.owner, commissionRate: 8), try forecast(.owner, commissionRate: 0))
     }
 
+    /// 入庫待ちの車は、仕入れ値の決まった倍率ではなく、店に並べたときの値札で見積もる。
+    func testForecastPricesIncomingCarsLikeTheCarsOnDisplay() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        let storeID = game.stores[0].id
+        game.stores[0].weeklyBuyerArrivals = 20
+        let displayed = try XCTUnwrap(game.fourWeekForecast(for: storeID))
+        game.inboundShipments = game.stores[0].inventory.map {
+            InboundShipment(
+                storeID: storeID, source: .auction, modelID: $0.modelID, category: $0.category, count: $0.count,
+                unitCost: $0.averageCost, quality: $0.quality, modelYear: $0.modelYear, mileage: $0.mileage,
+                condition: $0.condition, acquiredTurn: $0.acquiredTurn, monthsRemaining: 1
+            )
+        }
+        game.stores[0].inventory = []
+        let incoming = try XCTUnwrap(game.fourWeekForecast(for: storeID))
+        XCTAssertEqual(incoming.estimatedInventoryMarketValue, displayed.estimatedInventoryMarketValue)
+        XCTAssertEqual(incoming.inventoryCapital, displayed.inventoryCapital)
+    }
+
+    /// 改造するつもりで仕入れた車の「想定粗利」は、工房の見積もりと同じ費用と売値で出す。
+    func testPlannedProjectIsRecordedWithTheWorkshopQuote() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        let store = game.stores[0]
+        let model = try XCTUnwrap(VehicleCatalog.available(through: 0).first { $0.category == .minivan && !$0.isRareClassic })
+        let unit = InventoryBatch(
+            modelID: model.id, category: .minivan, count: 1, averageCost: 200, quality: 0.80,
+            modelYear: game.year - 3, mileage: 40_000, acquiredTurn: game.turn
+        )
+        let quote = try XCTUnwrap(game.workshopProjectPreview(for: unit, in: store, kind: .outdoorConversion, grade: .middle))
+        game.recordVehicleAcquisition(
+            storeID: store.id, source: .auction, modelID: model.id, category: .minivan, count: 1, unitCost: 200,
+            cashImpact: 200, modelYear: unit.modelYear, mileage: unit.mileage, quality: unit.quality, arrivalTurn: nil,
+            dispositionPlan: .customization(kind: .outdoorConversion, grade: .middle)
+        )
+        guard case .acquisition(_, _, _, _, _, _, _, _, let detail) = try XCTUnwrap(game.pendingVehicleTransactions.last) else {
+            return XCTFail("仕入れの記録がない")
+        }
+        XCTAssertEqual(detail.expectedCustomizationCost, quote.cost)
+        XCTAssertEqual(detail.expectedGrossProfit, quote.projectedSalePrice - 200 - quote.cost)
+    }
+
     /// 販売後クレームは、起きるまでプレイヤーに知らせない。見通しからも分からないようにする。
     func testForecastDoesNotRevealScheduledClaims() throws {
         let game = GameEngine()

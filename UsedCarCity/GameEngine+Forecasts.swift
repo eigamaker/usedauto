@@ -46,6 +46,16 @@ extension GameEngine {
         return store.buyerArrivalsThisWeek + Int((weekly * laterSeasons).rounded())
     }
 
+    /// 入庫待ちの車が、店に着いたときの姿。
+    private func arrivedVehicle(_ shipment: InboundShipment) -> InventoryBatch {
+        InventoryBatch(
+            modelID: shipment.modelID ?? "", category: shipment.category, count: shipment.count,
+            averageCost: shipment.unitCost, quality: shipment.quality, modelYear: shipment.modelYear ?? year,
+            mileage: shipment.mileage ?? 0, acquiredTurn: shipment.acquiredTurn, condition: shipment.condition,
+            fault: shipment.fault
+        )
+    }
+
     func fourWeekForecast(for storeID: UUID) -> FourWeekForecast? {
         guard let store = stores.first(where: { $0.id == storeID }),
               store.isOperational,
@@ -101,23 +111,20 @@ extension GameEngine {
         let salesLow = min(sellableUnits, Int((Double(meetings) * closeLow).rounded(.down)))
         let salesHigh = min(sellableUnits, Int((Double(meetings) * closeHigh).rounded(.up)))
 
-        let fallbackPrice = Int(Double((recommendedCategories(for: plot.district).first ?? .compact).purchaseCost)
-            * GameTuning.Pricing.forecastRetailMultiplierWithoutStock)
-        let fallbackMargin = max(GameTuning.Pricing.forecastMinimumGross, fallbackPrice / GameTuning.Pricing.forecastGrossDivisorWithoutStock)
         let currentPriceTotal = currentQuotes.reduce(0) { $0 + $1.price * $1.count }
         let currentMarginTotal = currentQuotes.reduce(0) { $0 + $1.margin * $1.count }
+        // 入庫待ちの車も、店に並べたときの値札で見積もる。
         let incomingQuotes = incoming.map { shipment -> (price: Int, margin: Int, count: Int) in
-            let price = max(
-                shipment.unitCost + GameTuning.Pricing.forecastIncomingMinimumGross,
-                Int(Double(shipment.unitCost) * GameTuning.Pricing.forecastIncomingRetailMultiplier)
-            )
+            let quote = saleQuote(for: arrivedVehicle(shipment), store: store, district: plot.district)
+            let price = Int(Double(quote.price) * (1 - discount))
             return (price, price - shipment.unitCost, shipment.count)
         }
         let incomingPriceTotal = incomingQuotes.reduce(0) { $0 + $1.price * $1.count }
         let incomingMarginTotal = incomingQuotes.reduce(0) { $0 + $1.margin * $1.count }
         let pricedUnits = currentUnits + incomingUnits
-        let averagePrice = pricedUnits > 0 ? (currentPriceTotal + incomingPriceTotal) / pricedUnits : fallbackPrice
-        let averageMargin = pricedUnits > 0 ? (currentMarginTotal + incomingMarginTotal) / pricedUnits : fallbackMargin
+        // 売れる車がなければ販売は0台なので、値段も0でよい。
+        let averagePrice = (currentPriceTotal + incomingPriceTotal) / max(1, pricedUnits)
+        let averageMargin = (currentMarginTotal + incomingMarginTotal) / max(1, pricedUnits)
         let grossProfitLow = salesLow * averageMargin
         let grossProfitHigh = salesHigh * averageMargin
         let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent(for: store) + store.advertising

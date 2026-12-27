@@ -155,22 +155,20 @@ extension GameEngine {
         dispositionPlan: InventoryDispositionPlan
     ) {
         guard let store = stores.first(where: { $0.id == storeID }) else { return }
-        let baseRetail = plot(id: store.plotID).map {
-            vehicleRetailValue(modelID: modelID, category: category, modelYear: modelYear, mileage: mileage, quality: quality, in: $0.district)
-        } ?? max(unitCost, category.purchaseCost * 13 / 10)
-        let customizationCost: Int
-        let valueMultiplier: Double
-        switch dispositionPlan.plannedProject {
-        case .camperConversion: customizationCost = Int(Double(unitCost) * 0.75); valueMultiplier = 1.65
-        case .refurbishment: customizationCost = Int(Double(unitCost) * 0.35); valueMultiplier = 1.42
-        case .streetTuning, .driftTuning, .circuitTuning: customizationCost = Int(Double(unitCost) * 0.30); valueMultiplier = 1.38
-        case .mobileSalesConversion, .kitchenCarConversion: customizationCost = Int(Double(unitCost) * 0.55); valueMultiplier = 1.55
-        case .wheelchairConversion, .liftSeatConversion: customizationCost = Int(Double(unitCost) * 0.38); valueMultiplier = 1.45
-        case .workConversion, .outdoorConversion: customizationCost = Int(Double(unitCost) * 0.22); valueMultiplier = 1.32
-        case .basicService, .repair: customizationCost = Int(Double(unitCost) * 0.12); valueMultiplier = 1.18
-        case nil: customizationCost = 0; valueMultiplier = 1
+        // 改造するつもりの車は、工房の見積もりと同じ費用と売値で見込む。
+        let plan = dispositionPlan.plannedProject.flatMap {
+            workshopProjectPreview(
+                for: InventoryBatch(
+                    modelID: modelID, category: category, count: 1, averageCost: unitCost, quality: quality,
+                    modelYear: modelYear, mileage: mileage, acquiredTurn: turn
+                ),
+                in: store, kind: $0, grade: dispositionPlan.plannedGrade
+            )
         }
-        let expectedSale = Int(Double(baseRetail) * valueMultiplier)
+        let customizationCost = plan?.cost ?? 0
+        let expectedSale = plan?.projectedSalePrice ?? plot(id: store.plotID).map {
+            vehicleRetailValue(modelID: modelID, category: category, modelYear: modelYear, mileage: mileage, quality: quality, in: $0.district)
+        } ?? unitCost
         pendingVehicleTransactions.append(.acquisition(
             id: UUID(), turn: turn, storeID: storeID, storeName: store.name,
             modelID: modelID, category: category,

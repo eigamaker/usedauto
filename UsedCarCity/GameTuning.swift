@@ -177,13 +177,6 @@ enum GameTuning {
         static let confidentSellerChance = 0.15
 
         // 見込みだけで使う目安。
-        /// 店に在庫も入庫予定もないときの、仕入れの標準額に対する売値の倍率。粗利は売値の5分の1とみる。
-        static let forecastRetailMultiplierWithoutStock = 1.35
-        static let forecastGrossDivisorWithoutStock = 5
-        static let forecastMinimumGross = 10
-        /// 入庫待ちの車の、仕入れ値に対する売値の倍率と、最低の粗利。
-        static let forecastIncomingRetailMultiplier = 1.30
-        static let forecastIncomingMinimumGross = 8
         /// 改装した車1台の粗利は、普通の車の何倍か。
         static let forecastCustomizedGrossMultiplier = 1.14
         /// 実績も在庫もないときの1台の粗利は、平均の仕入れ値の4分の1とみる。

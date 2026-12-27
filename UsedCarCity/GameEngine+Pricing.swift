@@ -196,13 +196,18 @@ extension GameEngine {
         }
     }
 
+    /// 車名の決まっていない車の、売値の目安。
+    func standardRetailPrice(of category: VehicleCategory) -> Int {
+        Int(Double(category.purchaseCost) * GameTuning.Pricing.retailMultiplierWithoutModel)
+    }
+
     private func vehicleMarketValue(modelID: String, category: VehicleCategory, modelYear: Int, mileage: Int, quality: Double, in kind: DistrictKind, retail: Bool) -> Int {
         let base: Int
         let model = VehicleCatalog.entry(id: modelID)
         if let model {
             base = retail ? catalogRetailPrice(for: model, in: kind) : catalogWholesalePrice(for: model, in: kind)
         } else {
-            base = retail ? Int(Double(category.purchaseCost) * GameTuning.Pricing.retailMultiplierWithoutModel) : category.purchaseCost
+            base = retail ? standardRetailPrice(of: category) : category.purchaseCost
         }
         let age = max(0, year - min(year, modelYear))
         let ageFactor: Double

@@ -994,6 +994,13 @@ extension GameEngine {
                 faultRevealed: item.faultRevealed,
                 dispositionPlan: dispositionPlan
             ))
+            recordVehicleAcquisition(
+                storeID: item.storeID, source: .storePurchase, modelID: item.modelID,
+                category: item.category, count: item.lotCount, unitCost: preview.price,
+                cashImpact: total, modelYear: item.modelYear, mileage: item.mileage,
+                quality: item.condition.quality, arrivalTurn: nil,
+                dispositionPlan: dispositionPlan
+            )
             if let suggested = item.suggestedProjectKind,
                let inventoryID = stores[storeIndex].inventory.last?.id {
                 _ = startWorkshopProject(
@@ -1003,13 +1010,6 @@ extension GameEngine {
                     fulfillment: .automatic
                 )
             }
-            recordVehicleAcquisition(
-                storeID: item.storeID, source: .storePurchase, modelID: item.modelID,
-                category: item.category, count: item.lotCount, unitCost: preview.price,
-                cashImpact: total, modelYear: item.modelYear, mileage: item.mileage,
-                quality: item.condition.quality, arrivalTurn: nil,
-                dispositionPlan: dispositionPlan
-            )
             simulationTransactionHandler?(SimulationVehicleTransaction(
                 turn: turn, kind: .acquired, storeID: item.storeID, source: .storePurchase,
                 category: item.category, count: item.lotCount, revenue: 0, cost: total,
