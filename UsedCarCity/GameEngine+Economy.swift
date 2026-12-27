@@ -669,7 +669,7 @@ extension GameEngine {
             let annualGrowth = districts[index].growthRate - 1
             let noise = deterministicVariation(seed: turn * 31 + index * 9) - 1
             let populationRate = annualGrowth / 52 + noise * 0.0005
-            districts[index].population = max(20_000, Int(Double(districts[index].population) * (1 + populationRate)))
+            districts[index].population = max(20_000, Int((Double(districts[index].population) * (1 + populationRate)).rounded()))
             districts[index].trafficIndex = min(1.75, max(0.65, districts[index].trafficIndex * (1 + populationRate * 0.18 + noise * 0.001)))
 
             for category in VehicleCategory.allCases {

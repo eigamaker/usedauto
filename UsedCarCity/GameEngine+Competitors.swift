@@ -881,7 +881,7 @@ extension GameEngine {
         }) {
             let old = competitors[competitorIndex].branches[branchIndex].inventory[bucketIndex]
             let newCount = old.count + count
-            competitors[competitorIndex].branches[branchIndex].inventory[bucketIndex].averageCost = (old.averageCost * old.count + unitCost * count) / max(1, newCount)
+            competitors[competitorIndex].branches[branchIndex].inventory[bucketIndex].averageCost = Int((Double(old.averageCost * old.count + unitCost * count) / Double(max(1, newCount))).rounded())
             competitors[competitorIndex].branches[branchIndex].inventory[bucketIndex].averageQuality = (old.averageQuality * Double(old.count) + quality * Double(count)) / Double(max(1, newCount))
             competitors[competitorIndex].branches[branchIndex].inventory[bucketIndex].count = newCount
         } else {

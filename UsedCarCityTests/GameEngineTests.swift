@@ -4873,6 +4873,36 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(paid, 83 + facilities + (35 + 25) * 4)
     }
 
+    /// 毎回切り捨てると少しずつ減っていくので、四捨五入する。
+    func testPopulationAndCompetitorStockCostAreRoundedInsteadOfCutDown() throws {
+        let game = GameEngine()
+        game.resetGame()
+        var notes: [String] = []
+        for week in 0..<24 {
+            game.turn = week
+            let expected = game.districts.enumerated().map { index, district in
+                let noise = game.deterministicVariation(seed: week * 31 + index * 9) - 1
+                return Double(district.population) * (1 + (district.growthRate - 1) / 52 + noise * 0.0005)
+            }
+            game.simulateDistrictDynamics(notes: &notes)
+            for (district, population) in zip(game.districts, expected) {
+                XCTAssertEqual(Double(district.population), population, accuracy: 0.501)
+            }
+        }
+
+        // 100万円の車が3台ある在庫に、103万円の車を1台足す。平均は100.75万円。
+        game.competitors[0].branches[0].inventory = [CompetitorInventoryBucket(
+            category: .compact, count: 3, averageCost: 100, averageQuality: 0.8
+        )]
+        game.addCompetitorInventory(
+            competitorIndex: 0, branchIndex: 0, category: .compact, purpose: .general, count: 1,
+            unitCost: 103, quality: 0.8, productState: .stock
+        )
+        let bucket = try XCTUnwrap(game.competitors[0].branches[0].inventory.first)
+        XCTAssertEqual(bucket.count, 4)
+        XCTAssertEqual(bucket.averageCost, 101)
+    }
+
     /// 歩合は、社員が売ると見込む分だけ引く。
     func testForecastSubtractsTheCommissionOnCarsSoldByStaff() throws {
         let game = GameEngine()
