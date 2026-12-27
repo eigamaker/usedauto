@@ -1,0 +1,409 @@
+import Foundation
+
+/// 遊びのバランスを決める数値。ここを変えると、見込みと毎週の処理の両方に効く。
+/// 金額は万円、「週」「月」は名前に入れる。名前に Rate、Bonus、Lift、Effect、Chance とあるものは割合（0.10 = 10%）、Percent は百分率。
+/// 式の形を決めるだけの数、乱数の種、景気や競合だけの数、凍結した機能の数は、元の場所に残している。
+/// 設備の説明文（`StoreFacility.summary`）や一部のコメントには、数値が直接書かれている。変えたら文章も直す。
+enum GameTuning {
+    enum Visits {
+        /// 比較だけで終える客の重み。競合がいない地区でも全員が来店するわけではない。
+        static let deferredVisitWeight = 0.35
+        /// 見込みで使う、商圏の計算上の来客のうち実際に来店する割合。希望の車がない客や口コミを見てやめる客がいる。
+        /// バランス検証の1年目の記録では、在庫10台前後の店で0.41〜0.67（地区ごとの平均）だった。
+        static let visitRealization = 0.5
+
+        /// 品ぞろえの集客。基準の台数までは等倍で、増やすほど伸びは小さくなる。
+        static let assortmentMaximumLift = 0.60
+        static let assortmentBaseStock = 10
+        static let assortmentStockScale: Double = 30
+        /// 離れた地区の客に見てもらえる度合い。この台数を超えると広がり、さらに wideAreaStockSpan 台で頭打ち。
+        static let wideAreaMaximumReach = 0.22
+        static let wideAreaStartStock = 30
+        static let wideAreaStockSpan: Double = 30
+        /// 店の価格水準が1上がったときに、選ばれる度合いが下がる幅。
+        static let priceSensitivity = 1.35
+
+        /// 広告なしの集客係数と、広告で増える上限。月にこの金額（万円）で上限に届く。
+        static let attractionWithoutAdvertising = 0.80
+        static let advertisingMaximumLift = 0.80
+        static let monthlyAdvertisingForMaximumLift: Double = 500
+        static let liftPerFacility = 0.06
+        static let facilityMaximumLift = 0.24
+        /// 固定客1組の紹介で増える分。
+        static let liftPerLoyalCustomer = 0.004
+        static let loyalCustomerMaximumLift = 0.20
+        /// 在庫セール中の集客の倍率。
+        static let saleCampaignMultiplier = (ten: 1.60, fifteen: 2.00, twenty: 2.40)
+
+        /// 専門の車を探す客から見た、合う在庫1台ごとの上乗せと上限。
+        static let nicheLiftPerMatchingCar = 0.16
+        static let nicheMaximumStockLift = 0.60
+        /// 専門の車を探す客から見た、合う在庫がない店の倍率。
+        static let nicheWithoutStockMultiplier = (fittingPolicy: 0.32, otherPolicy: 0.05)
+        /// 普通の車を探す客から見た倍率。
+        static let standardWithoutStockMultiplier = 0.65
+        static let standardWithStockMultiplier = 1.18
+        static let standardLiftPerMatchingCar = 0.03
+        static let standardMaximumStockLift = 0.15
+        /// 店が狙う用途と、客の用途が合うときと合わないときの倍率。
+        static let purposeMultiplier = (matching: 1.18, other: 0.92)
+        /// 方針を変えた直後の2週間の倍率。
+        static let repositioningMultiplier = (firstWeek: 0.60, secondWeek: 0.80)
+        static let regionalLeaderMultiplier = 1.10
+
+        static let buyerPriorityCategoryMultiplier = (matching: 1.20, other: 0.90)
+        static let priorityOriginMultiplier = (matching: 1.20, other: 0.90)
+        static let buyerFacilityMultiplier = (kidsSpace: 1.18, corporateDesk: 1.22, importLounge: 1.18)
+        static let sellerPriorityCategoryMultiplier = (matching: 1.75, other: 0.35)
+        static let sellerFacilityMultiplier = (serviceWorkshop: 1.24, corporateDesk: 1.42, importLounge: 1.18)
+    }
+
+    enum Closing {
+        /// 商談の進め方ごとの値引きと、成約率の土台。店員は holdPrice を使う。
+        static let strategyDiscountRate: (holdPrice: Double, smallDiscount: Double, closeDeal: Double) = (0, 0.03, 0.07)
+        static let strategyBaseChance = (holdPrice: 0.30, smallDiscount: 0.43, closeDeal: 0.55)
+        static let minimumChance = 0.03
+        static let maximumChance = 0.93
+
+        /// 希望の条件に合う車を勧めたときの上乗せ。
+        static let preferenceMatchBonus = (category: 0.16, categoryOrigin: 0.25, maker: 0.24, exactModel: 0.30, budgetFirst: 0.12)
+        static let nicheMatchBonus = 0.12
+        /// 評判がこの値のとき、成約率への影響は0になる。
+        static let neutralReputation = 0.65
+        static let reputationEffect = 0.12
+        static let demandEffect = 0.08
+        static let qualityEffect = 0.42
+        static let priceEffect = 1.10
+
+        static let facilityBonus = (kidsSpace: 0.08, corporateDesk: 0.07, importLounge: 0.07)
+        static let saleCampaignBonus = (ten: 0.08, fifteen: 0.12, twenty: 0.16)
+        /// 認定Lv.0〜3で、専門の車の成約率に加わる分。
+        static let classicCertificationBonus: [Double] = [0, 0.07, 0.11, 0.15]
+        static let sportsCertificationBonus: [Double] = [0, 0.05, 0.08, 0.12]
+        static let otherCertificationBonus: [Double] = [0, 0.04, 0.07, 0.10]
+        /// 改造した車の用途が、客の用途と合うときと合わないとき。
+        static let customizedPurposeEffect = (matching: 0.14, other: -0.18)
+        /// なじみの店で買い替える客の上乗せ。
+        static let returningCustomerBonus = 0.10
+
+        /// 仕入れてからの週数による上乗せと、長く残った車の下がり方。
+        static let freshStockWeeks = 2
+        static let freshStockBonus = 0.08
+        static let recentStockWeeks = 4
+        static let recentStockBonus = 0.04
+        static let agedStockWeeks = 12
+        static let agedStockPenaltyPerWeek = 0.005
+        static let agedStockMaximumPenalty = 0.12
+
+        /// 店員の能力がもっとも低いときと高いときの増減。
+        static let salespersonEffect = (low: -0.12, high: 0.06)
+        static let alternativeProposalEffect = (low: -0.06, high: 0.09)
+
+        // 見込みだけで使う成約率。
+        /// 4週間の見通しの、商談1件あたりの成約率。
+        static let forecastBaseChance = 0.64
+        static let forecastMinimumChance = 0.30
+        static let forecastMaximumChance = 0.90
+        static let forecastReputationEffect = 0.10
+        static let forecastLowMargin = 0.08
+        static let forecastHighMargin = 0.10
+        /// 在庫と客の希望が合う割合。商談が少ないうちは、この値に寄せる。
+        static let forecastNeutralFit = 0.40
+        /// 出店と大型化の試算の、来店1人あたりの成約率。実績が短いうちは、この週数分だけ混ぜる。
+        static let forecastVisitChance = 0.18
+        static let forecastVisitChanceBlendWeeks: Double = 4
+        static let forecastVisitMinimumChance = 0.08
+        static let forecastVisitMaximumChance = 0.60
+        /// 買い替えに来た固定客1組あたり。希望の車が店頭にない場合も含めた目安。
+        static let forecastReturningCustomerChance = 0.40
+        /// 専門の車を求める来店客1組あたり。希望の車種や仕上げの在庫がない場合も含めた目安。
+        static let forecastSpecialtyChance = 0.30
+    }
+
+    enum Pricing {
+        /// 車名の決まっていない車の売値は、仕入れの標準額の何倍か。
+        static let retailMultiplierWithoutModel = 1.38
+        /// 卸値は、売値のこの割合を超えない。
+        static let wholesaleMaximumPercentOfRetail = 80
+        /// 長く残った車の値下がり。この週数を過ぎると、1週ごとに下がる。
+        static let agingStartWeeks = 4
+        static let agingLossPerWeek = 0.004
+        static let agingMinimumFactor = 0.82
+
+        /// 仕上げた車の売値の倍率。用途に合わせた改造は、客の用途が合うときだけ purposeValueFactor で上乗せする。
+        static let servicedPriceFactor = 1.02
+        static let repairedPriceFactor = 1.04
+        static let refurbishedPriceFactor = (classic: 1.32, other: 1.08)
+        static let camperPurposeValueFactor = (matching: 1.30, other: 0.85)
+        static let workPurposeValueFactor = (matching: 1.22, other: 0.90)
+        static let outdoorPurposeValueFactor = (matching: 1.15, other: 0.95)
+        static let sportPurposeValueFactor = (matching: 1.0, other: 0.70)
+        static let welfarePurposeValueFactor = (matching: 1.0, other: 0.78)
+        static let mobileBusinessPurposeValueFactor = (matching: 1.0, other: 0.72)
+        /// 整備や修理にかけた費用のうち、売値に戻る割合。用途に合わせた改造は全額戻る。
+        static let servicedCostRecoveryRate = 0.30
+        static let repairedCostRecoveryRate = 0.50
+        static let refurbishedCostRecoveryRate = 0.65
+
+        /// 専門の車の売値の上限は、参考小売価格の何倍か。仕上げの等級の倍率も掛ける。
+        static let sportPriceCeiling = (street: 1.45, drift: 1.75, circuit: 2.00)
+        static let welfarePriceCeiling = (liftSeat: 1.30, wheelchair: 1.60)
+        static let mobileBusinessPriceCeiling = (mobileSales: 1.45, kitchenCar: 1.90)
+        static let productPriceCeiling = (
+            standard: 1.10, repaired: 1.30, refurbished: 1.75, camper: 2.00, workCargo: 1.55, outdoor: 1.60,
+            collector: 2.20, sportTuned: 2.00, welfare: 1.60, mobileSales: 1.45, kitchenCar: 1.90
+        )
+        static let gradePriceCeilingMultiplier = (low: 1.0, middle: 1.4, high: 2.0)
+        /// 改造した車の粗利の上乗せ。改造前の粗利に対する割合と、改造費に対する割合の大きいほうを使う。
+        static let gradeGrossGrowthRate = (low: 0.10, middle: 0.20, high: 0.35)
+        static let gradeInvestmentMarginRate = (low: 0.02, middle: 0.06, high: 0.12)
+
+        /// 車の種類ごとの、仕入れの標準額に対する粗利の割合と、必要な資金の倍率。
+        static let segmentMarginRate = (
+            standard: 0.10, repaired: 0.18, refurbished: 0.25, camper: 0.30, workCargo: 0.22, outdoor: 0.22,
+            collector: 0.35, sportTuned: 0.34, welfare: 0.27, mobileSales: 0.28, kitchenCar: 0.34
+        )
+        static let segmentCapitalMultiplier = (
+            standard: 8.0, repaired: 1.2, workCargo: 1.6, outdoor: 1.5, refurbished: 2.4, camper: 3.8,
+            collector: 4.2, sportTuned: 3.0, welfare: 2.2, mobileSales: 2.4, kitchenCar: 2.8
+        )
+
+        /// 下取り車の査定で残す粗利の割合。下限と、乱数で足す幅。
+        static let tradeInMarginRate = (minimum: 0.08, spread: 0.12)
+        /// 持ち込みの売主の希望額。卸値に対する倍率と、店に残る粗利の割合の、下限と乱数で足す幅。
+        static let sellerAskingRate = (minimum: 0.80, spread: 0.24)
+        static let sellerAskingMaximumRate = 1.24
+        static let sellerMarginRate = (minimum: 0.08, spread: 0.16)
+        static let confidentSellerMarginRate = (minimum: -0.04, spread: 0.10)
+        static let confidentSellerChance = 0.15
+
+        // 見込みだけで使う目安。
+        /// 店に在庫も入庫予定もないときの、仕入れの標準額に対する売値の倍率。粗利は売値の5分の1とみる。
+        static let forecastRetailMultiplierWithoutStock = 1.35
+        static let forecastGrossDivisorWithoutStock = 5
+        static let forecastMinimumGross = 10
+        /// 入庫待ちの車の、仕入れ値に対する売値の倍率と、最低の粗利。
+        static let forecastIncomingRetailMultiplier = 1.30
+        static let forecastIncomingMinimumGross = 8
+        /// 改装した車1台の粗利は、普通の車の何倍か。
+        static let forecastCustomizedGrossMultiplier = 1.14
+        /// 実績も在庫もないときの1台の粗利は、平均の仕入れ値の4分の1とみる。
+        static let forecastGrossDivisorOfStockCost = 4
+        /// 出店画面の「月に何台売れば黒字か」の計算。店と土地のほかにかかる月の費用と、1台の粗利。
+        static let breakEvenOtherMonthlyCost = 80
+        static let breakEvenGrossPerCar = 32.0
+        /// 土地を買ったときの月の負担は、土地代の360分の1とみる。
+        static let breakEvenLandPriceDivisor = 360
+        static let breakEvenMinimumLandMonthlyCost = 12
+    }
+
+    enum Payroll {
+        /// 給料の型ごとの、相場に対する月給の割合と、粗利に対する歩合の百分率。
+        static let planSalaryRate = (fixed: 1.0, balanced: 0.92, performance: 0.84)
+        static let planCommissionPercent = (fixed: 2, balanced: 4, performance: 8)
+        /// 店長の月の手当。統率が開始点を超えた分を割って足す。
+        static let managerBaseAllowance = 5
+        static let managerAllowanceStartSkill = 40
+        static let managerAllowanceSkillDivisor = 4
+
+        /// 能力から決まる月給の相場。いちばん高い能力、2番目、4つの平均を混ぜる。
+        static let marketSalaryWeight = (best: 0.65, second: 0.20, average: 0.15)
+        static let marketSalaryBase: Double = 10
+        static let marketSalaryPerSkill = 0.95
+        /// 1つの能力だけが飛び抜けた人の上乗せ。2番目との差がこの値を超えた分にかかる。
+        static let specialistStartGap = 15
+        static let specialistPremiumPerSkill = 0.35
+        static let marketSalaryMinimum = 24
+        static let marketSalaryMaximum = 130
+
+        /// 求人の給料が景気と物価で動く範囲。
+        static let hiringWageMinimumMultiplier = 0.85
+        static let hiringWageMaximumMultiplier = 1.25
+        static let annualRaiseMaximumRate = 0.08
+        static let annualRaiseMaximumPercent = 8
+        static let trainingCost = 30
+        static let salaryIncreaseAfterTraining = 1
+        static let manualRaiseAmount = 2
+        static let manualRaiseSalaryLimit = 130
+        static let salaryIncreaseAfterGrowth = 1
+    }
+
+    enum StoreCosts {
+        static let buildCost = (small: 2400, standard: 5200, roadside: 9800, premium: 7200, service: 7600)
+        static let monthlyFixedCost = (small: 105, standard: 220, roadside: 410, premium: 330, service: 340)
+        static let constructionMonths = (small: 1, standardAndPremium: 2, roadsideAndService: 3)
+        static let demolitionCost = (home: 40, villa: 60, commercialBuilding: 90, warehouseAndRoadside: 120, factory: 160)
+        static let facilityInstallationCost = (
+            kidsSpace: 480, corporateDesk: 650, importLounge: 900, serviceWorkshop: 950, customWorkshop: 1_400
+        )
+        static let facilityMonthlyCost = (
+            kidsSpace: 18, corporateDesk: 24, importLounge: 36, serviceWorkshop: 34, customWorkshop: 48
+        )
+        /// 改装費は、新しい店と今の店の建設費の差に対する百分率。最低額がある。
+        static let renovationPercentOfBuildCostGap = 65
+        static let renovationMinimumCost = 600
+        /// 在庫セールの宣伝費。最低額と、展示できる台数1台ごとの額の、大きいほう。
+        static let saleCampaignMinimumCost = (ten: 120, fifteen: 180, twenty: 260)
+        static let saleCampaignCostPerSlot = (ten: 8, fifteen: 12, twenty: 16)
+        /// 建物と設備は20年（240か月 = 960週）で償却する。見込みは月ごと、毎週の処理は週ごとに割る。
+        static let depreciationMonths = 240
+        static let depreciationWeeks = 960
+        /// 店を閉めたとき、建物と設備の費用と、在庫の仕入れ値のうち、何割が戻るか。
+        static let closingBuildingRecoveryTenths = 3
+        static let closingInventoryRecoveryTenths = 8
+    }
+
+    enum Specialty {
+        /// 在庫を改造する費用。車の価格に対する割合と最低額。何の価格に掛けるかは元の式にある。
+        static let refurbishmentCostRate = (classic: 0.52, other: 0.28)
+        static let refurbishmentMinimumCost = 80
+        static let camperCost = (rate: 0.90, minimum: 180)
+        static let workCost = (rate: 0.22, minimum: 45)
+        static let outdoorCost = (rate: 0.18, minimum: 35)
+        static let streetTuningCost = (rate: 0.22, minimum: 70)
+        static let driftTuningCost = (rate: 0.38, minimum: 120)
+        static let circuitTuningCost = (rate: 0.55, minimum: 180)
+        static let liftSeatCost = (rate: 0.22, minimum: 65)
+        static let wheelchairCost = (rate: 0.40, minimum: 110)
+        static let mobileSalesCost = (rate: 0.30, minimum: 90)
+        static let kitchenCarCost = (rate: 0.60, minimum: 170)
+        /// 仕事ごとの工数。在庫の改造と、客の持ち込みの両方で使う。
+        static let projectWork = (
+            basicService: 5, refurbishment: 20, camper: 30, workCargo: 18, outdoor: 16,
+            streetTuning: 18, driftTuning: 24, circuitTuning: 30, liftSeat: 18, wheelchair: 22,
+            mobileSales: 22, kitchenCar: 30
+        )
+        static let repairWork = (minor: 8, major: 16, immobile: 24)
+        static let gradeCostMultiplier = (low: 1.0, middle: 1.6, high: 2.6)
+        static let gradeWorkMultiplier = (low: 1.0, middle: 1.5, high: 2.0)
+        /// 1件の仕事に、自社で投入できる週の工数の上限。
+        static let weeklyWorkLimitPerProject = 20
+        static let outsourcedWorkPerWeek = 20.0
+
+        /// 外注の費用の倍率。
+        static let outsourceCostMultiplier = (standard: 1.60, specialist: 1.75)
+        /// 自社で作業するときの値引き（%）。整備担当の能力がもっとも低いときと高いとき、作業場の分、費用の下限。
+        static let technicianDiscountPercent: (low: Double, high: Double) = (5, 40)
+        static let workshopDiscountPercent = 30
+        static let inHouseMinimumCostPercent = 30
+        /// 社員が改造を始める条件。仕上げた車の売値が、総額の何倍以上か。
+        static let automaticProjectMinimumSaleMultiplier = 1.05
+
+        /// 客の持ち込みの材料費。参考小売価格に対する割合。
+        static let orderMaterialRate = (
+            streetTuning: 0.22, driftTuning: 0.38, circuitTuning: 0.55, liftSeat: 0.22, wheelchair: 0.40,
+            mobileSales: 0.30, kitchenCar: 0.60, camper: 0.62, workCargo: 0.22, outdoor: 0.18,
+            classicRefurbishment: 0.32, refurbishment: 0.28, basicService: 0.06, repair: 0.18
+        )
+        static let orderRepairWork = 8
+        static let orderClassicPriceLimit = 900
+        static let orderMinimumMaterialCost = 20
+        static let orderMinimumGross = 35
+        /// 持ち込みの代金は材料費の何倍か。専門の準備度（0〜1）に応じて増える。
+        static let orderPriceMultiplier = 1.35
+        static let orderPriceMultiplierPerReadiness = 0.50
+        /// 持ち込みの依頼が届き始める準備度と、専門の車の紹介が届き始める準備度。
+        static let orderMinimumReadiness = 0.50
+        static let referralMinimumReadiness = 0.50
+        /// 1週間に届く持ち込みの件数。
+        static let orderWeeklyMaximum = (collector: 4.0, sportTuned: 6.0, other: 3.0)
+        static let orderWeeklyBase = 0.35
+        static let orderMinimumDemandShare = 0.018
+        static let orderDemandRate = 0.75
+
+        /// 会社全体の技術のうち、それぞれの店で使える割合。
+        static let companyExpertiseShare = 0.25
+        static let expertisePerInHouseProject = 2.0
+        static let expertisePerOutsourcedProject = 1.0
+        /// 内製1件で、店から見た技術が伸びる量。会社の技術の分も含む。
+        static let totalExpertisePerInHouseProject = expertisePerInHouseProject * (1 + companyExpertiseShare)
+        /// 専門店の知名度の点数。直近12週の販売が1台ごとに効き、上限がある。
+        static let recognitionPerExpertise = 0.35
+        static let recognitionPerSale = 2.5
+        static let recognitionMaximumFromSales = 25.0
+        static let recognitionSalesWeeks = 12
+        /// 認定Lv.1〜3に必要な知名度。
+        static let recognitionForTier = (first: 40, second: 60, third: 80)
+    }
+
+    enum LoyalCustomers {
+        /// 車検は2年（96週）ごと。
+        static let inspectionInterval = 96
+        /// 車検の合間は、半年ごとに点検や修理で来店する。
+        static let checkupLeads = [72, 48, 24]
+        /// 売った車に残っている車検の週数。
+        static let remainingInspection = 24..<96
+        /// 車検で戻った客が、車検を通さずに買い替える割合。この店で車検を重ねるほど増える。
+        static let replacementRates = [0.10, 0.30, 0.45]
+
+        /// 車検の時期に店へ戻る割合。土台に、自社で受けられる店、案内の方法、点検を受けた客、口コミの分を足す。
+        static let baseReturnRate = 0.50
+        static let inHouseReturnBonus = 0.12
+        static let checkupReturnBonus = 0.08
+        static let reviewMaximumReturnEffect = 0.10
+        static let maximumReturnRate = 0.92
+        static let carePlanMonthlyCost = (mail: 4, call: 12)
+        static let carePlanReturnBonus = (mail: 0.10, call: 0.18)
+        /// 半年ごとの点検や修理に来る割合。
+        static let carePlanCheckupRate = (none: 0.25, mail: 0.45, call: 0.60)
+
+        /// 車検1件の代金と費用。税金・保険・交換部品を含む総額。
+        static let inspectionTicket = (
+            kei: (price: 13, cost: 6), compact: (price: 15, cost: 7), sedan: (price: 18, cost: 8),
+            minivan: (price: 20, cost: 9), suvAndPickup: (price: 21, cost: 9), sports: (price: 26, cost: 11)
+        )
+        /// 点検1件の代金と費用。オイルやタイヤの交換と修理をならした額。
+        static let checkupTicket = (
+            kei: (price: 9, cost: 4), compactAndSedan: (price: 10, cost: 4),
+            minivanSuvAndPickup: (price: 12, cost: 5), sports: (price: 16, cost: 6)
+        )
+        /// 輸入車と旧車は、部品も工賃も4割高い。
+        static let premiumTicketMultiplier = 1.4
+        static let inspectionWork = 2
+        /// 変えるときは、固定客の見込み（`afterServiceOutlook`）の「点検1件で1工数」も直す。
+        static let checkupWork = 1
+        /// 提携工場へ回した車検で店に残る紹介料。
+        static let referralFee = 2
+    }
+
+    enum StaffBuying {
+        /// 店頭買取の標準の方針。1週間の予算と、1台の最低の粗利。
+        static let storePurchaseWeeklyBudget = 1_000
+        static let storePurchaseMinimumGross = 30
+        /// 社員に任せたときに出す、標準の仕入れ指示。予算と、1台の最低の粗利。
+        static let instructionBudget = 1_000
+        static let instructionMinimumGross = 30
+
+        /// 店頭買取で残す粗利。売値に対する百分率で、同じ車種区分の在庫がない店とある店。
+        static let storePurchaseMarginPercent = (withoutSimilarStock: 20, withSimilarStock: 24)
+        /// 希望額のこの百分率より低い提示はしない。
+        static let minimumOfferPercent = 80
+        /// 同じ車がこの週数以上売れ残っている店は、買い取らない。
+        static let similarStockAgedWeeks = 8
+
+        /// 売主が応じる割合。店長や社長の交渉でも使う。
+        static let sellerAcceptBaseChance = 0.80
+        static let sellerAcceptMaximumChance = 0.92
+        static let sellerAcceptLossPerRetry = 0.10
+        static let sellerAcceptLossPerDiscount = 4.1
+        static let sellerAcceptLossPerRivalGap = 1.65
+        static let sellerAcceptRivalFactor = (minimum: 0.40, maximum: 1.04)
+
+        /// 仕入担当の能力がもっとも低いときと高いときの値。
+        static let negotiationEffect = (low: -0.12, high: 0.06)
+        static let discoveryRate = (low: 0.22, high: 0.82)
+        /// 売値の読みの不確かさとして、買値から差し引く割合。
+        static let priceReserveRate = (low: 0.07, high: 0.01)
+        /// 競合の入札の読みのうち、下から何割の位置まで追うか。
+        static let bidPercentile = (low: 0.45, high: 0.80)
+        static let stockJudgement = (low: 0.30, high: 0.95)
+        /// 落札の見込みがこの割合より低い車には入札しない。
+        static let minimumBidSuccessChance = 0.15
+
+        /// 同じ車種区分をそろえる台数。見込み客の人数に応じて増やす。
+        static let baseStockPerCategory = 2
+        static let maximumExtraStockPerCategory = 2
+        /// この金額より高い車は、資金を寝かせる分だけ優先度を下げる。
+        static let affordableUnitCost = 280.0
+    }
+}

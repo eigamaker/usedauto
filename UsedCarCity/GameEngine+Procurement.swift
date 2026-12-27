@@ -364,22 +364,28 @@ extension GameEngine {
     private func purchaseOffer(
         for item: PurchaseCase, percent: Int, handler: StoreEmployee? = nil
     ) -> (price: Int, closeChance: Double) {
-        let offered = item.askingPrice * min(100, max(80, percent)) / 100
+        let offered = item.askingPrice * min(100, max(GameTuning.StaffBuying.minimumOfferPercent, percent)) / 100
         let discount = Double(item.askingPrice - offered) / Double(max(1, item.askingPrice))
         let expertise = stores.first(where: { $0.id == item.storeID }).map {
             effectiveCategoryExpertise(for: $0, category: item.category) * 0.0005
                 + effectiveSourceExpertise(for: $0, source: .storePurchase) * 0.0003
         } ?? 0
         let negotiation = handler.map(employeeProcurementCloseAdjustment) ?? 0
-        let retryPenalty = Double(item.negotiations) * 0.10
+        let retryPenalty = Double(item.negotiations) * GameTuning.StaffBuying.sellerAcceptLossPerRetry
         let rivalGap = item.competitorOffer.map {
             Double($0.price - offered) / Double(max(1, $0.price))
         } ?? 0
         // 競合より安い提示や安値交渉には、ベテランでも覆せない限界がある。
-        let rivalFactor = min(1.04, max(0.40, 1 - rivalGap * 1.65))
-        let confidence = min(0.92, max(0, 0.80 + expertise + negotiation - retryPenalty))
-        let chance = confidence * max(0.10, 1 - discount * 4.1) * rivalFactor
-        return (offered, min(0.92, chance))
+        let rivalFactor = min(
+            GameTuning.StaffBuying.sellerAcceptRivalFactor.maximum,
+            max(GameTuning.StaffBuying.sellerAcceptRivalFactor.minimum, 1 - rivalGap * GameTuning.StaffBuying.sellerAcceptLossPerRivalGap)
+        )
+        let confidence = min(
+            GameTuning.StaffBuying.sellerAcceptMaximumChance,
+            max(0, GameTuning.StaffBuying.sellerAcceptBaseChance + expertise + negotiation - retryPenalty)
+        )
+        let chance = confidence * max(0.10, 1 - discount * GameTuning.StaffBuying.sellerAcceptLossPerDiscount) * rivalFactor
+        return (offered, min(GameTuning.StaffBuying.sellerAcceptMaximumChance, chance))
     }
 
     func procurementAppraisalAdvice(for caseID: UUID) -> String? {
@@ -407,10 +413,13 @@ extension GameEngine {
         }
         // 仕上げを前提としない店頭の提案では値引き余地を確保し、資金の偏りも避ける。
         let comparable = store.inventory.filter { $0.category == item.category }
-        guard !comparable.contains(where: { $0.modelID == item.modelID && inventoryAgeWeeks(for: $0) >= 8 }),
+        guard !comparable.contains(where: { 
+            $0.modelID == item.modelID && inventoryAgeWeeks(for: $0) >= GameTuning.StaffBuying.similarStockAgedWeeks
+        }),
               comparable.reduce(0, { $0 + $1.count }) + item.lotCount <= max(3, store.type.capacity / 5) else { return .decline }
         let market = item.asIsExpectedSalePrice
-        let room = market * (comparable.isEmpty ? 20 : 24) / 100
+        let room = market * (comparable.isEmpty
+            ? GameTuning.StaffBuying.storePurchaseMarginPercent.withoutSimilarStock : GameTuning.StaffBuying.storePurchaseMarginPercent.withSimilarStock) / 100
         return purchaseDecision(item: item, expectedAtAsking: min(expected, market - item.askingPrice),
                                 minimum: max(policy.minimumGrossProfit, room))
     }
@@ -422,7 +431,7 @@ extension GameEngine {
         let maximumOffer = item.askingPrice + expectedAtAsking - minimum
         guard maximumOffer > 0 else { return .decline }
         let percent = min(99, maximumOffer * 100 / max(1, item.askingPrice))
-        guard percent >= 80 else { return .decline }
+        guard percent >= GameTuning.StaffBuying.minimumOfferPercent else { return .decline }
         let price = item.askingPrice * percent / 100
         let expectedGrossProfit = expectedAtAsking + item.askingPrice - price
         return .counteroffer(price: price, percent: percent, expectedGrossProfit: expectedGrossProfit)
@@ -637,12 +646,12 @@ extension GameEngine {
     }
 
     func procurementDiscoveryRate(for handler: StoreEmployee) -> Double {
-        interpolatedEmployeeEffect(score: handler.procurementComposite, low: 0.22, high: 0.82)
+        interpolatedEmployeeEffect(score: handler.procurementComposite, low: GameTuning.StaffBuying.discoveryRate.low, high: GameTuning.StaffBuying.discoveryRate.high)
     }
 
     // 仕入担当は売れ値の読みの不確かさを買値から差し引く。機関査定は整備担当の領域。
     func procurementReserveRate(for handler: StoreEmployee) -> Double {
-        interpolatedEmployeeEffect(score: handler.procurementComposite, low: 0.07, high: 0.01)
+        interpolatedEmployeeEffect(score: handler.procurementComposite, low: GameTuning.StaffBuying.priceReserveRate.low, high: GameTuning.StaffBuying.priceReserveRate.high)
     }
 
     private func predictedSourcingRetail(
@@ -710,11 +719,12 @@ extension GameEngine {
             let held = stock[category, default: 0]
             let offers = budgets[category, default: []]
             let prospects = offers.filter { $0 * 110 / 100 >= retail }.count
-            let target = 2 + min(2, prospects)
+            let target = GameTuning.StaffBuying.baseStockPerCategory
+                + min(GameTuning.StaffBuying.maximumExtraStockPerCategory, prospects)
             if held + units > target || (aging.contains(category) && held >= max(1, prospects)) { return 0 }
             // 高額車の額面粗利だけでなく、資金効率と見込み客の数を重視する。
             let turnover = 1 + Double(min(2, prospects)) * 0.55 - Double(held) * 0.18
-            let affordable = min(1, 280 / Double(max(1, cost)))
+            let affordable = min(1, GameTuning.StaffBuying.affordableUnitCost / Double(max(1, cost)))
             let fit = max(0.1, turnover) * affordable * (prospects == 0 ? 0.68 : 1)
             return (1 - skill) * 0.4 + skill * fit
         }
@@ -722,7 +732,7 @@ extension GameEngine {
 
     private func buyingPlan(for store: Store, handler: StoreEmployee) -> BuyingPlan {
         var plan = BuyingPlan(
-            skill: interpolatedEmployeeEffect(score: handler.procurementComposite, low: 0.30, high: 0.95),
+            skill: interpolatedEmployeeEffect(score: handler.procurementComposite, low: GameTuning.StaffBuying.stockJudgement.low, high: GameTuning.StaffBuying.stockJudgement.high),
             funds: automaticProcurementFunds
         )
         for unit in store.inventory {
@@ -776,7 +786,7 @@ extension GameEngine {
         guard freeCapacity > 0 else { return nil }
         let visibility = procurementDiscoveryRate(for: handler)
         let reserveRate = procurementReserveRate(for: handler)
-        let bidPercentile = interpolatedEmployeeEffect(score: handler.procurementComposite, low: 0.45, high: 0.80)
+        let bidPercentile = interpolatedEmployeeEffect(score: handler.procurementComposite, low: GameTuning.StaffBuying.bidPercentile.low, high: GameTuning.StaffBuying.bidPercentile.high)
         let competitionSamples = handler.procurementComposite >= 85
             ? 12
             : handler.procurementComposite >= 60 ? 8 : 4
@@ -828,7 +838,7 @@ extension GameEngine {
             let maxPrice = bidPrice(limit: limit, estimate: estimate)
             let committed = maxPrice + fixed
             let successProbability = estimate.chance(at: maxPrice)
-            guard successProbability >= 0.15 else { continue }
+            guard successProbability >= GameTuning.StaffBuying.minimumBidSuccessChance else { continue }
             candidates.append(AutomaticProcurementCandidate(
                 kind: .auction(listingID: listing.id, maxPrice: maxPrice),
                 source: .auction,
@@ -868,7 +878,7 @@ extension GameEngine {
             let maxPrice = bidPrice(limit: limit, estimate: estimate)
             let committed = maxPrice + fixed
             let successProbability = estimate.chance(at: maxPrice)
-            guard successProbability >= 0.15 else { continue }
+            guard successProbability >= GameTuning.StaffBuying.minimumBidSuccessChance else { continue }
             candidates.append(AutomaticProcurementCandidate(
                 kind: .networkAuction(listingID: listing.id, maxPrice: maxPrice),
                 source: .networkAuction,
@@ -1192,7 +1202,7 @@ extension GameEngine {
             guard hasSpecialtyFacility,
                   store.employees.contains(where: { $0.assignment == .service }) else { continue }
             let readiness = specialtyReadiness(for: store, productKind: productKind)
-            guard readiness >= 0.50 else { continue }
+            guard readiness >= GameTuning.Specialty.referralMinimumReadiness else { continue }
             let certificationTier = specialtyCertificationTier(for: store, productKind: productKind)
             let referralMultiplier = certificationTier > 0 ? certificationTier + 1 : 1
             if productKind == .collector {
@@ -1314,8 +1324,8 @@ extension GameEngine {
         let wholesale = vehicleWholesaleValue(modelID: model.id, category: category, modelYear: profile.modelYear, mileage: profile.mileage, quality: Double(condition) / 100.0, in: plot.district)
         let faultDiscount: Double = switch fault { case .none: 1; case .minor: 0.78; case .major: 0.48; case .immobile: 0.25 }
         let askingFactor = askingPremium
-            ?? (0.80 + marketRoll(seed: seed + 13) * 0.24)
-        var asking = max(12, Int(Double(wholesale) * min(1.24, askingFactor) * faultDiscount))
+            ?? (GameTuning.Pricing.sellerAskingRate.minimum + marketRoll(seed: seed + 13) * GameTuning.Pricing.sellerAskingRate.spread)
+        var asking = max(12, Int(Double(wholesale) * min(GameTuning.Pricing.sellerAskingMaximumRate, askingFactor) * faultDiscount))
         let vehicle = InventoryBatch(
             modelID: model.id, category: category, count: 1, averageCost: asking,
             modelYear: profile.modelYear, mileage: profile.mileage, acquiredTurn: turn,
@@ -1349,10 +1359,10 @@ extension GameEngine {
         )) * marketFactor)
         if !model.isRareClassic && origin == .walkIn {
             // 売主は店の整備原価を知らない。標準工賃を基準に、強気の希望額も混ぜる。
-            let confidentSeller = marketRoll(seed: seed + 19) < 0.15
+            let confidentSeller = marketRoll(seed: seed + 19) < GameTuning.Pricing.confidentSellerChance
             let targetMargin = confidentSeller
-                ? -0.04 + marketRoll(seed: seed + 17) * 0.10
-                : 0.08 + marketRoll(seed: seed + 17) * 0.16
+                ? GameTuning.Pricing.confidentSellerMarginRate.minimum + marketRoll(seed: seed + 17) * GameTuning.Pricing.confidentSellerMarginRate.spread
+                : GameTuning.Pricing.sellerMarginRate.minimum + marketRoll(seed: seed + 17) * GameTuning.Pricing.sellerMarginRate.spread
             let normalRepair = standardRestoration.baseCost
             let retailAsk = max(12, expectedSale - normalRepair - Int((Double(expectedSale) * targetMargin).rounded()))
             // 一般の持込客は下取り相場を中心に交渉。強気の売主は小売価格を重視する。

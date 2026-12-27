@@ -100,33 +100,33 @@ extension GameEngine {
 
     func segmentMarginRate(for kind: MarketProductKind) -> Double {
         switch kind {
-        case .standard: 0.10
-        case .repaired: 0.18
-        case .refurbished: 0.25
-        case .camper: 0.30
-        case .workCargo: 0.22
-        case .outdoor: 0.22
-        case .collector: 0.35
-        case .sportTuned: 0.34
-        case .welfare: 0.27
-        case .mobileSales: 0.28
-        case .kitchenCar: 0.34
+        case .standard: GameTuning.Pricing.segmentMarginRate.standard
+        case .repaired: GameTuning.Pricing.segmentMarginRate.repaired
+        case .refurbished: GameTuning.Pricing.segmentMarginRate.refurbished
+        case .camper: GameTuning.Pricing.segmentMarginRate.camper
+        case .workCargo: GameTuning.Pricing.segmentMarginRate.workCargo
+        case .outdoor: GameTuning.Pricing.segmentMarginRate.outdoor
+        case .collector: GameTuning.Pricing.segmentMarginRate.collector
+        case .sportTuned: GameTuning.Pricing.segmentMarginRate.sportTuned
+        case .welfare: GameTuning.Pricing.segmentMarginRate.welfare
+        case .mobileSales: GameTuning.Pricing.segmentMarginRate.mobileSales
+        case .kitchenCar: GameTuning.Pricing.segmentMarginRate.kitchenCar
         }
     }
 
     func segmentCapitalMultiplier(for kind: MarketProductKind) -> Double {
         switch kind {
-        case .standard: 8.0
-        case .repaired: 1.2
-        case .workCargo: 1.6
-        case .outdoor: 1.5
-        case .refurbished: 2.4
-        case .camper: 3.8
-        case .collector: 4.2
-        case .sportTuned: 3.0
-        case .welfare: 2.2
-        case .mobileSales: 2.4
-        case .kitchenCar: 2.8
+        case .standard: GameTuning.Pricing.segmentCapitalMultiplier.standard
+        case .repaired: GameTuning.Pricing.segmentCapitalMultiplier.repaired
+        case .workCargo: GameTuning.Pricing.segmentCapitalMultiplier.workCargo
+        case .outdoor: GameTuning.Pricing.segmentCapitalMultiplier.outdoor
+        case .refurbished: GameTuning.Pricing.segmentCapitalMultiplier.refurbished
+        case .camper: GameTuning.Pricing.segmentCapitalMultiplier.camper
+        case .collector: GameTuning.Pricing.segmentCapitalMultiplier.collector
+        case .sportTuned: GameTuning.Pricing.segmentCapitalMultiplier.sportTuned
+        case .welfare: GameTuning.Pricing.segmentCapitalMultiplier.welfare
+        case .mobileSales: GameTuning.Pricing.segmentCapitalMultiplier.mobileSales
+        case .kitchenCar: GameTuning.Pricing.segmentCapitalMultiplier.kitchenCar
         }
     }
 

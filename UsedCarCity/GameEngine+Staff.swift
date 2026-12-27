@@ -91,10 +91,10 @@ extension GameEngine {
     }
 
     var maxEmployeesPerStore: Int { 15 }
-    var employeeTrainingCost: Int { 30 }
+    var employeeTrainingCost: Int { GameTuning.Payroll.trainingCost }
 
     private var currentHiringWageMultiplier: Double {
-        min(1.25, max(0.85,
+        min(GameTuning.Payroll.hiringWageMaximumMultiplier, max(GameTuning.Payroll.hiringWageMinimumMultiplier,
             1
                 + (economicState.realActivityIndex - 1) * 0.45
                 + (economicState.costPressureIndex - 1) * 0.35
@@ -104,12 +104,12 @@ extension GameEngine {
     func updateAnnualWages(at currentTurn: Int, notes: inout [String]) {
         guard currentTurn > 0 else { return }
         if currentTurn % 48 == 44 {
-            let estimatedRaise = min(8, max(0, Int(((currentHiringWageMultiplier - 1) * 100).rounded())))
+            let estimatedRaise = min(GameTuning.Payroll.annualRaiseMaximumPercent, max(0, Int(((currentHiringWageMultiplier - 1) * 100).rounded())))
             notes.append("給与改定予告：4週後の年次改定は平均約+\(estimatedRaise)%の見込みです")
             return
         }
         guard currentTurn.isMultiple(of: 48) else { return }
-        let raiseRate = min(0.08, max(0, currentHiringWageMultiplier - 1))
+        let raiseRate = min(GameTuning.Payroll.annualRaiseMaximumRate, max(0, currentHiringWageMultiplier - 1))
         guard raiseRate > 0 else {
             notes.append("年次給与改定：景気と採用相場を踏まえ、在籍社員の給与を据え置きました")
             return
@@ -272,12 +272,12 @@ extension GameEngine {
     }
 
     func employeeSalesCloseAdjustment(_ employee: StoreEmployee) -> Double {
-        interpolatedEmployeeEffect(score: employee.salesComposite, low: -0.12, high: 0.06)
+        interpolatedEmployeeEffect(score: employee.salesComposite, low: GameTuning.Closing.salespersonEffect.low, high: GameTuning.Closing.salespersonEffect.high)
     }
 
     func employeeAlternativeProposalAdjustment(_ employee: StoreEmployee, lead: BuyerLead, batch: InventoryBatch) -> Double {
         guard !inventoryPreferenceMatches(batch, preference: lead.preference) else { return 0 }
-        return interpolatedEmployeeEffect(score: employee.salesComposite, low: -0.06, high: 0.09)
+        return interpolatedEmployeeEffect(score: employee.salesComposite, low: GameTuning.Closing.alternativeProposalEffect.low, high: GameTuning.Closing.alternativeProposalEffect.high)
     }
 
     func employeeSalesCloseAdjustment(for storeID: UUID) -> Double {
@@ -289,7 +289,7 @@ extension GameEngine {
     }
 
     func employeeProcurementCloseAdjustment(_ employee: StoreEmployee) -> Double {
-        interpolatedEmployeeEffect(score: employee.procurementComposite, low: -0.12, high: 0.06)
+        interpolatedEmployeeEffect(score: employee.procurementComposite, low: GameTuning.StaffBuying.negotiationEffect.low, high: GameTuning.StaffBuying.negotiationEffect.high)
     }
 
     func employeeAppraisalAccuracyBonus(_ employee: StoreEmployee) -> Int {
@@ -317,7 +317,9 @@ extension GameEngine {
             .filter({ $0.assignment == .service })
             .map(\.serviceComposite)
             .max() else { return 0 }
-        return Int(interpolatedEmployeeEffect(score: skill, low: 5, high: 40).rounded())
+        return Int(interpolatedEmployeeEffect(
+            score: skill, low: GameTuning.Specialty.technicianDiscountPercent.low, high: GameTuning.Specialty.technicianDiscountPercent.high
+        ).rounded())
     }
 
     func assignedEmployees(storeID: UUID, assignment: EmployeeAssignment) -> [StoreEmployee] {
@@ -473,7 +475,8 @@ extension GameEngine {
             stores[index].procurementControlMode = .employee
             if procurementInstructions(for: storeID).isEmpty {
                 _ = createProcurementInstruction(
-                    storeID: storeID, totalBudget: 1_000, minimumGrossProfit: 30, categories: Set(VehicleCategory.allCases)
+                    storeID: storeID, totalBudget: GameTuning.StaffBuying.instructionBudget,
+                    minimumGrossProfit: GameTuning.StaffBuying.instructionMinimumGross, categories: Set(VehicleCategory.allCases)
                 )
             }
         }
@@ -500,7 +503,7 @@ extension GameEngine {
         case .management:
             stores[storeIndex].employees[employeeIndex].managementSkill = min(99, stores[storeIndex].employees[employeeIndex].managementSkill + 3)
         }
-        stores[storeIndex].employees[employeeIndex].monthlySalary += 1
+        stores[storeIndex].employees[employeeIndex].monthlySalary += GameTuning.Payroll.salaryIncreaseAfterTraining
         stores[storeIndex].employees[employeeIndex].lastTrainingTurn = turn
         save()
         return true
@@ -510,8 +513,8 @@ extension GameEngine {
     func raiseEmployeeSalary(_ employeeID: UUID, at storeID: UUID) -> Bool {
         guard let storeIndex = stores.firstIndex(where: { $0.id == storeID }),
               let employeeIndex = stores[storeIndex].employees.firstIndex(where: { $0.id == employeeID }),
-              stores[storeIndex].employees[employeeIndex].monthlySalary < 130 else { return false }
-        stores[storeIndex].employees[employeeIndex].monthlySalary += 2
+              stores[storeIndex].employees[employeeIndex].monthlySalary < GameTuning.Payroll.manualRaiseSalaryLimit else { return false }
+        stores[storeIndex].employees[employeeIndex].monthlySalary += GameTuning.Payroll.manualRaiseAmount
         save()
         return true
     }
@@ -652,7 +655,7 @@ extension GameEngine {
         }
         let newOverall = employee.overallSkill
         if newOverall / 5 > oldOverall / 5 {
-            employee.monthlySalary += 1
+            employee.monthlySalary += GameTuning.Payroll.salaryIncreaseAfterGrowth
         }
         stores[storeIndex].employees[employeeIndex] = employee
     }
@@ -726,7 +729,7 @@ extension GameEngine {
                 }.filter { preview in
                     guard productKind.supportsGrades || preview.outsourced else { return true }
                     let totalCost = batch.averageCost + preview.cost
-                    return preview.projectedSalePrice >= Int(Double(totalCost) * 1.05)
+                    return preview.projectedSalePrice >= Int(Double(totalCost) * GameTuning.Specialty.automaticProjectMinimumSaleMultiplier)
                 }
                 guard let preview = previews.max(by: {
                     ($0.projectedSalePrice - batch.averageCost - $0.cost)

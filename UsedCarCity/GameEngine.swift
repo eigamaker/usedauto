@@ -664,13 +664,6 @@ final class GameEngine: ObservableObject {
         return max(0, Int((base * economy * weeklyMarketShock(seed: turn * 173 + index * 43 + 29)).rounded()))
     }
 
-    // 比較だけで終える客もいる。競合がいない地区でも全員が来店するわけではない。
-    let deferredVisitWeight = 0.35
-
-    /// 商圏の計算上の来客のうち、実際に来店する割合。希望の車がない客や口コミを見てやめる客がいる。
-    /// バランス検証の1年目の記録では、在庫10台前後の店で0.41〜0.67（地区ごとの平均）だった。
-    let visitRealization = 0.5
-
     func completeTutorial() {
         tutorialStep = .completed
         save()

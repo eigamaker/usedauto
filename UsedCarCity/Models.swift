@@ -470,16 +470,16 @@ enum SaleNegotiationStrategy: String, CaseIterable, Identifiable {
 
     var discountRate: Double {
         switch self {
-        case .holdPrice: 0
-        case .smallDiscount: 0.03
-        case .closeDeal: 0.07
+        case .holdPrice: GameTuning.Closing.strategyDiscountRate.holdPrice
+        case .smallDiscount: GameTuning.Closing.strategyDiscountRate.smallDiscount
+        case .closeDeal: GameTuning.Closing.strategyDiscountRate.closeDeal
         }
     }
     var baseCloseChance: Double {
         switch self {
-        case .holdPrice: 0.30
-        case .smallDiscount: 0.43
-        case .closeDeal: 0.55
+        case .holdPrice: GameTuning.Closing.strategyBaseChance.holdPrice
+        case .smallDiscount: GameTuning.Closing.strategyBaseChance.smallDiscount
+        case .closeDeal: GameTuning.Closing.strategyBaseChance.closeDeal
         }
     }
 }
@@ -832,20 +832,20 @@ enum StoreFacility: String, Codable, CaseIterable, Identifiable, Hashable {
     }
     var installationCost: Int {
         switch self {
-        case .kidsSpace: 480
-        case .corporateDesk: 650
-        case .importLounge: 900
-        case .serviceWorkshop: 950
-        case .customWorkshop: 1_400
+        case .kidsSpace: GameTuning.StoreCosts.facilityInstallationCost.kidsSpace
+        case .corporateDesk: GameTuning.StoreCosts.facilityInstallationCost.corporateDesk
+        case .importLounge: GameTuning.StoreCosts.facilityInstallationCost.importLounge
+        case .serviceWorkshop: GameTuning.StoreCosts.facilityInstallationCost.serviceWorkshop
+        case .customWorkshop: GameTuning.StoreCosts.facilityInstallationCost.customWorkshop
         }
     }
     var monthlyCost: Int {
         switch self {
-        case .kidsSpace: 18
-        case .corporateDesk: 24
-        case .importLounge: 36
-        case .serviceWorkshop: 34
-        case .customWorkshop: 48
+        case .kidsSpace: GameTuning.StoreCosts.facilityMonthlyCost.kidsSpace
+        case .corporateDesk: GameTuning.StoreCosts.facilityMonthlyCost.corporateDesk
+        case .importLounge: GameTuning.StoreCosts.facilityMonthlyCost.importLounge
+        case .serviceWorkshop: GameTuning.StoreCosts.facilityMonthlyCost.serviceWorkshop
+        case .customWorkshop: GameTuning.StoreCosts.facilityMonthlyCost.customWorkshop
         }
     }
     var minimumGridCells: Int {
@@ -884,16 +884,28 @@ enum StoreType: String, Codable, CaseIterable, Identifiable {
         switch self { case .small: 15; case .standard: 35; case .roadside: 70; case .premium: 12; case .service: 30 }
     }
     var buildCost: Int {
-        switch self { case .small: 2400; case .standard: 5200; case .roadside: 9800; case .premium: 7200; case .service: 7600 }
+        switch self {
+        case .small: GameTuning.StoreCosts.buildCost.small
+        case .standard: GameTuning.StoreCosts.buildCost.standard
+        case .roadside: GameTuning.StoreCosts.buildCost.roadside
+        case .premium: GameTuning.StoreCosts.buildCost.premium
+        case .service: GameTuning.StoreCosts.buildCost.service
+        }
     }
     var monthlyFixedCost: Int {
-        switch self { case .small: 105; case .standard: 220; case .roadside: 410; case .premium: 330; case .service: 340 }
+        switch self {
+        case .small: GameTuning.StoreCosts.monthlyFixedCost.small
+        case .standard: GameTuning.StoreCosts.monthlyFixedCost.standard
+        case .roadside: GameTuning.StoreCosts.monthlyFixedCost.roadside
+        case .premium: GameTuning.StoreCosts.monthlyFixedCost.premium
+        case .service: GameTuning.StoreCosts.monthlyFixedCost.service
+        }
     }
     var constructionMonths: Int {
         switch self {
-        case .small: 1
-        case .standard, .premium: 2
-        case .roadside, .service: 3
+        case .small: GameTuning.StoreCosts.constructionMonths.small
+        case .standard, .premium: GameTuning.StoreCosts.constructionMonths.standardAndPremium
+        case .roadside, .service: GameTuning.StoreCosts.constructionMonths.roadsideAndService
         }
     }
     func renovationMonths(from current: StoreType) -> Int {
@@ -1289,11 +1301,11 @@ enum ParcelStructure: String, Codable, CaseIterable, Hashable {
 
     var demolitionCost: Int {
         switch self {
-        case .home: 40
-        case .villa: 60
-        case .commercial, .office, .apartment: 90
-        case .warehouse, .roadside: 120
-        case .factory: 160
+        case .home: GameTuning.StoreCosts.demolitionCost.home
+        case .villa: GameTuning.StoreCosts.demolitionCost.villa
+        case .commercial, .office, .apartment: GameTuning.StoreCosts.demolitionCost.commercialBuilding
+        case .warehouse, .roadside: GameTuning.StoreCosts.demolitionCost.warehouseAndRoadside
+        case .factory: GameTuning.StoreCosts.demolitionCost.factory
         case .vacant: 0
         }
     }
@@ -1504,17 +1516,17 @@ enum SpecialtyProductGrade: String, Codable, CaseIterable, Identifiable, Compara
 
     var costMultiplier: Double {
         switch self {
-        case .low: 1.0
-        case .middle: 1.6
-        case .high: 2.6
+        case .low: GameTuning.Specialty.gradeCostMultiplier.low
+        case .middle: GameTuning.Specialty.gradeCostMultiplier.middle
+        case .high: GameTuning.Specialty.gradeCostMultiplier.high
         }
     }
 
     var priceCeilingMultiplier: Double {
         switch self {
-        case .low: 1.0
-        case .middle: 1.4
-        case .high: 2.0
+        case .low: GameTuning.Pricing.gradePriceCeilingMultiplier.low
+        case .middle: GameTuning.Pricing.gradePriceCeilingMultiplier.middle
+        case .high: GameTuning.Pricing.gradePriceCeilingMultiplier.high
         }
     }
 
@@ -1528,17 +1540,17 @@ enum SpecialtyProductGrade: String, Codable, CaseIterable, Identifiable, Compara
 
     var customizationBaseGrossProfitGrowthRate: Double {
         switch self {
-        case .low: 0.10
-        case .middle: 0.20
-        case .high: 0.35
+        case .low: GameTuning.Pricing.gradeGrossGrowthRate.low
+        case .middle: GameTuning.Pricing.gradeGrossGrowthRate.middle
+        case .high: GameTuning.Pricing.gradeGrossGrowthRate.high
         }
     }
 
     var customizationInvestmentMarginRate: Double {
         switch self {
-        case .low: 0.02
-        case .middle: 0.06
-        case .high: 0.12
+        case .low: GameTuning.Pricing.gradeInvestmentMarginRate.low
+        case .middle: GameTuning.Pricing.gradeInvestmentMarginRate.middle
+        case .high: GameTuning.Pricing.gradeInvestmentMarginRate.high
         }
     }
 
@@ -1901,8 +1913,8 @@ enum OutsourcePartnerKind: String, Codable, CaseIterable, Identifiable, Hashable
 
     var costMultiplier: Double {
         switch self {
-        case .generalRepair, .fabrication: 1.60
-        case .specialist: 1.75
+        case .generalRepair, .fabrication: GameTuning.Specialty.outsourceCostMultiplier.standard
+        case .specialist: GameTuning.Specialty.outsourceCostMultiplier.specialist
         }
     }
 
@@ -2255,16 +2267,24 @@ enum InventorySaleTier: Int, Codable, CaseIterable, Identifiable, Hashable {
     var name: String { "\(rawValue)%OFF" }
     var discountRate: Double { Double(rawValue) / 100 }
     var trafficMultiplier: Double {
-        switch self { case .ten: 1.60; case .fifteen: 2.00; case .twenty: 2.40 }
+        switch self {
+        case .ten: GameTuning.Visits.saleCampaignMultiplier.ten
+        case .fifteen: GameTuning.Visits.saleCampaignMultiplier.fifteen
+        case .twenty: GameTuning.Visits.saleCampaignMultiplier.twenty
+        }
     }
     var closeBonus: Double {
-        switch self { case .ten: 0.08; case .fifteen: 0.12; case .twenty: 0.16 }
+        switch self {
+        case .ten: GameTuning.Closing.saleCampaignBonus.ten
+        case .fifteen: GameTuning.Closing.saleCampaignBonus.fifteen
+        case .twenty: GameTuning.Closing.saleCampaignBonus.twenty
+        }
     }
     func advertisingCost(capacity: Int) -> Int {
         switch self {
-        case .ten: max(120, capacity * 8)
-        case .fifteen: max(180, capacity * 12)
-        case .twenty: max(260, capacity * 16)
+        case .ten: max(GameTuning.StoreCosts.saleCampaignMinimumCost.ten, capacity * GameTuning.StoreCosts.saleCampaignCostPerSlot.ten)
+        case .fifteen: max(GameTuning.StoreCosts.saleCampaignMinimumCost.fifteen, capacity * GameTuning.StoreCosts.saleCampaignCostPerSlot.fifteen)
+        case .twenty: max(GameTuning.StoreCosts.saleCampaignMinimumCost.twenty, capacity * GameTuning.StoreCosts.saleCampaignCostPerSlot.twenty)
         }
     }
 }
@@ -3137,16 +3157,16 @@ enum EmployeeCompensationType: String, Codable, CaseIterable, Identifiable {
     }
     var salaryFactor: Double {
         switch self {
-        case .fixed: 1.0
-        case .balanced: 0.92
-        case .performance: 0.84
+        case .fixed: GameTuning.Payroll.planSalaryRate.fixed
+        case .balanced: GameTuning.Payroll.planSalaryRate.balanced
+        case .performance: GameTuning.Payroll.planSalaryRate.performance
         }
     }
     var commissionRate: Int {
         switch self {
-        case .fixed: 2
-        case .balanced: 4
-        case .performance: 8
+        case .fixed: GameTuning.Payroll.planCommissionPercent.fixed
+        case .balanced: GameTuning.Payroll.planCommissionPercent.balanced
+        case .performance: GameTuning.Payroll.planCommissionPercent.performance
         }
     }
 }
@@ -3560,10 +3580,14 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         )
     }
     var compensationType: EmployeeCompensationType {
-        commissionRate >= 8 ? .performance : commissionRate >= 4 ? .balanced : .fixed
+        commissionRate >= GameTuning.Payroll.planCommissionPercent.performance
+            ? .performance : commissionRate >= GameTuning.Payroll.planCommissionPercent.balanced ? .balanced : .fixed
     }
     /// 店長を任せている間だけ、月給に上乗せする手当。
-    var managerAllowance: Int { 5 + max(0, managementSkill - 40) / 4 }
+    var managerAllowance: Int {
+        GameTuning.Payroll.managerBaseAllowance
+            + max(0, managementSkill - GameTuning.Payroll.managerAllowanceStartSkill) / GameTuning.Payroll.managerAllowanceSkillDivisor
+    }
     var monthlyPay: Int { monthlySalary + (assignment == .manager ? managerAllowance : 0) }
     var recentTotalCompensation: Int { monthlyPay + recentCommissions.reduce(0, +) }
     var salesComposite: Double { Double(salesSkill) * 0.8 + Double(researchSkill) * 0.2 }
@@ -3626,9 +3650,12 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         let values = [sales, procurement, research, service]
         let sorted = values.sorted(by: >)
         let average = Double(values.reduce(0, +)) / Double(values.count)
-        let marketValue = Double(sorted[0]) * 0.65 + Double(sorted[1]) * 0.20 + average * 0.15
-        let specialistPremium = Double(max(0, sorted[0] - sorted[1] - 15)) * 0.35
-        return min(130, max(24, Int((10 + marketValue * 0.95 + specialistPremium).rounded())))
+        let weight = GameTuning.Payroll.marketSalaryWeight
+        let marketValue = Double(sorted[0]) * weight.best + Double(sorted[1]) * weight.second + average * weight.average
+        let specialistPremium = Double(max(0, sorted[0] - sorted[1] - GameTuning.Payroll.specialistStartGap))
+            * GameTuning.Payroll.specialistPremiumPerSkill
+        let salary = Int((GameTuning.Payroll.marketSalaryBase + marketValue * GameTuning.Payroll.marketSalaryPerSkill + specialistPremium).rounded())
+        return min(GameTuning.Payroll.marketSalaryMaximum, max(GameTuning.Payroll.marketSalaryMinimum, salary))
     }
 }
 
@@ -3696,9 +3723,9 @@ struct StorePurchasePolicy: Codable, Hashable {
     var modelIDs: Set<String>
 
     static let standard = StorePurchasePolicy(
-        weeklyBudget: 1_000,
+        weeklyBudget: GameTuning.StaffBuying.storePurchaseWeeklyBudget,
         spentBudget: 0,
-        minimumGrossProfit: 30,
+        minimumGrossProfit: GameTuning.StaffBuying.storePurchaseMinimumGross,
         categories: Set(VehicleCategory.allCases),
         modelIDs: []
     )
@@ -3972,17 +3999,6 @@ struct Store: Identifiable, Codable, Hashable {
 
 /// 車を買ってくれたお客さん。車検の時期が来るたびに、店へ戻るか、買い替えるか、よその店へ移るかを決める。
 struct ServiceCustomer: Codable, Hashable {
-    /// 車検は2年ごと。
-    static let inspectionInterval = 96
-    /// 車検の合間は、半年ごとに点検や修理で来店する。
-    static let checkupLeads = [72, 48, 24]
-    /// 売った車に残っている車検の週数。
-    static let remainingInspection = 24..<96
-    /// 点検を受けた客が、次の車検で戻る割合の上乗せ。
-    static let checkupReturnBonus = 0.08
-    /// 車検で戻った客が、車検を通さずに買い替える割合。この店で車検を重ねるほど増える。
-    static let replacementRates = [0.10, 0.30, 0.45]
-
     let modelID: String
     let category: VehicleCategory
     let modelYear: Int
@@ -3996,49 +4012,45 @@ struct ServiceCustomer: Codable, Hashable {
     var hadCheckup = false
 
     var replacementRate: Double {
-        Self.replacementRates[min(inspections, Self.replacementRates.count - 1)]
+        GameTuning.LoyalCustomers.replacementRates[min(inspections, GameTuning.LoyalCustomers.replacementRates.count - 1)]
     }
-    func isCheckupDue(at turn: Int) -> Bool { Self.checkupLeads.contains(inspectionTurn - turn) }
+    func isCheckupDue(at turn: Int) -> Bool { GameTuning.LoyalCustomers.checkupLeads.contains(inspectionTurn - turn) }
 }
 
 /// 固定客の整備1件の代金と費用。車検は税金・保険・交換部品を含む総額、点検はオイルやタイヤの交換と修理をならした額。
 struct ServiceTicket: Hashable {
-    /// 提携工場へ回した車検で店に残る紹介料。
-    static let referralFee = 2
-
     let price: Int
     let cost: Int
     /// 整備担当が使う工数。
     let work: Int
 
     var gross: Int { price - cost }
-    var outsourced: ServiceTicket { ServiceTicket(price: price, cost: price - Self.referralFee, work: 0) }
+    var outsourced: ServiceTicket { ServiceTicket(price: price, cost: price - GameTuning.LoyalCustomers.referralFee, work: 0) }
 
     static func inspection(_ category: VehicleCategory, isPremium: Bool) -> ServiceTicket {
         let amounts: (price: Int, cost: Int) = switch category {
-        case .kei: (13, 6)
-        case .compact: (15, 7)
-        case .sedan: (18, 8)
-        case .minivan: (20, 9)
-        case .suv, .pickup: (21, 9)
-        case .sports: (26, 11)
+        case .kei: GameTuning.LoyalCustomers.inspectionTicket.kei
+        case .compact: GameTuning.LoyalCustomers.inspectionTicket.compact
+        case .sedan: GameTuning.LoyalCustomers.inspectionTicket.sedan
+        case .minivan: GameTuning.LoyalCustomers.inspectionTicket.minivan
+        case .suv, .pickup: GameTuning.LoyalCustomers.inspectionTicket.suvAndPickup
+        case .sports: GameTuning.LoyalCustomers.inspectionTicket.sports
         }
-        return ticket(amounts, isPremium: isPremium, work: 2)
+        return ticket(amounts, isPremium: isPremium, work: GameTuning.LoyalCustomers.inspectionWork)
     }
 
     static func checkup(_ category: VehicleCategory, isPremium: Bool) -> ServiceTicket {
         let amounts: (price: Int, cost: Int) = switch category {
-        case .kei: (9, 4)
-        case .compact, .sedan: (10, 4)
-        case .minivan, .suv, .pickup: (12, 5)
-        case .sports: (16, 6)
+        case .kei: GameTuning.LoyalCustomers.checkupTicket.kei
+        case .compact, .sedan: GameTuning.LoyalCustomers.checkupTicket.compactAndSedan
+        case .minivan, .suv, .pickup: GameTuning.LoyalCustomers.checkupTicket.minivanSuvAndPickup
+        case .sports: GameTuning.LoyalCustomers.checkupTicket.sports
         }
-        return ticket(amounts, isPremium: isPremium, work: 1)
+        return ticket(amounts, isPremium: isPremium, work: GameTuning.LoyalCustomers.checkupWork)
     }
 
-    /// 輸入車と旧車は、部品も工賃も4割高い。
     private static func ticket(_ amounts: (price: Int, cost: Int), isPremium: Bool, work: Int) -> ServiceTicket {
-        let rate = isPremium ? 1.4 : 1
+        let rate = isPremium ? GameTuning.LoyalCustomers.premiumTicketMultiplier : 1
         return ServiceTicket(
             price: Int((Double(amounts.price) * rate).rounded()),
             cost: Int((Double(amounts.cost) * rate).rounded()),
@@ -4062,24 +4074,24 @@ enum CustomerCarePlan: String, Codable, CaseIterable, Identifiable {
     var monthlyCost: Int {
         switch self {
         case .none: 0
-        case .mail: 4
-        case .call: 12
+        case .mail: GameTuning.LoyalCustomers.carePlanMonthlyCost.mail
+        case .call: GameTuning.LoyalCustomers.carePlanMonthlyCost.call
         }
     }
     /// 車検で戻ってくる割合の上乗せ。
     var returnBonus: Double {
         switch self {
         case .none: 0
-        case .mail: 0.10
-        case .call: 0.18
+        case .mail: GameTuning.LoyalCustomers.carePlanReturnBonus.mail
+        case .call: GameTuning.LoyalCustomers.carePlanReturnBonus.call
         }
     }
     /// 半年ごとの点検や修理に来る割合。
     var checkupRate: Double {
         switch self {
-        case .none: 0.25
-        case .mail: 0.45
-        case .call: 0.60
+        case .none: GameTuning.LoyalCustomers.carePlanCheckupRate.none
+        case .mail: GameTuning.LoyalCustomers.carePlanCheckupRate.mail
+        case .call: GameTuning.LoyalCustomers.carePlanCheckupRate.call
         }
     }
 }
@@ -4109,9 +4121,10 @@ extension Store {
     /// 車検の時期を迎えた客が店へ戻る割合。
     func inspectionReturnRate(hadCheckup: Bool) -> Double {
         let service = Double((reviewScore(for: .service) ?? 70) - 70) * 0.004
-        let rate = 0.50 + (handlesInspections ? 0.12 : 0) + carePlan.returnBonus
-            + (hadCheckup ? ServiceCustomer.checkupReturnBonus : 0) + min(0.10, max(-0.10, service))
-        return min(0.92, rate)
+        let rate = GameTuning.LoyalCustomers.baseReturnRate + (handlesInspections ? GameTuning.LoyalCustomers.inHouseReturnBonus : 0) + carePlan.returnBonus
+            + (hadCheckup ? GameTuning.LoyalCustomers.checkupReturnBonus : 0)
+            + min(GameTuning.LoyalCustomers.reviewMaximumReturnEffect, max(-GameTuning.LoyalCustomers.reviewMaximumReturnEffect, service))
+        return min(GameTuning.LoyalCustomers.maximumReturnRate, rate)
     }
 
     func inspectionsDue(within weeks: Int, from turn: Int) -> Int {
@@ -4566,8 +4579,6 @@ struct SpecialtyBrandProfile: Identifiable, Hashable {
 enum SpecialtyShop: String, CaseIterable, Identifiable, Hashable {
     case outdoor, work, welfare, mobileBusiness, camper, sports, classic
 
-    /// 認定に必要な知名度。60と80で認定Lv.が上がる。
-    static let requiredRecognition = 40
     /// クラシックの持ち込み依頼が届き始める、リストアの技術。
     static let classicOrderExpertise = 15
 
@@ -4658,9 +4669,9 @@ enum SpecialtyShop: String, CaseIterable, Identifiable, Hashable {
     /// 認定Lv.1〜3で、専門の車の成約率に加わる分。
     func closeBonus(tier: Int) -> Double {
         let bonuses: [Double] = switch self {
-        case .classic: [0, 0.07, 0.11, 0.15]
-        case .sports: [0, 0.05, 0.08, 0.12]
-        default: [0, 0.04, 0.07, 0.10]
+        case .classic: GameTuning.Closing.classicCertificationBonus
+        case .sports: GameTuning.Closing.sportsCertificationBonus
+        default: GameTuning.Closing.otherCertificationBonus
         }
         return bonuses[min(3, max(0, tier))]
     }

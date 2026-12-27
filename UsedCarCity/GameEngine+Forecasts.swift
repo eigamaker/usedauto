@@ -72,25 +72,34 @@ extension GameEngine {
             coverage += best
             observations += 1
         }
-        let fit = (coverage + 4 * 0.40) / Double(observations + 4)
+        let fit = (coverage + 4 * GameTuning.Closing.forecastNeutralFit) / Double(observations + 4)
         let skillLift = employeeSalesCloseAdjustment(for: storeID)
         let pricing = (1 - store.priceIndex) + (store.inventorySaleCampaign?.tier.closeBonus ?? 0)
-        let conversion = min(0.90, max(0.30, 0.64 + skillLift + pricing + (store.reputation - 0.65) * 0.10))
-        let closeLow = max(0, fit * conversion - 0.08)
-        let closeHigh = min(0.93, fit * conversion + 0.10)
+        let conversion = min(GameTuning.Closing.forecastMaximumChance, max(GameTuning.Closing.forecastMinimumChance,
+            GameTuning.Closing.forecastBaseChance + skillLift + pricing
+                + (store.reputation - GameTuning.Closing.neutralReputation) * GameTuning.Closing.forecastReputationEffect))
+        let closeLow = max(0, fit * conversion - GameTuning.Closing.forecastLowMargin)
+        let closeHigh = min(GameTuning.Closing.maximumChance, fit * conversion + GameTuning.Closing.forecastHighMargin)
         let salesLow = min(sellableUnits, Int((Double(meetings) * closeLow).rounded(.down)))
         let salesHigh = min(sellableUnits, Int((Double(meetings) * closeHigh).rounded(.up)))
 
-        let fallbackPrice = Int(Double((recommendedCategories(for: plot.district).first ?? .compact).purchaseCost) * 1.35)
-        let fallbackMargin = max(10, fallbackPrice / 5)
+        let fallbackPrice = Int(Double((recommendedCategories(for: plot.district).first ?? .compact).purchaseCost)
+            * GameTuning.Pricing.forecastRetailMultiplierWithoutStock)
+        let fallbackMargin = max(GameTuning.Pricing.forecastMinimumGross, fallbackPrice / GameTuning.Pricing.forecastGrossDivisorWithoutStock)
         let currentPriceTotal = currentQuotes.reduce(0) { $0 + $1.price * $1.count }
         let currentMarginTotal = currentQuotes.reduce(0) { $0 + $1.margin * $1.count }
         let incomingPriceTotal = incoming.reduce(0) { total, shipment in
-            let estimatedPrice = max(shipment.unitCost + 8, Int(Double(shipment.unitCost) * 1.30))
+            let estimatedPrice = max(
+                shipment.unitCost + GameTuning.Pricing.forecastIncomingMinimumGross,
+                Int(Double(shipment.unitCost) * GameTuning.Pricing.forecastIncomingRetailMultiplier)
+            )
             return total + estimatedPrice * shipment.count
         }
         let incomingMarginTotal = incoming.reduce(0) { total, shipment in
-            let estimatedPrice = max(shipment.unitCost + 8, Int(Double(shipment.unitCost) * 1.30))
+            let estimatedPrice = max(
+                shipment.unitCost + GameTuning.Pricing.forecastIncomingMinimumGross,
+                Int(Double(shipment.unitCost) * GameTuning.Pricing.forecastIncomingRetailMultiplier)
+            )
             return total + (estimatedPrice - shipment.unitCost) * shipment.count
         }
         let pricedUnits = currentUnits + incomingUnits
@@ -102,7 +111,8 @@ extension GameEngine {
             ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
             : 0
         let fourWeekCashExpenses = monthlyPersonnelCost(for: store) + monthlyRent + store.advertising + store.overheadMonthlyCost
-        let fourWeekDepreciation = (store.type.buildCost + store.facilityInvestment) / 240
+        let fourWeekDepreciation = (store.type.buildCost + store.facilityInvestment)
+            / GameTuning.StoreCosts.depreciationMonths
         let fourWeekOperatingExpenses = fourWeekCashExpenses + fourWeekDepreciation
         let serviceGrossProfit = expectedServiceGrossProfit(for: store, weeks: 4)
         let operatingProfitLow = grossProfitLow + serviceGrossProfit - fourWeekOperatingExpenses
@@ -219,12 +229,14 @@ extension GameEngine {
 
     /// 品ぞろえの集客倍率。10台までは等倍で、増やすほど伸びは小さくなる（35台で約1.34倍、70台で約1.52倍）。
     private func assortmentAttraction(displayedStock count: Int) -> Double {
-        1 + 0.60 * (1 - exp(-Double(max(0, count - 10)) / 30))
+        1 + GameTuning.Visits.assortmentMaximumLift
+            * (1 - exp(-Double(max(0, count - GameTuning.Visits.assortmentBaseStock)) / GameTuning.Visits.assortmentStockScale))
     }
 
     /// 離れた地区の客に候補として見てもらえる度合い。30台を超えると広がり、60台で頭打ち。
     private func wideAreaReach(displayedStock count: Int) -> Double {
-        0.22 * min(1, Double(max(0, count - 30)) / 30)
+        GameTuning.Visits.wideAreaMaximumReach
+            * min(1, Double(max(0, count - GameTuning.Visits.wideAreaStartStock)) / GameTuning.Visits.wideAreaStockSpan)
     }
 
     func visitWeight(of entrant: MarketEntrant, in kind: DistrictKind) -> Double {
@@ -264,7 +276,7 @@ extension GameEngine {
                 among: operatingEntrants,
                 from: DistrictKind.allCases.filter { $0 != entrant.plot.district },
                 pool: typicalWeeklyBuyers
-            ) * visitRealization
+            ) * GameTuning.Visits.visitRealization
         )
     }
 
@@ -275,7 +287,7 @@ extension GameEngine {
                 $0 + competitorMarketWeight(competitor, plot: $1)
             }
         }
-        return playerWeight + rivalWeight + deferredVisitWeight
+        return playerWeight + rivalWeight + GameTuning.Visits.deferredVisitWeight
     }
 
     private func storeMarketWeight(_ entrant: MarketEntrant, for kind: DistrictKind) -> Double {
@@ -288,7 +300,7 @@ extension GameEngine {
         let campaign = store.inventorySaleCampaign?.tier.trafficMultiplier ?? 1
         let marketing = advertisingAttractionFactor(store.advertising)
             * employeeMarketingEfficiency(for: store.id, buyers: true)
-        let priceAppeal = 1 - (store.priceIndex - 1) * 1.35
+        let priceAppeal = 1 - (store.priceIndex - 1) * GameTuning.Visits.priceSensitivity
         let reviews = store.customerReviewAttraction(for: .buyer)
         return max(0.08, inventoryFit * facilityMarketFactor(store) * location * marketing * campaign * priceAppeal * reviews * competitiveStoreMarketFactor(in: plot.district))
     }
@@ -453,14 +465,6 @@ extension GameEngine {
         )
     }
 
-    /// なじみの店で買い替える客の、成約率の上乗せ。
-    static let returningCustomerCloseBonus = 0.10
-    /// 買い替えに来た固定客1組あたりの成約率。希望の車が店頭にない場合も含めた目安。
-    private static let returningCustomerCloseRate = 0.40
-
-    /// 専門の車を求める来店客1組あたりの成約率。希望の車種や仕上げの在庫がない場合も含めた目安。
-    private static let specialtyCloseRate = 0.30
-
     /// 専門店に育てたときの効果を、今の方針と設備を続けた場合との差で測る。
     /// 持ち込み改造の件数と代金は、毎週の依頼を作る計算と同じものを使う。
     func specialtyForecast(
@@ -493,9 +497,9 @@ extension GameEngine {
         }
         let orderGross = draws.reduce(0) { $0 + $1.terms.revenue - $1.terms.cost } / draws.count
         let averageWork = Double(draws.reduce(0) { $0 + $1.terms.work }) / Double(draws.count)
-        // 1件に投入できるのは週20工数まで。
+        // 1件に投入できる週の工数には上限がある。
         let averageWeeks = draws.reduce(0.0) {
-            $0 + (Double($1.terms.work) / 20).rounded(.up) + Double($1.kind.completionInspectionWeeks)
+            $0 + (Double($1.terms.work) / Double(GameTuning.Specialty.weeklyWorkLimitPerProject)).rounded(.up) + Double($1.kind.completionInspectionWeeks)
         } / Double(draws.count)
         let nicheBuyers = typicalWeeklyBuyers(in: district)
             * shop.productKinds.reduce(0.0) { $0 + baseNicheDemandShare(for: $1, in: district) }
@@ -503,14 +507,15 @@ extension GameEngine {
 
         func outlook(_ store: Store, tier: Int, stock: Int) -> (orders: Double, sales: Double, isShorthanded: Bool) {
             // 用途が合い、専門の車が並ぶ店ほど選ばれやすい。客の行き先を決める計算と同じ倍率。
-            let appeal = 1.18 * (1 + min(0.60, Double(stock) * 0.16))
+            let appeal = GameTuning.Visits.purposeMultiplier.matching
+                * (1 + min(GameTuning.Visits.nicheMaximumStockLift, Double(stock) * GameTuning.Visits.nicheLiftPerMatchingCar))
             let localBuyers = nicheBuyers * visitShare * appeal / (1 + visitShare * (appeal - 1))
             let sales = min(
                 Double(stock),
-                (localBuyers + Double(tier)) * 4 * (Self.specialtyCloseRate + shop.closeBonus(tier: tier))
+                (localBuyers + Double(tier)) * 4 * (GameTuning.Closing.forecastSpecialtyChance + shop.closeBonus(tier: tier))
             )
             let readiness = specialtyReadiness(for: store, productKind: product)
-            guard store.facilities.contains(shop.facility), readiness >= 0.50,
+            guard store.facilities.contains(shop.facility), readiness >= GameTuning.Specialty.orderMinimumReadiness,
                   specialtyReferralProduct(for: store) == product else { return (0, sales, false) }
             let wanted = 4 * expectedCustomizationOrders(
                 for: product, in: district, weeklyBuyers: typicalWeeklyBuyers(in: district),
@@ -532,7 +537,7 @@ extension GameEngine {
         // 改装車は普通の車の粗利に、仕上げに応じた上乗せがつく。旧車は市場価格の幅で見積もる。
         let saleGross = shop == .classic
             ? Int(baseCost * segmentMarginRate(for: product))
-            : Int(Double(retail.amount) * 1.14)
+            : Int(Double(retail.amount) * GameTuning.Pricing.forecastCustomizedGrossMultiplier)
         func gross(_ outlook: (orders: Double, sales: Double, isShorthanded: Bool)) -> Double {
             outlook.orders * Double(orderGross) + outlook.sales * Double(saleGross)
         }
@@ -547,7 +552,7 @@ extension GameEngine {
         let present = planningEntrants
         let visitors = present.reduce(0.0) {
             $0 + expectedWeeklyVisits(to: $1, among: present, pool: typicalWeeklyBuyers)
-        } * visitRealization
+        } * GameTuning.Visits.visitRealization
         let growth = GrowthForecast(
             investment: needsFacility ? shop.facility.installationCost : 0,
             weeks: 0,
@@ -634,7 +639,7 @@ extension GameEngine {
         let premisesCost = planned.overheadMonthlyCost - store.overheadMonthlyCost
         let customers = average(next) { $0.customers }
         let tickets = averageTickets(at: store, handled: planned.handlesInspections)
-        let checkupShare = planned.handlesInspections ? 1 - pow(1 - care.checkupRate, Double(ServiceCustomer.checkupLeads.count)) : 0
+        let checkupShare = planned.handlesInspections ? 1 - pow(1 - care.checkupRate, Double(GameTuning.LoyalCustomers.checkupLeads.count)) : 0
         let growth = GrowthForecast(
             investment: needsWorkshop ? StoreFacility.serviceWorkshop.installationCost : 0,
             weeks: 0,
@@ -707,9 +712,9 @@ extension GameEngine {
     }
 
     private func afterServiceOutlook(for store: Store, weeklySales: Double, grossPerSale: Int) -> [AfterServiceMonth] {
-        let interval = ServiceCustomer.inspectionInterval
-        let remaining = ServiceCustomer.remainingInspection
-        let rates = ServiceCustomer.replacementRates
+        let interval = GameTuning.LoyalCustomers.inspectionInterval
+        let remaining = GameTuning.LoyalCustomers.remainingInspection
+        let rates = GameTuning.LoyalCustomers.replacementRates
         let handled = store.handlesInspections
         let tickets = averageTickets(at: store, handled: handled)
         let labor = handled
@@ -740,11 +745,11 @@ extension GameEngine {
                     waiting[level][0] = 0
                     checked[level][0] = 0
                     inspected[level] = returned * (1 - rates[level])
-                    let replaced = returned * rates[level] * Self.returningCustomerCloseRate
+                    let replaced = returned * rates[level] * GameTuning.Closing.forecastReturningCustomerChance
                     month.replacementSales += replaced
                     sales += replaced
                     guard handled else { continue }
-                    for lead in ServiceCustomer.checkupLeads {
+                    for lead in GameTuning.LoyalCustomers.checkupLeads {
                         let first = waiting[level][lead] * checkupRate
                         checkups += first + checked[level][lead] * checkupRate
                         waiting[level][lead] -= first
@@ -752,12 +757,12 @@ extension GameEngine {
                     }
                 }
                 let inspections = inspected.reduce(0, +)
-                let inHouse = min(inspections, max(0, labor - checkups) / 2)
+                let inHouse = min(inspections, max(0, labor - checkups) / Double(GameTuning.LoyalCustomers.inspectionWork))
                 month.inspections += inHouse
                 month.outsourcedInspections += inspections - inHouse
                 month.checkups += checkups
                 month.gross += inHouse * tickets.inspection
-                    + (inspections - inHouse) * Double(ServiceTicket.referralFee)
+                    + (inspections - inHouse) * Double(GameTuning.LoyalCustomers.referralFee)
                     + checkups * tickets.checkup
                 for level in rates.indices {
                     waiting[min(level + 1, rates.count - 1)][interval] += inspected[level]
@@ -782,17 +787,22 @@ extension GameEngine {
         func remaining(_ kind: SpecialtyRequirement.Kind) -> Double {
             progress.requirements.first { $0.kind == kind }.map { Double(max(0, $0.target - $0.current)) } ?? 0
         }
-        // 内製1件で店の技術が2、会社の技術が2の4分の1だけ伸びる。販売する車の改装も数える。
+        // 内製1件で店と会社の技術が伸びる。販売する車の改装も数える。
+        let expertisePerProject = GameTuning.Specialty.totalExpertisePerInHouseProject
         let weeklyProjects = weeklyOrders + weeklySales
         func salesPoints(after week: Int) -> Double {
-            let kept = Double(recentSales) * max(0, 1 - Double(week) / 12)
-            return min(25, (kept + weeklySales * Double(min(12, week))) * 2.5)
+            let kept = Double(recentSales) * max(0, 1 - Double(week) / Double(GameTuning.Specialty.recognitionSalesWeeks))
+            return min(
+                GameTuning.Specialty.recognitionMaximumFromSales,
+                (kept + weeklySales * Double(min(GameTuning.Specialty.recognitionSalesWeeks, week))) * GameTuning.Specialty.recognitionPerSale
+            )
         }
         return (1...96).first { week in
             let projects = weeklyProjects * Double(week)
             let sales = weeklySales * Double(week)
-            let recognition = projects * 2.5 * 0.35 + salesPoints(after: week) - salesPoints(after: 0)
-            return projects >= remaining(.projects) && projects * 2.5 >= remaining(.expertise)
+            let recognition = projects * expertisePerProject * GameTuning.Specialty.recognitionPerExpertise
+                + salesPoints(after: week) - salesPoints(after: 0)
+            return projects >= remaining(.projects) && projects * expertisePerProject >= remaining(.expertise)
                 && sales >= remaining(.sales) && recognition >= remaining(.recognition)
         }
     }
@@ -857,7 +867,7 @@ extension GameEngine {
 
     /// 来店1人あたりの成約率。直近12週の実績に、標準の18%を4週分混ぜて振れを抑える。
     private func visitCloseRate(for storeID: UUID?, weeklyVisits: Double) -> Double {
-        let standard = 0.18
+        let standard = GameTuning.Closing.forecastVisitChance
         guard weeklyVisits > 0 else { return standard }
         let results = reports.prefix(12).flatMap { report in
             report.storeResults.filter {
@@ -867,8 +877,9 @@ extension GameEngine {
         let storeCount = storeID == nil ? max(1, stores.filter(\.isOperational).count) : 1
         let weeks = Double(results.count) / Double(storeCount)
         let sales = Double(results.reduce(0) { $0 + $1.sales })
-        let rate = (sales + standard * weeklyVisits * 4) / (weeklyVisits * (weeks + 4))
-        return min(0.60, max(0.08, rate))
+        let blendWeeks = GameTuning.Closing.forecastVisitChanceBlendWeeks
+        let rate = (sales + standard * weeklyVisits * blendWeeks) / (weeklyVisits * (weeks + blendWeeks))
+        return min(GameTuning.Closing.forecastVisitMaximumChance, max(GameTuning.Closing.forecastVisitMinimumChance, rate))
     }
 
     /// 店頭での1台あたり粗利。直近12週に3台以上売れていれば実績、なければ在庫の売値から見積もる。
@@ -887,7 +898,7 @@ extension GameEngine {
             }
         }
         if !margins.isEmpty { return (margins.reduce(0, +) / margins.count, false) }
-        return (averageStockCost / 4, false)
+        return (averageStockCost / GameTuning.Pricing.forecastGrossDivisorOfStockCost, false)
     }
 
     private var averageStockCost: Int {
@@ -912,7 +923,7 @@ extension GameEngine {
         after: [MarketEntrant]
     ) -> GrowthForecast {
         func visits(_ entrants: [MarketEntrant]) -> [Double] {
-            entrants.map { expectedWeeklyVisits(to: $0, among: entrants, pool: typicalWeeklyBuyers) * visitRealization }
+            entrants.map { expectedWeeklyVisits(to: $0, among: entrants, pool: typicalWeeklyBuyers) * GameTuning.Visits.visitRealization }
         }
         let visitsNow = visits(present)
         let visitsBefore = visits(before)
@@ -981,9 +992,13 @@ extension GameEngine {
         case .lease:
             occupancy = cells.reduce(0) { $0 + $1.monthlyRent }
         case .purchase:
-            occupancy = max(12, cells.reduce(0) { $0 + $1.price } / 360)
+            occupancy = max(
+                GameTuning.Pricing.breakEvenMinimumLandMonthlyCost,
+                cells.reduce(0) { $0 + $1.price } / GameTuning.Pricing.breakEvenLandPriceDivisor
+            )
         }
         let facilityCost = facilities.reduce(0) { $0 + $1.monthlyCost }
-        return max(3, Int(ceil(Double(type.monthlyFixedCost + facilityCost + occupancy + 80) / 32.0)))
+        let monthlyCost = type.monthlyFixedCost + facilityCost + occupancy + GameTuning.Pricing.breakEvenOtherMonthlyCost
+        return max(3, Int(ceil(Double(monthlyCost) / GameTuning.Pricing.breakEvenGrossPerCar)))
     }
 }

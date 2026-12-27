@@ -107,42 +107,56 @@ extension GameEngine {
         let targetState: VehicleProductState
         switch kind {
         case .basicService:
-            baseCost = max(1, retailQuote.baseCost); requiredWork = 5
+            baseCost = max(1, retailQuote.baseCost); requiredWork = GameTuning.Specialty.projectWork.basicService
             requestedGain = max(0, retailQuote.targetCondition.score - batch.condition.score)
             targetState = .serviced
         case .repair:
             requiredWork = switch batch.fault {
             case .none: 0
-            case .minor: 8
-            case .major: 16
-            case .immobile: 24
+            case .minor: GameTuning.Specialty.repairWork.minor
+            case .major: GameTuning.Specialty.repairWork.major
+            case .immobile: GameTuning.Specialty.repairWork.immobile
             }
             baseCost = max(1, retailQuote.baseCost)
             requestedGain = max(0, retailQuote.targetCondition.score - batch.condition.score)
             targetState = .repaired
         case .refurbishment:
-            baseCost = max(80, Int(Double(model.baseWholesalePrice) * (model.isRareClassic ? 0.52 : 0.28)))
-            requiredWork = 20; requestedGain = currentQuality < 65 ? 15 : 10; targetState = .refurbished
+            baseCost = max(
+                GameTuning.Specialty.refurbishmentMinimumCost,
+                Int(Double(model.baseWholesalePrice)
+                    * (model.isRareClassic ? GameTuning.Specialty.refurbishmentCostRate.classic : GameTuning.Specialty.refurbishmentCostRate.other))
+            )
+            requiredWork = GameTuning.Specialty.projectWork.refurbishment; requestedGain = currentQuality < 65 ? 15 : 10; targetState = .refurbished
         case .camperConversion:
-            baseCost = max(180, Int(Double(model.baseWholesalePrice) * 0.90)); requiredWork = 30; requestedGain = 3; targetState = .camper
+            baseCost = max(GameTuning.Specialty.camperCost.minimum, Int(Double(model.baseWholesalePrice) * GameTuning.Specialty.camperCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.camper; requestedGain = 3; targetState = .camper
         case .workConversion:
-            baseCost = max(45, Int(Double(batch.category.purchaseCost) * 0.22)); requiredWork = 18; requestedGain = 2; targetState = .workCargo
+            baseCost = max(GameTuning.Specialty.workCost.minimum, Int(Double(batch.category.purchaseCost) * GameTuning.Specialty.workCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.workCargo; requestedGain = 2; targetState = .workCargo
         case .outdoorConversion:
-            baseCost = max(35, Int(Double(batch.category.purchaseCost) * 0.18)); requiredWork = 16; requestedGain = 2; targetState = .outdoor
+            baseCost = max(GameTuning.Specialty.outdoorCost.minimum, Int(Double(batch.category.purchaseCost) * GameTuning.Specialty.outdoorCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.outdoor; requestedGain = 2; targetState = .outdoor
         case .streetTuning:
-            baseCost = max(70, Int(Double(model.referenceRetailPrice) * 0.22)); requiredWork = 18; requestedGain = 3; targetState = .sportStreet
+            baseCost = max(GameTuning.Specialty.streetTuningCost.minimum, Int(Double(model.referenceRetailPrice) * GameTuning.Specialty.streetTuningCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.streetTuning; requestedGain = 3; targetState = .sportStreet
         case .driftTuning:
-            baseCost = max(120, Int(Double(model.referenceRetailPrice) * 0.38)); requiredWork = 24; requestedGain = 4; targetState = .sportDrift
+            baseCost = max(GameTuning.Specialty.driftTuningCost.minimum, Int(Double(model.referenceRetailPrice) * GameTuning.Specialty.driftTuningCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.driftTuning; requestedGain = 4; targetState = .sportDrift
         case .circuitTuning:
-            baseCost = max(180, Int(Double(model.referenceRetailPrice) * 0.55)); requiredWork = 30; requestedGain = 5; targetState = .sportCircuit
+            baseCost = max(GameTuning.Specialty.circuitTuningCost.minimum, Int(Double(model.referenceRetailPrice) * GameTuning.Specialty.circuitTuningCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.circuitTuning; requestedGain = 5; targetState = .sportCircuit
         case .liftSeatConversion:
-            baseCost = max(65, Int(Double(model.referenceRetailPrice) * 0.22)); requiredWork = 18; requestedGain = 2; targetState = .welfareLiftSeat
+            baseCost = max(GameTuning.Specialty.liftSeatCost.minimum, Int(Double(model.referenceRetailPrice) * GameTuning.Specialty.liftSeatCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.liftSeat; requestedGain = 2; targetState = .welfareLiftSeat
         case .wheelchairConversion:
-            baseCost = max(110, Int(Double(model.referenceRetailPrice) * 0.40)); requiredWork = 22; requestedGain = 3; targetState = .welfareWheelchair
+            baseCost = max(GameTuning.Specialty.wheelchairCost.minimum, Int(Double(model.referenceRetailPrice) * GameTuning.Specialty.wheelchairCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.wheelchair; requestedGain = 3; targetState = .welfareWheelchair
         case .mobileSalesConversion:
-            baseCost = max(90, Int(Double(model.referenceRetailPrice) * 0.30)); requiredWork = 22; requestedGain = 2; targetState = .mobileSales
+            baseCost = max(GameTuning.Specialty.mobileSalesCost.minimum, Int(Double(model.referenceRetailPrice) * GameTuning.Specialty.mobileSalesCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.mobileSales; requestedGain = 2; targetState = .mobileSales
         case .kitchenCarConversion:
-            baseCost = max(170, Int(Double(model.referenceRetailPrice) * 0.60)); requiredWork = 30; requestedGain = 3; targetState = .kitchenCar
+            baseCost = max(GameTuning.Specialty.kitchenCarCost.minimum, Int(Double(model.referenceRetailPrice) * GameTuning.Specialty.kitchenCarCost.rate))
+            requiredWork = GameTuning.Specialty.projectWork.kitchenCar; requestedGain = 3; targetState = .kitchenCar
         }
         if let resolvedGrade {
             if isGradeUpgrade {
@@ -150,9 +164,9 @@ extension GameEngine {
                 requiredWork = max(5, (resolvedGrade.rank - currentRank) * 10)
             } else {
                 let workMultiplier: Double = switch resolvedGrade {
-                case .low: 1.0
-                case .middle: 1.5
-                case .high: 2.0
+                case .low: GameTuning.Specialty.gradeWorkMultiplier.low
+                case .middle: GameTuning.Specialty.gradeWorkMultiplier.middle
+                case .high: GameTuning.Specialty.gradeWorkMultiplier.high
                 }
                 requiredWork = Int((Double(requiredWork) * workMultiplier).rounded(.up))
             }
@@ -169,8 +183,8 @@ extension GameEngine {
         let staffDiscount = outsourced || serviceEmployees.isEmpty
             ? 0
             : employeeServiceCostDiscount(for: storeID)
-        let facilityDiscount = outsourced || !hasCompatibleBay ? 0 : 30
-        let finalCostRate = max(30, 100 - staffDiscount - facilityDiscount)
+        let facilityDiscount = outsourced || !hasCompatibleBay ? 0 : GameTuning.Specialty.workshopDiscountPercent
+        let finalCostRate = max(GameTuning.Specialty.inHouseMinimumCostPercent, 100 - staffDiscount - facilityDiscount)
         let cost = max(1, Int((Double(outsourceBaselineCost) * Double(finalCostRate) / 100).rounded()))
         let bestSkill = serviceEmployees.map(\.serviceSkill).max() ?? 35
         let inHouseCap = min(model.isRareClassic ? 92 : 96, (model.isRareClassic ? 82 : 85) + bestSkill / 8)
@@ -255,12 +269,12 @@ extension GameEngine {
             specialtyPriceCap.map { min(uncappedProjectedPrice, $0) } ?? uncappedProjectedPrice
         )
         let labor = max(1, store.weeklyWorkshopLabor)
-        let effectiveExpertise = min(100, store.expertise.project(kind) + companyExpertise.project(kind) * 0.25)
+        let effectiveExpertise = min(100, store.expertise.project(kind) + companyExpertise.project(kind) * GameTuning.Specialty.companyExpertiseShare)
         let expertiseEfficiency = 1 + min(0.20, effectiveExpertise / 500)
         let effectiveLabor = max(1, Int((Double(labor) * expertiseEfficiency).rounded()))
         let estimatedWeeks = outsourced
-            ? max(1, Int(ceil(Double(requiredWork) / 20.0)) + partner.extraWeeks + kind.completionInspectionWeeks)
-            : Int(ceil(Double(requiredWork) / Double(min(20, effectiveLabor)))) + kind.completionInspectionWeeks
+            ? max(1, Int(ceil(Double(requiredWork) / GameTuning.Specialty.outsourcedWorkPerWeek)) + partner.extraWeeks + kind.completionInspectionWeeks)
+            : Int(ceil(Double(requiredWork) / Double(min(GameTuning.Specialty.weeklyWorkLimitPerProject, effectiveLabor)))) + kind.completionInspectionWeeks
         return WorkshopProjectPreview(
             kind: kind,
             grade: resolvedGrade,
@@ -361,15 +375,15 @@ extension GameEngine {
     }
 
     func effectiveCategoryExpertise(for store: Store, category: VehicleCategory) -> Double {
-        min(100, store.expertise.category(category) + companyExpertise.category(category) * 0.25)
+        min(100, store.expertise.category(category) + companyExpertise.category(category) * GameTuning.Specialty.companyExpertiseShare)
     }
 
     func effectivePurposeExpertise(for store: Store, purpose: CustomerPurpose) -> Double {
-        min(100, store.expertise.purpose(purpose) + companyExpertise.purpose(purpose) * 0.25)
+        min(100, store.expertise.purpose(purpose) + companyExpertise.purpose(purpose) * GameTuning.Specialty.companyExpertiseShare)
     }
 
     func effectiveSourceExpertise(for store: Store, source: ProcurementSource) -> Double {
-        min(100, store.expertise.source(source) + companyExpertise.source(source) * 0.25)
+        min(100, store.expertise.source(source) + companyExpertise.source(source) * GameTuning.Specialty.companyExpertiseShare)
     }
 
     func brandProjectKind(for productKind: MarketProductKind) -> WorkshopProjectKind {
@@ -394,17 +408,17 @@ extension GameEngine {
         let recentSales = store.segmentRecords.reduce(0) { total, item in
             guard item.key.productKind == productKind else { return total }
             return total + item.value
-                .filter { $0.turn >= max(0, turn - 11) }
+                .filter { $0.turn >= max(0, turn - (GameTuning.Specialty.recognitionSalesWeeks - 1)) }
                 .reduce(0) { $0 + $1.playerSales }
         }
         let reputationPoints = min(15, max(0, (store.reputation - 0.40) / 0.85 * 15))
         let advertisingPoints = min(15, Double(store.advertising) / 20)
         let reviewConfidence = min(1, Double(store.reviewCount) / 12)
         let reviewPoints = Double(store.averageReviewScore ?? 50) / 100 * reviewConfidence * 10
-        let salesPoints = min(25, Double(recentSales) * 2.5)
+        let salesPoints = min(GameTuning.Specialty.recognitionMaximumFromSales, Double(recentSales) * GameTuning.Specialty.recognitionPerSale)
         let recognition = min(
             100,
-            max(0, Int((expertise * 0.35 + salesPoints + reputationPoints + advertisingPoints + reviewPoints).rounded()))
+            max(0, Int((expertise * GameTuning.Specialty.recognitionPerExpertise + salesPoints + reputationPoints + advertisingPoints + reviewPoints).rounded()))
         )
         let storeDistrict = plot(id: store.plotID)?.district
         let relevantCategories = Set(nicheCategories(for: productKind))
@@ -441,7 +455,7 @@ extension GameEngine {
     // MARK: 専門店の認定
 
     private func specialtyExpertise(for store: Store, projects: [WorkshopProjectKind]) -> Double {
-        min(100, projects.reduce(0) { $0 + store.expertise.project($1) + companyExpertise.project($1) * 0.25 })
+        min(100, projects.reduce(0) { $0 + store.expertise.project($1) + companyExpertise.project($1) * GameTuning.Specialty.companyExpertiseShare })
     }
 
     /// 専門店が扱う車種。
@@ -494,7 +508,7 @@ extension GameEngine {
             SpecialtyRequirement(kind: .technician, current: store.employees.filter { $0.assignment == .service }.count, target: 1),
             SpecialtyRequirement(kind: .facility, current: store.facilities.contains(shop.facility) ? 1 : 0, target: 1),
             SpecialtyRequirement(kind: .expertise, current: Int(specialtyExpertise(for: store, projects: shop.projects)), target: shop.requiredExpertise),
-            SpecialtyRequirement(kind: .recognition, current: recognition, target: SpecialtyShop.requiredRecognition)
+            SpecialtyRequirement(kind: .recognition, current: recognition, target: GameTuning.Specialty.recognitionForTier.first)
         ].filter { $0.target > 0 }
         let isCertified = !store.certifiedSpecialties.isDisjoint(with: shop.productKinds)
         let isActive = isCertified && requirements.allSatisfy {
@@ -503,7 +517,9 @@ extension GameEngine {
         return SpecialtyProgress(
             shop: shop,
             isCertified: isCertified,
-            tier: isActive ? (recognition >= 80 ? 3 : recognition >= 60 ? 2 : 1) : 0,
+            tier: isActive
+                ? (recognition >= GameTuning.Specialty.recognitionForTier.third ? 3 : recognition >= GameTuning.Specialty.recognitionForTier.second ? 2 : 1)
+                : 0,
             recognition: recognition,
             requirements: requirements
         )
@@ -572,10 +588,10 @@ extension GameEngine {
         let category = VehicleCategory.allCases.map { (effectiveCategoryExpertise(for: store, category: $0), "\($0.name)に強い店") }
         let purpose = CustomerPurpose.allCases.map { (effectivePurposeExpertise(for: store, purpose: $0), "\($0.name)に強い店") }
         let project = WorkshopProjectKind.allCases.map {
-            (min(100, store.expertise.project($0) + companyExpertise.project($0) * 0.25), "\($0.name)に強い店")
+            (min(100, store.expertise.project($0) + companyExpertise.project($0) * GameTuning.Specialty.companyExpertiseShare), "\($0.name)に強い店")
         }
         let source = ProcurementSource.allCases.map {
-            (min(100, store.expertise.source($0) + companyExpertise.source($0) * 0.25), "\($0.name)に強い店")
+            (min(100, store.expertise.source($0) + companyExpertise.source($0) * GameTuning.Specialty.companyExpertiseShare), "\($0.name)に強い店")
         }
         guard let best = (category + purpose + project + source).max(by: { $0.0 < $1.0 }), best.0 >= 15 else { return "総合中古車店" }
         return best.1
@@ -657,7 +673,7 @@ extension GameEngine {
                     week.revenue += ticket.price
                     week.cost += ticket.cost
                     customer.inspections += 1
-                    customer.inspectionTurn = today + ServiceCustomer.inspectionInterval
+                    customer.inspectionTurn = today + GameTuning.LoyalCustomers.inspectionInterval
                     customer.hadCheckup = false
                 } else if customer.isCheckupDue(at: today), marketRoll(seed: seed + 7) < store.carePlan.checkupRate {
                     let ticket = ServiceTicket.checkup(customer.category, isPremium: isPremium)
@@ -721,7 +737,7 @@ extension GameEngine {
                 if project.outsourced {
                     project.outsourcedWeeksRemaining -= 1
                 } else if project.remainingWork > 0, labor > 0 {
-                    let allocation = min(20, labor, project.remainingWork)
+                    let allocation = min(GameTuning.Specialty.weeklyWorkLimitPerProject, labor, project.remainingWork)
                     project.remainingWork -= allocation
                     labor -= allocation
                     recordServiceEffort(allocation, storeIndex: storeIndex)
@@ -750,14 +766,16 @@ extension GameEngine {
                     category: stores[storeIndex].inventory[batchIndex].category,
                     purpose: stores[storeIndex].inventory[batchIndex].productState.purpose,
                     project: project.kind,
-                    points: project.outsourced ? 1 : 2
+                    points: project.outsourced
+                        ? GameTuning.Specialty.expertisePerOutsourcedProject : GameTuning.Specialty.expertisePerInHouseProject
                 )
                 stores[storeIndex].completedProjects[project.kind, default: 0] += 1
                 companyExpertise.add(
                     category: stores[storeIndex].inventory[batchIndex].category,
                     purpose: stores[storeIndex].inventory[batchIndex].productState.purpose,
                     project: project.kind,
-                    points: project.outsourced ? 1 : 2
+                    points: project.outsourced
+                        ? GameTuning.Specialty.expertisePerOutsourcedProject : GameTuning.Specialty.expertisePerInHouseProject
                 )
                 if !project.outsourced,
                    let technicianID = stores[storeIndex].employees.filter({ $0.assignment == .service }).max(by: { $0.serviceSkill < $1.serviceSkill })?.id {
@@ -784,7 +802,9 @@ extension GameEngine {
             var completedOrderIDs: Set<UUID> = []
             for orderIndex in orderIndices {
                 if customerCustomizationOrders[orderIndex].remainingWork > 0, labor > 0 {
-                    let allocation = min(20, labor, customerCustomizationOrders[orderIndex].remainingWork)
+                    let allocation = min(
+                        GameTuning.Specialty.weeklyWorkLimitPerProject, labor, customerCustomizationOrders[orderIndex].remainingWork
+                    )
                     customerCustomizationOrders[orderIndex].remainingWork -= allocation
                     labor -= allocation
                     recordServiceEffort(allocation, storeIndex: storeIndex)
@@ -802,14 +822,14 @@ extension GameEngine {
                     category: order.category,
                     purpose: order.kind.productState?.purpose,
                     project: order.kind,
-                    points: 2
+                    points: GameTuning.Specialty.expertisePerInHouseProject
                 )
                 stores[storeIndex].completedProjects[order.kind, default: 0] += 1
                 companyExpertise.add(
                     category: order.category,
                     purpose: order.kind.productState?.purpose,
                     project: order.kind,
-                    points: 2
+                    points: GameTuning.Specialty.expertisePerInHouseProject
                 )
                 completedOrderIDs.insert(order.id)
                 let orderProductKind = MarketProductKind.resolve(
@@ -882,8 +902,8 @@ extension GameEngine {
             )
         }
         let finalRate = max(
-            30,
-            100 - employeeServiceCostDiscount(for: storeID) - 30
+            GameTuning.Specialty.inHouseMinimumCostPercent,
+            100 - employeeServiceCostDiscount(for: storeID) - GameTuning.Specialty.workshopDiscountPercent
         )
         return VehicleRestorationQuote(
             currentCondition: condition,

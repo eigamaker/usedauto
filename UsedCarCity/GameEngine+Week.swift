@@ -154,7 +154,8 @@ extension GameEngine {
                 Double(stores[index].overheadMonthlyCost)
                     * economicCostMultipliers.storeOverhead / 4
             ).rounded())
-            let storeDepreciation = (stores[index].type.buildCost + stores[index].facilityInvestment) / 960
+            let storeDepreciation = (stores[index].type.buildCost + stores[index].facilityInvestment)
+                / GameTuning.StoreCosts.depreciationWeeks
             let storeClaimCosts = claimCostsByStore[stores[index].id] ?? 0
             let storeProfit = storeRevenue - storeCOGS - staffCost - storeRent - weeklyAdvertising - weeklyFixedCost - storeDepreciation - storeClaimCosts
             stores[index].lastSales = sales

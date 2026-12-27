@@ -112,7 +112,7 @@ struct AfterServiceStudy: View {
                 }.pickerStyle(.segmented)
                 Text(plan.inHouse
                      ? "整備担当\(store.serviceBays == 0 ? "と整備工場" : "")が必要です。点検と修理も受けられ、戻る客も増えます"
-                     : "設備も人も要りません。店に残るのは紹介料の\(ServiceTicket.referralFee.currency)だけです")
+                     : "設備も人も要りません。店に残るのは紹介料の\(GameTuning.LoyalCustomers.referralFee.currency)だけです")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if plan.inHouse {
@@ -371,7 +371,7 @@ struct StoreCustomerCard: View {
             HStack(alignment: .top) {
                 SectionTitle(title: "固定客", subtitle: store.customers.isEmpty
                              ? "車を売るたびに1組ずつ増えます"
-                             : store.handlesInspections ? "車検・点検・修理を自社で受けています" : "車検は提携工場へ回しています（紹介料 \(ServiceTicket.referralFee.currency)）")
+                             : store.handlesInspections ? "車検・点検・修理を自社で受けています" : "車検は提携工場へ回しています（紹介料 \(GameTuning.LoyalCustomers.referralFee.currency)）")
                 Spacer(minLength: 6)
                 CapsuleLabel(text: "\(store.customers.count)組", color: GameTheme.teal, icon: "person.2.fill")
             }
