@@ -6154,8 +6154,7 @@ final class GameEngineTests: XCTestCase {
         let factor = game.advertisingEffect(for: game.stores[0])
         game.advanceWeek()
         let weekly = try XCTUnwrap(game.stores[0].causes.first { $0.title == "広告と認知度" })
-        // 週の間に広告単価がわずかに動く。
-        XCTAssertEqual(weekly.effect, (factor - 1) * 5, accuracy: 0.2)
+        XCTAssertEqual(weekly.effect, (factor - 1) * 5, accuracy: 0.05)
     }
 
     func testReturnToTitlePreservesSaveAndLoadRestoresIt() {
