@@ -77,7 +77,7 @@
 
 | 問題 | 状態 |
 |---|---|
-| 「今後4週間の見通し」が来店数を約2倍に見積もる | 未修正。`fourWeekForecast` が、計算上の来客のうち実際に来る割合（`visitRealization` = 0.5）を掛けていない |
+| 「今後4週間の見通し」が来店数を約2倍に見積もる | 未修正。`fourWeekForecast` が、計算上の来客のうち実際に来る割合（`GameTuning.Visits.visitRealization` = 0.5）を掛けていない |
 | 序盤は出店も大型化も「回収困難」と出やすい | 未調整。小型店を出しても増える販売は月4〜5台ほどで、固定費の増加（月200万円強）に届かない（デモの会社での試算） |
 | 専門店がほかの案より有利に見えやすい | 未調整。3店舗のデモでは、スポーツ専門店が月+482万円、出店と大型化は赤字の見込みだった |
 | 店長は小さい店には割高 | 未調整。長期検証では、多店舗の型で「何も広げない型」を上回ったのは、出店した9社中2社 |
@@ -91,27 +91,28 @@
 
 SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使っていない。
 
-ファイルは「計算側」と「画面側」に分かれる。計算側は `GameEngine`（分野ごとに分けた `GameEngine+…` を含む）、`Models`、`GridMapModels`、`SuihamaCityMap`、`CityAssetCatalog`、`TutorialGuide` で、SwiftUI、UIKit、SceneKit を使わない。色など画面だけで使うものは、画面側の `extension` に書く（例：地区の色は `Theme.swift`）。
+ファイルは「計算側」と「画面側」に分かれる。計算側は `GameEngine`（分野ごとに分けた `GameEngine+…` を含む）、`GameTuning`、`Models`、`GridMapModels`、`SuihamaCityMap`、`CityAssetCatalog`、`TutorialGuide` で、SwiftUI、UIKit、SceneKit を使わない。色など画面だけで使うものは、画面側の `extension` に書く（例：地区の色は `Theme.swift`）。
 
 | ファイル | 行数 | 役割 |
 |---|---:|---|
-| `GameEngine.swift` | 1,134 | ゲームの状態、保存、新規開始、デモの準備、ガイドの進行、マップの初期配置、共通で使う参照（地区の需要、来店客の人数、乱数）。1つの `ObservableObject` |
-| `GameEngine+Week.swift` | 453 | 週の進行（`advanceWeek`）、週と月の成績の表示順、節目の目標 |
-| `GameEngine+Sales.swift` | 2,299 | 来店客、商談、成約率、下取り、口コミ、クレーム、在庫セール、持ち込み改造の注文 |
-| `GameEngine+Procurement.swift` | 1,410 | 店頭の買取、査定、仕入れの指示、社員による自動の仕入れ |
+| `GameEngine.swift` | 1,127 | ゲームの状態、保存、新規開始、デモの準備、ガイドの進行、マップの初期配置、共通で使う参照（地区の需要、来店客の人数、乱数）。1つの `ObservableObject` |
+| `GameEngine+Week.swift` | 454 | 週の進行（`advanceWeek`）、週と月の成績の表示順、節目の目標 |
+| `GameEngine+Sales.swift` | 2,318 | 来店客、商談、成約率、下取り、口コミ、クレーム、在庫セール、持ち込み改造の注文 |
+| `GameEngine+Procurement.swift` | 1,420 | 店頭の買取、査定、仕入れの指示、社員による自動の仕入れ |
 | `GameEngine+Auctions.swift` | 1,615 | 会場とネットのオークションの出品、入札、落札、委託の出品 |
-| `GameEngine+Workshop.swift` | 896 | 整備、改造、車検、固定客の来店、専門店の認定と知名度 |
-| `GameEngine+Staff.swift` | 889 | 店員、店長、委任、研修、能力と工数の計算 |
-| `GameEngine+Stores.swift` | 623 | 出店、改装、設備、閉店、在庫の移動と入荷 |
+| `GameEngine+Workshop.swift` | 916 | 整備、改造、車検、固定客の来店、専門店の認定と知名度 |
+| `GameEngine+Staff.swift` | 892 | 店員、店長、委任、研修、能力と工数の計算 |
+| `GameEngine+Stores.swift` | 630 | 出店、改装、設備、閉店、在庫の移動と入荷 |
 | `GameEngine+Competitors.swift` | 964 | 競合の動き、参入、値下げ競争、引き抜き、店の買収、競合の在庫 |
 | `GameEngine+News.swift` | 990 | 新聞、市場調査、市場の見通しと報告 |
 | `GameEngine+Vehicles.swift` | 166 | 車種の選び方、中古車の年式、距離、状態の作り方 |
 | `GameEngine+Frozen.swift` | 542 | 凍結した機能（法人一括と全国事業）。遊べるまま残し、手を加えない |
-| `GameEngine+Forecasts.swift` | 989 | 4週間の見通しと、出店、大型化、専門店、固定客の試算。来店の割合の計算もここ |
-| `GameEngine+Pricing.swift` | 500 | 車の相場と値付け（卸値、小売値、需要の係数、専門店の値段の上限、改造の価値） |
+| `GameEngine+Forecasts.swift` | 1,004 | 4週間の見通しと、出店、大型化、専門店、固定客の試算。来店の割合の計算もここ |
+| `GameEngine+Pricing.swift` | 509 | 車の相場と値付け（卸値、小売値、需要の係数、専門店の値段の上限、改造の価値） |
 | `GameEngine+Economy.swift` | 730 | 景気、流行、地価、地区の変化 |
 | `GameEngine+Finance.swift` | 269 | 決算、資産、借入と返済、最終評価 |
-| `Models.swift` | 5,083 | 型と定数、車種データ |
+| `GameTuning.swift` | 409 | バランスを決める数値。来店、成約率、粗利と値付け、給料と歩合、店の費用、専門店と改造、固定客、社員の仕入れの8分野。数値を変えるときは、まずここを見る |
+| `Models.swift` | 5,094 | 型と定数、車種データ |
 | `StoreCommandCenterView.swift` | 2,956 | 店の画面（販売、買取、在庫・整備、オークション、店員、市場、経営、店舗詳細） |
 | `GridCitySceneView.swift` | 2,629 | 街の3D表示、道路、交通、水面 |
 | `CityBuildingAssets.swift` / `CityLandscape.swift` / `CityGroundArt.swift` | 2,261 / 735 / 389 | 建物の読み込み、景観、地面 |
@@ -213,11 +214,11 @@ swift build --build-tests
 
 ## 8. Git の状態
 
-2026-12-26 時点。
+2026-12-27 時点。
 
 | 場所 | 状態 |
 |---|---|
-| `main` | `2aaa857`。PR 8（段階2の4本目）までマージ済み。段階2の5本目とこの資料の更新は、その次のPRに入る |
+| `main` | `9559a45`。PR 9（段階2の5本目）までマージ済み。段階3の1本目（数値を集める）は、その次のPRに入る |
 | `codex/city-map-rebuild`、`claude/lowpoly-city-rebuild`、`archive/city-design-lab-2026-07` | `main` にないコミットが1つずつ。GitHub にもある |
 | `growth-strategy`、`game-style-visual-overhaul`、`claude/isometric-city-map-ui-e72eba` | 中身はすべて `main` に入っている。GitHub にはない |
 | `.claude/worktrees/eloquent-gates-15382b` | `archive/city-design-lab-2026-07` の作業フォルダ。未コミットの変更はない |
@@ -234,7 +235,9 @@ Codex の作業フォルダ（`6cf6`）にも未コミットの変更はなく�
 - 成長戦略を軸に絞り、ほかの機能は凍結する（消さずに、手を加えない）。
 - テストとバランス検証は、計画に書いた回だけ動かす。
 
-段階1（確かめる土台を作り、不具合3件を直す）は終わった。段階2（計算を画面から切り離す）は、`GameEngine.swift` の分割まで終わった。中身を移しただけで、式と数値は変えていない。分割を終えた形でのアプリの起動は、まだ確かめていない。段階3はまだ始めていない。以下は、決める前に書いた提案。
+段階1（確かめる土台を作り、不具合3件を直す）は終わった。段階2（計算を画面から切り離す）は、`GameEngine.swift` の分割まで終わった。中身を移しただけで、式と数値は変えていない。分割を終えた形のアプリが起動し、地図が出て、終了したあとに続きから始められることは、2026-12-27 にシミュレータで確かめた。
+
+段階3（見込みと結果を1つの計算にそろえる）は始めたところ。1本目では、バランスを決める数値を `GameTuning.swift` に集めた。値と式は変えていない。見込みと毎週の処理で計算が違うところは、まだ直していない。以下は、決める前に書いた提案。
 
 **そのまま使えるもの**：街のデータ、建物と画像の素材、車の描画、共通デザイン、車種データ、ゲームのルールと数値、`AGENTS.md`。
 
