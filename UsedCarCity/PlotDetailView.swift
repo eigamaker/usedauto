@@ -237,8 +237,6 @@ private struct CompetitorDetailCard: View {
                 Label("弱体化により買収交渉が可能：\(acquisitionOffer.cost.currency)。経営本部で実行できます", systemImage: "building.2.crop.circle.fill")
                     .font(.caption.bold()).foregroundStyle(.purple)
             }
-            Label("詳しい内部数値は市場調査レベルを上げると判明します", systemImage: "binoculars.fill")
-                .font(.caption).foregroundStyle(.secondary)
         }
         .gameCard()
     }

@@ -2405,7 +2405,6 @@ private final class GridCitySceneController {
         case .workshop: UIColor(red: 0.43, green: 0.46, blue: 0.48, alpha: 1)
         case .advertising: UIColor(red: 0.91, green: 0.45, blue: 0.16, alpha: 1)
         case .recruiting: UIColor(red: 0.58, green: 0.30, blue: 0.67, alpha: 1)
-        case .cityHall: UIColor(red: 0.53, green: 0.36, blue: 0.24, alpha: 1)
         }
     }
 

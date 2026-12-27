@@ -6285,16 +6285,6 @@ final class GameEngineTests: XCTestCase {
         let game = GameEngine()
         game.resetGame()
         startPlayableGame(game)
-        func explained() throws -> Double {
-            try XCTUnwrap(game.customerTrafficFactors(for: game.stores[0]).first { $0.title == "広告・認知" }).effect
-        }
-        for advertising in [0, 200, 500] {
-            game.stores[0].advertising = advertising
-            XCTAssertEqual(try explained(), (game.advertisingAttractionFactor(advertising) - 1) * 3, accuracy: 0.001)
-        }
-        game.stores[0].advertising = 0
-        XCTAssertLessThan(try explained(), 0)
-
         game.stores[0].advertising = 500
         let factor = game.advertisingEffect(for: game.stores[0])
         game.advanceWeek()
@@ -6746,10 +6736,6 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(
             WeeklyReportCategory.category(for: "ガソリン価格が前週から上昇しました"),
             .market
-        )
-        XCTAssertEqual(
-            WeeklyReportCategory.category(for: "中央店の店舗外観が成長しました"),
-            .operations
         )
         XCTAssertEqual(
             WeeklyReportCategory.category(for: "資金危機1/2週"),

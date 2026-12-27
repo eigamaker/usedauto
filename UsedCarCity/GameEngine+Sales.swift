@@ -54,26 +54,6 @@ extension GameEngine {
         buyerLeads.filter { $0.storeID == storeID }
     }
 
-    func customerTrafficFactors(for store: Store) -> [ResultCause] {
-        guard let plot = plot(id: store.plotID) else { return [] }
-        let district = district(for: plot)
-        let stocked = store.inventory.filter { $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }
-        let inventoryDemand = stocked.isEmpty ? 0.45 : stocked.reduce(0.0) {
-            $0 + (district.demands[$1.category] ?? 0.55)
-        } / Double(stocked.count)
-        let location = plot.visibility * plot.access * plot.traffic
-        return [
-            ResultCause("日経平均 \(nikkeiAverageYen.formatted())円", (economicIndex - 1) * 5.0),
-            ResultCause("中古車需要 \(marketDemandPercentage)%", (marketDemandIndex - 1) * 5.0),
-            ResultCause("地域人口 \(district.population.formatted())人", (Double(district.population) / 70_000.0 - 1) * 3.0),
-            ResultCause("販売客の口コミ", (store.customerReviewAttraction(for: .buyer) - 1) * 8.0),
-            ResultCause("立地・交通", (location - 1) * 3.0),
-            ResultCause("広告・認知", (advertisingEffect(for: store) - 1) * 3.0),
-            ResultCause(stocked.isEmpty ? "希望車種の在庫なし" : "地域需要と在庫", (inventoryDemand - 1) * 4.0),
-            ResultCause("近隣競争", (marketShare(for: store) - 0.5) * 5.0)
-        ]
-    }
-
     // 最初の仕入れで商談を試せるようにする。成否は通常の価格・車両条件で判定する。
     func ensureOpeningBuyer(for first: InventoryBatch, storeIndex: Int) {
         let store = stores[storeIndex]

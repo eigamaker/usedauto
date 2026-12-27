@@ -3990,11 +3990,6 @@ struct Store: Identifiable, Codable, Hashable {
         }
         return "口コミは安定しています。高評価項目を維持しながら、最も低い項目を次の改善対象にしましょう"
     }
-    var visualTier: Int {
-        let profitTier = lastProfit >= 500 ? 2 : lastProfit >= 120 ? 1 : 0
-        let reputationTier = reputation >= 0.95 ? 1 : 0
-        return min(4, max(1, 1 + profitTier + reputationTier))
-    }
 }
 
 // MARK: - 固定客
@@ -4470,7 +4465,7 @@ enum WeeklyReportCategory: String, CaseIterable, Identifiable {
         let marketTerms = ["市場", "競合", "ガソリン", "日経", "需要", "価格戦争", "新型", "地価"]
         if marketTerms.contains(where: note.contains) { return .market }
 
-        let operationsTerms = ["社員", "整備", "完成", "建設", "改装", "店舗外観", "開店", "引き抜き", "仕入担当"]
+        let operationsTerms = ["社員", "整備", "完成", "建設", "改装", "開店", "引き抜き", "仕入担当"]
         if operationsTerms.contains(where: note.contains) { return .operations }
 
         return .management

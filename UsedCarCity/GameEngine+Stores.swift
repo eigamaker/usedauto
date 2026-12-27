@@ -393,14 +393,6 @@ extension GameEngine {
         return vehicleDemand(unit.category, in: district) * Double(price) / (1 + 0.35 * Double(similar))
     }
 
-    func catchmentStrength(for store: Store) -> Double {
-        guard let plot = plot(id: store.plotID) else { return 0.7 }
-        let district = district(for: plot)
-        let marketing = 0.78 + min(0.42, Double(store.advertising) / 520)
-        let competitivePressure = max(0.58, 1.15 - district.competition * 0.22)
-        return min(1.35, max(0.55, store.reputation * marketing * plot.access * competitivePressure))
-    }
-
     /// 標準店を出したときの1か月の粗利の見込みを、家賃と店の維持費で割った値。1なら、この2つをちょうどまかなえる。
     func profitabilityScore(for plot: LandPlot) -> Double {
         let cost = Double(plot.monthlyRent + StoreType.standard.monthlyFixedCost)

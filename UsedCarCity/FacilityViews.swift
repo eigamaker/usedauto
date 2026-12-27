@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum MapFacility: String, CaseIterable, Identifiable {
-    case auction, bank, realEstate, workshop, advertising, recruiting, cityHall
+    case auction, bank, realEstate, workshop, advertising, recruiting
     var id: String { rawValue }
 
     var name: String {
@@ -12,14 +12,13 @@ enum MapFacility: String, CaseIterable, Identifiable {
         case .workshop: "臨海整備センター"
         case .advertising: "翠浜広告社"
         case .recruiting: "キャリアモーター"
-        case .cityHall: "翠浜市役所"
         }
     }
 
     var shortName: String {
         switch self {
         case .auction: "AA会場"; case .bank: "銀行"; case .realEstate: "不動産"
-        case .workshop: "整備"; case .advertising: "広告"; case .recruiting: "人材"; case .cityHall: "行政"
+        case .workshop: "整備"; case .advertising: "広告"; case .recruiting: "人材"
         }
     }
 
@@ -31,7 +30,6 @@ enum MapFacility: String, CaseIterable, Identifiable {
         case .workshop: "wrench.and.screwdriver.fill"
         case .advertising: "megaphone.fill"
         case .recruiting: "person.3.fill"
-        case .cityHall: "building.fill"
         }
     }
 
@@ -43,7 +41,6 @@ enum MapFacility: String, CaseIterable, Identifiable {
         case .workshop: .gray
         case .advertising: GameTheme.orange
         case .recruiting: .purple
-        case .cityHall: .brown
         }
     }
 
@@ -55,7 +52,6 @@ enum MapFacility: String, CaseIterable, Identifiable {
         case .workshop: .workshop
         case .advertising: .advertising
         case .recruiting: .recruiting
-        case .cityHall: .cityHall
         }
     }
 
@@ -66,10 +62,9 @@ enum MapFacility: String, CaseIterable, Identifiable {
         case .auction: "出品\(game.auctionListings.count)台・入札\(game.bidReservations.count)件・結果\(game.auctionBidResults.filter { $0.resolvedTurn == game.turn }.count)件"
         case .bank: "借入 \(game.debt.currency)"
         case .realEstate: "売地 \(game.plots.filter { if case .available = $0.occupant { true } else { false } }.count)件"
-        case .workshop: "整備提携受付中"
-        case .advertising: "今週の広告枠あり"
-        case .recruiting: "候補者12名"
-        case .cityHall: "補助金1件"
+        case .workshop: "作業中 \(game.stores.reduce(0) { $0 + $1.inventory.filter(\.isInWorkshop).count })台"
+        case .advertising: "広告費 \(game.stores.reduce(0) { $0 + $1.advertising }.currency)/月"
+        case .recruiting: "店員 \(game.stores.reduce(0) { $0 + $1.staff })名"
         }
     }
 }
@@ -112,7 +107,6 @@ struct FacilityHubSheet: View {
                     case .workshop: WorkshopContent()
                     case .advertising: AdvertisingContent()
                     case .recruiting: RecruitingContent()
-                    case .cityHall: CityHallContent()
                     }
                 }.padding(15)
             }
@@ -193,7 +187,6 @@ struct BrandDashboardCard: View {
                 subtitle: "広告、口コミ、専門実績で上昇。ブーム時は既に認知された専門店へ来店が集中"
             )
             ForEach(game.stores) { store in
-                let recognition = game.storeRecognitionScore(for: store)
                 let profiles = game.specialtyBrandProfiles(for: store)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -202,14 +195,7 @@ struct BrandDashboardCard: View {
                             Text(game.derivedBusinessName(for: store)).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        CapsuleLabel(
-                            text: "店舗知名度 \(recognition)",
-                            color: recognition >= 60 ? GameTheme.teal : GameTheme.orange,
-                            icon: "star.circle.fill"
-                        )
                     }
-                    ProgressView(value: Double(recognition), total: 100)
-                        .tint(recognition >= 60 ? GameTheme.teal : GameTheme.orange)
                     ForEach(certifications(of: store), id: \.shop) { certification in
                         CapsuleLabel(
                             text: "\(certification.shop.name) \(certification.tier > 0 ? "認定Lv.\(certification.tier)" : "認定休止中")",
@@ -985,7 +971,6 @@ private struct AdvertisingContent: View {
             ForEach(game.stores) { store in
                 HStack { VStack(alignment: .leading) { Text(store.name).font(.subheadline.bold()); Text("現在 \(store.advertising.currency)/月・オーナー指示").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("+40万円") { _ = game.increaseAdvertisingBudget(for: store.id, by: 40) }.buttonStyle(.gameSecondary).tint(GameTheme.orange).disabled(store.advertising >= 500) }
             }
-            Divider(); Label("市場調査レベル 2：競合推定精度 68%", systemImage: "binoculars.fill").font(.caption).foregroundStyle(.secondary)
         }.gameCard()
     }
 }
@@ -1024,18 +1009,6 @@ private struct RecruitingContent: View {
             }
             Text("解雇・研修・昇給は各店舗の「店員」画面で個人を選んで行います。")
                 .font(.caption).foregroundStyle(.secondary)
-        }.gameCard()
-    }
-}
-
-private struct CityHallContent: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "税金・補助金・許認可")
-            Label("中古車品質認証：有効", systemImage: "checkmark.seal.fill").foregroundStyle(GameTheme.teal)
-            Label("整備設備導入補助金：申請可能", systemImage: "yensign.circle.fill").foregroundStyle(.blue)
-            Label("次回法人税納付：12週間後", systemImage: "calendar").foregroundStyle(.secondary)
-            Text("ガソリン価格・日経平均・中古車需要は毎週緩やかに変化します。戦争や原油供給、金融市場のイベント時は大きく動きます。").font(.caption).foregroundStyle(.secondary)
         }.gameCard()
     }
 }

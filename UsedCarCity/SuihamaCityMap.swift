@@ -354,8 +354,7 @@ enum SuihamaCityMap {
                 .realEstate: GridCoordinate(column: 43, row: 12),
                 .workshop: GridCoordinate(column: 66, row: 70),
                 .advertising: GridCoordinate(column: 57, row: 40),
-                .recruiting: GridCoordinate(column: 76, row: 21),
-                .cityHall: GridCoordinate(column: 43, row: 39)
+                .recruiting: GridCoordinate(column: 76, row: 21)
             ],
             terrain: makeTerrain(roadClasses: roadClasses, parcels: content.parcels)
         )
