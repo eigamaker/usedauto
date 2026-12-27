@@ -98,6 +98,45 @@ final class GameEngineTests: XCTestCase {
         game.completeTutorial()
     }
 
+    /// 投資の試算が読む実績だけを入れた、1週分の記録。
+    private func weeklyReport(for store: Store, claims: Int = 0, _ transactions: [VehicleTransactionRecord]) -> MonthlyReport {
+        // 店の「販売台数」には、業者オークションに出した車も入る。
+        let sales = transactions.reduce(0) {
+            guard case .sale(_, _, _, _, _, _, _, _, let count, _) = $1 else { return $0 }
+            return $0 + count
+        }
+        return MonthlyReport(
+            id: UUID(), year: 2_000, month: 1, week: 1, sales: sales, revenue: 0, costOfSales: 0, grossProfit: 0, personnel: 0,
+            rent: 0, advertising: 0, depreciation: 0, fixedCosts: 0, interest: 0, customerClaims: claims, operatingProfit: 0,
+            cashChange: 0, serviceGrossProfit: 0, averageInventoryWeeks: 0, headline: "", notes: [], procurement: [],
+            storeResults: [StoreWeeklyResult(
+                storeID: store.id, storeName: store.name, sales: sales, revenue: 1, operatingProfit: 1, causes: []
+            )],
+            salesSummary: WeeklySalesSummary(negotiations: 0, sales: 0, missedBuyers: 0, tradeIns: 0, claimCount: 0, claimCost: claims),
+            vehicleCashSummary: .empty,
+            vehicleTransactions: transactions
+        )
+    }
+
+    private func sale(at store: Store, count: Int = 1, channel: String = "店頭販売", price: Int = 300, gross: Int = 80) -> VehicleTransactionRecord {
+        .sale(
+            id: UUID(), turn: 0, storeID: store.id, storeName: store.name, modelID: "", category: .compact, powertrain: .gasoline,
+            productState: .stock, count: count,
+            detail: .init(channel: channel, salePrice: price, bookCost: price - gross, cashImpact: price)
+        )
+    }
+
+    private func purchase(for store: Store, count: Int, arrivalTurn: Int? = nil) -> VehicleTransactionRecord {
+        .acquisition(
+            id: UUID(), turn: 0, storeID: store.id, storeName: store.name, modelID: "", category: .compact, powertrain: .gasoline,
+            count: count,
+            detail: .init(
+                source: arrivalTurn == nil ? .storePurchase : .auction, paidAmount: 0, cashImpact: 0, expectedSalePrice: 0,
+                expectedCustomizationCost: 0, expectedGrossProfit: 0, arrivalTurn: arrivalTurn, dispositionPlan: .retail
+            )
+        )
+    }
+
     private func researchReport(_ kind: ResearchWorkKind, completedTurn: Int, expiresTurn: Int) -> ResearchReportRecord {
         let payload: ResearchReportPayload = switch kind {
         case .storeAnalysis: .storeExposure(lines: [])
@@ -5027,6 +5066,111 @@ final class GameEngineTests: XCTestCase {
         }
         XCTAssertEqual(detail.expectedCustomizationCost, quote.cost)
         XCTAssertEqual(detail.expectedGrossProfit, quote.projectedSalePrice - 200 - quote.cost)
+    }
+
+    /// 投資の試算に使う台数、出品の損、クレーム費は、売買の記録から数え、短い記録には目安を混ぜる。
+    func testInvestmentForecastLearnsFromTheRecordedWeeks() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        let store = game.stores[0]
+        game.pendingVehicleTransactions = []
+        XCTAssertEqual(game.stockFillRate, GameTuning.InvestmentForecast.stockFillRate, accuracy: 0.001)
+        XCTAssertEqual(game.consignmentLossPerStockedCar, GameTuning.InvestmentForecast.consignmentLossPerStockedCar, accuracy: 0.001)
+        XCTAssertEqual(game.claimCostPerSale, GameTuning.InvestmentForecast.claimCostPerSale, accuracy: 0.001)
+
+        // 今は4台。先週は店頭と出品で1台ずつ売れ、前の週に落札した3台が着いた。先週落札した2台は、まだ着いていない。
+        XCTAssertEqual(store.inventoryCount, 4)
+        game.reports = [
+            weeklyReport(for: store, claims: 12, [
+                sale(at: store), sale(at: store, channel: "AA出品", gross: -30), purchase(for: store, count: 2, arrivalTurn: 9)
+            ]),
+            weeklyReport(for: store, [purchase(for: store, count: 1), purchase(for: store, count: 3, arrivalTurn: 8)]),
+            weeklyReport(for: store, [])
+        ]
+        XCTAssertEqual(game.recentStockLevels(weeks: 12), [4, 3, 2])
+        XCTAssertEqual(game.recentStockLevels(weeks: 2), [4, 3])
+
+        // 3週の記録に、目安を4週分混ぜる。
+        let filled = 9 / Double(store.type.capacity)
+        XCTAssertEqual(game.stockFillRate, (filled + GameTuning.InvestmentForecast.stockFillRate * 4) / 7, accuracy: 0.001)
+        XCTAssertEqual(
+            game.consignmentLossPerStockedCar,
+            (30 * 4 + GameTuning.InvestmentForecast.consignmentLossPerStockedCar * 12) / 21, accuracy: 0.001
+        )
+        let guideSales = 4.0 / 3
+        XCTAssertEqual(
+            game.claimCostPerSale,
+            (12 + GameTuning.InvestmentForecast.claimCostPerSale * guideSales) / (1 + guideSales), accuracy: 0.001
+        )
+    }
+
+    /// 出店の試算は、店で毎月かかる費用と、売れるごとにかかる費用を全部引く。
+    func testOpeningForecastSubtractsEveryCostOfTheNewStore() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        game.cash = 100_000
+        let plot = try XCTUnwrap(game.openingCandidates(
+            type: .small, mode: .lease, stock: 12, hiresSalesperson: false, hiresManager: false
+        ).first?.plot)
+        func forecast(staffed: Bool) throws -> GrowthForecast {
+            try XCTUnwrap(game.openingForecast(
+                on: plot, type: .small, mode: .lease, stock: 12, hiresSalesperson: staffed, hiresManager: staffed
+            ))
+        }
+
+        let alone = try forecast(staffed: false)
+        XCTAssertEqual(alone.addedStock, 12)
+        XCTAssertEqual(alone.expectedStock, Int((12 * game.stockFillRate).rounded()))
+        XCTAssertEqual(alone.interest, 0)
+        XCTAssertEqual(alone.commission, 0, accuracy: 0.001)
+        XCTAssertEqual(alone.consignmentLoss, Int((Double(alone.expectedStock) * game.consignmentLossPerStockedCar).rounded()))
+        XCTAssertGreaterThan(alone.claims, 0)
+
+        let staffed = try forecast(staffed: true)
+        XCTAssertGreaterThan(staffed.payroll, 0)
+        XCTAssertGreaterThan(staffed.commission, 0)
+        for item in [alone, staffed] {
+            let fixed = item.premisesCost + item.payroll + item.advertising + item.interest + item.consignmentLoss
+            XCTAssertEqual(item.monthlyCostIncrease, fixed)
+            XCTAssertEqual(
+                item.expected.monthlyGain, Int((item.addedMonthlyGross - item.commission - item.claims).rounded()) - fixed
+            )
+            XCTAssertLessThanOrEqual(item.pessimistic.monthlyGain, item.expected.monthlyGain)
+            XCTAssertLessThanOrEqual(item.expected.monthlyGain, item.optimistic.monthlyGain)
+        }
+
+        // 手元の現金で足りなければ、借りる分の利息も引く。
+        game.cash = 0
+        let borrowed = try forecast(staffed: false)
+        XCTAssertGreaterThan(borrowed.interest, 0)
+        XCTAssertEqual(alone.expected.monthlyGain - borrowed.expected.monthlyGain, borrowed.interest)
+    }
+
+    /// 業者オークションへの出品は、店頭の客に売れたわけではないので、成約率に数えない。
+    func testInvestmentForecastIgnoresConsignedCarsInTheCloseRate() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, plan: .family)
+        let store = game.stores[0]
+        let plot = try XCTUnwrap(game.openingCandidates(
+            type: .small, mode: .lease, stock: 12, hiresSalesperson: false, hiresManager: false
+        ).first?.plot)
+        func forecast(consigned: Int) -> GrowthForecast? {
+            // 出品した分だけ仕入れて、在庫の台数は変えない。
+            game.reports = (0..<12).map { _ in
+                weeklyReport(for: store, [
+                    sale(at: store), sale(at: store, count: consigned, channel: "AA出品", gross: 0), purchase(for: store, count: 1 + consigned)
+                ])
+            }
+            return game.openingForecast(
+                on: plot, type: .small, mode: .lease, stock: 12, hiresSalesperson: false, hiresManager: false
+            )
+        }
+        let retailOnly = try XCTUnwrap(forecast(consigned: 0))
+        XCTAssertGreaterThan(retailOnly.addedMonthlySales, 0)
+        XCTAssertEqual(forecast(consigned: 5), retailOnly)
     }
 
     /// 販売後クレームは、起きるまでプレイヤーに知らせない。見通しからも分からないようにする。

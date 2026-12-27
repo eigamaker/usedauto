@@ -189,6 +189,19 @@ enum GameTuning {
         static let breakEvenMinimumLandMonthlyCost = 12
     }
 
+    /// 投資の試算で、自社の実績がまだ足りないときに使う目安。根拠は1回目の長期検証（2026-12-26の10シード、10年）。
+    enum InvestmentForecast {
+        /// 実績に混ぜる目安の重み。何週分とみるか。
+        static let guideBlendWeeks: Double = 4
+        /// 計画した台数のうち、ふだん並んでいる割合。出店と大型化の33回で、実際の台数は計画の42〜78%、中央値が63%だった。
+        static let stockFillRate = 0.63
+        /// 在庫1台を1か月持つごとに、売れ残りの出品で失う額。社長が売買した年の中央値。
+        static let consignmentLossPerStockedCar = 8.4
+        /// 店頭で1台売るごとのクレーム費。店で買い取った車は、隠れた問題の出やすさと補償の割合から平均4.8万円。
+        /// 会場で落札した車には起きないので、買取が半分とみる。
+        static let claimCostPerSale = 2.4
+    }
+
     enum Payroll {
         /// 給料の型ごとの、相場に対する月給の割合と、粗利に対する歩合の百分率。
         static let planSalaryRate = (fixed: 1.0, balanced: 0.92, performance: 0.84)
