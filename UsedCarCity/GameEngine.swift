@@ -632,15 +632,19 @@ final class GameEngine: ObservableObject {
         return max(28, Int(base * district.trafficIndex * plot.traffic * plot.visibility * (1.15 - district.competition * 0.18)))
     }
 
+    /// 購入検討客の、月ごとの多さ。
+    func buyerSeasonIndex(in month: Int) -> Double {
+        [3, 9].contains(month) ? 1.12 : ([1, 8].contains(month) ? 0.92 : 1.0)
+    }
+
     func weeklyBuyerPool(in kind: DistrictKind) -> Int {
         guard let district = districts.first(where: { $0.kind == kind }) else { return 0 }
-        let season = [3, 9].contains(month) ? 1.12 : ([1, 8].contains(month) ? 0.92 : 1.0)
-        let base = Double(district.population) / 2_800.0 * district.trafficIndex * season * customerTrafficIndex
+        let base = Double(district.population) / 2_800.0 * district.trafficIndex * buyerSeasonIndex(in: month) * customerTrafficIndex
         let index = DistrictKind.allCases.firstIndex(of: kind) ?? 0
         return max(0, Int((base * weeklyMarketShock(seed: turn * 149 + index * 37 + 11)).rounded()))
     }
 
-    /// 季節と週ごとの振れをならした購入検討客数。長期の投資判断に使う。
+    /// 季節と週ごとの振れをならした購入検討客数。先の週の見込みと、長期の投資判断に使う。
     func typicalWeeklyBuyers(in kind: DistrictKind) -> Double {
         guard let district = districts.first(where: { $0.kind == kind }) else { return 0 }
         // 0.986はweeklyMarketShockの平均。

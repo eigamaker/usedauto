@@ -35,12 +35,15 @@ extension GameEngine {
         }
     }
 
-    /// 今後4週間の来店数。1週目は実際に来ている客、2週目からは今週の客足が続いたときの見込み。
+    /// 今後4週間の来店数。1週目は実際に来ている客、2週目からは、週ごとの振れをならした見込みに、その週の季節を掛ける。
     func expectedFourWeekVisits(to store: Store) -> Int {
         guard let entrant = marketEntrant(store) else { return store.buyerArrivalsThisWeek }
-        let weekly = expectedWeeklyVisits(to: entrant, among: operatingEntrants) { Double(weeklyBuyerPool(in: $0)) }
+        let weekly = expectedWeeklyVisits(to: entrant, among: operatingEntrants, pool: typicalWeeklyBuyers)
             * GameTuning.Visits.visitRealization
-        return store.buyerArrivalsThisWeek + Int((weekly * 3).rounded())
+        let laterSeasons = (1...3).reduce(0.0) {
+            $0 + buyerSeasonIndex(in: weekOfMonth + $1 > 4 ? month % 12 + 1 : month)
+        }
+        return store.buyerArrivalsThisWeek + Int((weekly * laterSeasons).rounded())
     }
 
     func fourWeekForecast(for storeID: UUID) -> FourWeekForecast? {

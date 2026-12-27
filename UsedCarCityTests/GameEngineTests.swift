@@ -4782,21 +4782,24 @@ final class GameEngineTests: XCTestCase {
         XCTAssertFalse(forecast?.bottleneck.isEmpty ?? true)
     }
 
-    /// 見通しの1週目は実際に来ている客、2週目からは、商圏の計算上の客のうち実際に来る割合だけを数える。
+    /// 見通しの1週目は実際に来ている客、2週目からは、振れをならした客数のうち実際に来る割合に、その週の季節を掛けて数える。
     func testForecastCountsThisWeeksVisitorsAndOnlyTheOnesExpectedToComeLater() {
         let game = GameEngine()
         game.resetGame()
         startPlayableGame(game, plan: .family)
+        // 2月の3週目から見た後の3週は、2月が1週と3月が2週。
+        game.month = 2
+        game.weekOfMonth = 3
         var store = game.stores[0]
         let calculated = DistrictKind.allCases.reduce(0.0) {
-            $0 + Double(game.weeklyBuyerPool(in: $1)) * game.visitShare(for: store, in: $1)
-        }
-
+            $0 + game.typicalWeeklyBuyers(in: $1) * game.visitShare(for: store, in: $1)
+        } * GameTuning.Visits.visitRealization
         store.weeklyBuyerArrivals = 0
         let later = game.expectedFourWeekVisits(to: store)
         XCTAssertGreaterThan(later, 0)
-        XCTAssertEqual(Double(later), calculated * GameTuning.Visits.visitRealization * 3, accuracy: 0.51)
+        XCTAssertEqual(Double(later), calculated * (1 + 1.12 * 2), accuracy: 0.51)
 
+        // 今週の客足の振れは、後の3週に延ばさない。今週来ている客は、そのまま数える。
         store.weeklyBuyerArrivals = 7
         XCTAssertEqual(game.expectedFourWeekVisits(to: store), later + 7)
     }
