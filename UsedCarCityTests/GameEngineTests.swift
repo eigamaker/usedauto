@@ -2819,7 +2819,8 @@ final class GameEngineTests: XCTestCase {
         game.resetGame()
         startPlayableGame(game)
         game.cash = 100_000
-        let employee = StoreEmployee(name: "引抜 太郎", salesSkill: 95, appraisalSkill: 95, monthlySalary: 10, tenureWeeks: 12)
+        // 相場の約22万円を大きく下回る月給なら、引き抜きの確率は上限になる。
+        let employee = StoreEmployee(name: "引抜 太郎", salesSkill: 95, appraisalSkill: 95, monthlySalary: 1, tenureWeeks: 12)
         game.stores[0].employees = [employee]
         XCTAssertEqual(game.employeePoachingRisk(employee), 0.12, accuracy: 0.0001)
 

@@ -240,19 +240,19 @@ enum GameTuning {
         static let planCommissionPercent = (fixed: 2, balanced: 4, performance: 8)
         /// 店長の月の手当。統率が開始点を超えた分を割って足す。
         /// 店長1人の月の費用が、一般の社員の給料を下げる前とほぼ同じになる額。
-        static let managerBaseAllowance = 60
+        static let managerBaseAllowance = 80
         static let managerAllowanceStartSkill = 40
         static let managerAllowanceSkillDivisor = 4
 
         /// 能力から決まる月給の相場。いちばん高い能力、2番目、3つの平均を混ぜる。
         static let marketSalaryWeight = (best: 0.65, second: 0.20, average: 0.15)
-        static let marketSalaryBase: Double = 8
-        static let marketSalaryPerSkill = 0.36
+        static let marketSalaryBase: Double = 4
+        static let marketSalaryPerSkill = 0.18
         /// 1つの能力だけが飛び抜けた人の上乗せ。2番目との差がこの値を超えた分にかかる。
         static let specialistStartGap = 15
-        static let specialistPremiumPerSkill = 0.10
-        static let marketSalaryMinimum = 20
-        static let marketSalaryMaximum = 60
+        static let specialistPremiumPerSkill = 0.05
+        static let marketSalaryMinimum = 10
+        static let marketSalaryMaximum = 30
 
         /// 求人の給料が景気と物価で動く範囲。
         static let hiringWageMinimumMultiplier = 0.85
@@ -351,7 +351,7 @@ enum GameTuning {
         static let orderMinimumMaterialCost = 20
         static let orderMinimumGross = 35
         /// 持ち込みの代金は材料費の何倍か。専門の準備度（0〜1）に応じて増える。
-        static let orderPriceMultiplier = 1.25
+        static let orderPriceMultiplier = 1.22
         static let orderPriceMultiplierPerReadiness = 0.24
         /// 持ち込みの依頼が届き始める準備度と、専門の車の紹介が届き始める準備度。
         static let orderMinimumReadiness = 0.50
@@ -429,9 +429,10 @@ enum GameTuning {
 
     enum StaffBuying {
         /// 仕入れに使わず手元に残す額。全店の月の支出の、何週分か。
-        static let operatingReserveWeeks = 8
+        static let operatingReserveWeeks = 12
         /// 店長のいない店で、仕入れ担当が業者オークションへ出す売れ残り。この週数を過ぎた車を、4週ごとにこの台数まで。
-        static let agedStockWeeks = 12
+        /// 出品は1台ごとに損が出るので、店頭で売れる見込みがほとんどなくなった車だけにする。
+        static let agedStockWeeks = 36
         static let agedStockClearanceLimit = 1
 
         /// 店頭買取の標準の方針。1週間の予算と、1台の最低の粗利。
