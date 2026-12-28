@@ -286,6 +286,12 @@ enum GameTuning {
         static let closingInventoryRecoveryTenths = 8
     }
 
+    /// 希少旧車の相場。株価の上げ下げに同じ割合で連動する。
+    enum ClassicMarket {
+        static let sensitivityToStocks = (rising: 1.0, falling: 1.0)
+        static let indexRange = 0.85...1.8
+    }
+
     enum Specialty {
         /// 在庫を改造する費用。車の価格に対する割合と最低額。何の価格に掛けるかは元の式にある。
         static let refurbishmentCostRate = (classic: 0.52, other: 0.28)

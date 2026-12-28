@@ -121,9 +121,10 @@ extension GameEngine {
         nikkeiAverage = economicState.nikkeiAverage
         marketDemandIndex = economicState.usedCarDemandIndex
         let nikkeiReturn = previousNikkei > 0 ? (nikkeiAverage - previousNikkei) / previousNikkei : 0
+        let classicRange = GameTuning.ClassicMarket.indexRange
         classicMarketIndex = min(
-            4.0,
-            max(0.85, classicMarketIndex * Self.classicMarketChangeFactor(forNikkeiReturn: nikkeiReturn))
+            classicRange.upperBound,
+            max(classicRange.lowerBound, classicMarketIndex * Self.classicMarketChangeFactor(forNikkeiReturn: nikkeiReturn))
         )
 
         let gasolineChange = gasolinePrice - previousGasoline
@@ -351,7 +352,7 @@ extension GameEngine {
     }
 
     static func classicMarketChangeFactor(forNikkeiReturn change: Double) -> Double {
-        1 + change * (change >= 0 ? 1.8 : 0.2)
+        1 + change * (change >= 0 ? GameTuning.ClassicMarket.sensitivityToStocks.rising : GameTuning.ClassicMarket.sensitivityToStocks.falling)
     }
 
     func competingInventory(for key: MarketSegmentKey) -> Int {
