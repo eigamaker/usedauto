@@ -401,13 +401,15 @@ extension GameEngine {
         }
     }
 
-    /// 改装を前提にした車を、もう1件増やしてよいか。改装済みの車も改装前の車もたまっておらず、同じ車が売れ残っていないこと。
+    /// 改装を前提にした車を、もう1件増やしてよいか。改装した車も改装中の車もたまっておらず、同じ車が売れ残っていないこと。
+    /// こうした車は買った時点で改装を始めるので、普通の在庫は数えない。
     private func hasRoomForProject(_ item: PurchaseCase, at store: Store) -> Bool {
-        let related = store.inventory.filter {
-            $0.category == item.category || $0.isRareClassic || $0.productState.purpose != nil
+        let projectCars = store.inventory.filter {
+            $0.isRareClassic || $0.productState.purpose != nil || $0.dispositionPlan.plannedProject != nil
+                || $0.workshopProject.map { ![.basicService, .repair].contains($0.kind) } == true
         }
-        return related.reduce(0) { $0 + $1.count } + item.lotCount <= GameTuning.Specialty.projectStockLimit
-            && !related.contains {
+        return projectCars.reduce(0) { $0 + $1.count } + item.lotCount <= GameTuning.Specialty.projectStockLimit
+            && !store.inventory.contains {
                 $0.modelID == item.modelID && inventoryAgeWeeks(for: $0) >= GameTuning.StaffBuying.similarStockAgedWeeks
             }
     }
