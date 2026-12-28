@@ -273,17 +273,17 @@ enum GameTuning {
         static let startingDebt = 3_000
         /// 改装費は建設費の差で決まるので、3種類の差を変えると大型化の費用も変わる。
         static let buildCost = (small: 3600, standard: 6400, roadside: 11000)
-        static let monthlyFixedCost = (small: 105, standard: 125, roadside: 410)
+        static let monthlyFixedCost = (small: 105, standard: 125, roadside: 200)
         static let constructionMonths = (small: 1, standard: 2, roadside: 3)
         static let demolitionCost = (home: 40, villa: 60, commercialBuilding: 90, warehouseAndRoadside: 120, factory: 160)
         static let facilityInstallationCost = (
-            kidsSpace: 480, corporateDesk: 650, importLounge: 900, serviceWorkshop: 950, customWorkshop: 1_400
+            kidsSpace: 480, corporateDesk: 650, importLounge: 900, serviceWorkshop: 950, customWorkshop: 800
         )
         static let facilityMonthlyCost = (
             kidsSpace: 18, corporateDesk: 24, importLounge: 36, serviceWorkshop: 82, customWorkshop: 48
         )
         /// 改装費は、新しい店と今の店の建設費の差に対する百分率。最低額がある。
-        static let renovationPercentOfBuildCostGap = 45
+        static let renovationPercentOfBuildCostGap = 75
         static let renovationMinimumCost = 600
         /// 在庫セールの宣伝費。最低額と、展示できる台数1台ごとの額の、大きいほう。
         static let saleCampaignMinimumCost = (ten: 120, fifteen: 180, twenty: 260)
