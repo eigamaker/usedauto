@@ -16,10 +16,10 @@ enum GameTuning {
         /// 品ぞろえの集客。基準の台数までは等倍で、増やすほど伸びは小さくなる。
         static let assortmentMaximumLift = 0.60
         static let assortmentBaseStock = 10
-        static let assortmentStockScale: Double = 12
+        static let assortmentStockScale: Double = 14
         /// 離れた地区の客に見てもらえる度合い。この台数を超えると広がり、さらに wideAreaStockSpan 台で頭打ち。
         static let wideAreaMaximumReach = 0.22
-        static let wideAreaStartStock = 15
+        static let wideAreaStartStock = 20
         static let wideAreaStockSpan: Double = 30
         /// 店の価格水準が1上がったときに、選ばれる度合いが下がる幅。
         static let priceSensitivity = 1.35

@@ -342,13 +342,13 @@ extension GameEngine {
         store.inventory.reduce(0) { $1.isInWorkshop || $1.isReserved ? $0 : $0 + $1.count }
     }
 
-    /// 品ぞろえの集客倍率。10台までは等倍で、増やすほど伸びは小さくなる（20台で約1.34倍、35台で約1.53倍）。
+    /// 品ぞろえの集客倍率。10台までは等倍で、増やすほど伸びは小さくなる（20台で約1.31倍、35台で約1.50倍）。
     private func assortmentAttraction(displayedStock count: Int) -> Double {
         1 + GameTuning.Visits.assortmentMaximumLift
             * (1 - exp(-Double(max(0, count - GameTuning.Visits.assortmentBaseStock)) / GameTuning.Visits.assortmentStockScale))
     }
 
-    /// 離れた地区の客に候補として見てもらえる度合い。15台を超えると広がり、45台で頭打ち。
+    /// 離れた地区の客に候補として見てもらえる度合い。20台を超えると広がり、50台で頭打ち。
     private func wideAreaReach(displayedStock count: Int) -> Double {
         GameTuning.Visits.wideAreaMaximumReach
             * min(1, Double(max(0, count - GameTuning.Visits.wideAreaStartStock)) / GameTuning.Visits.wideAreaStockSpan)
