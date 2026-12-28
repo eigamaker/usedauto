@@ -262,6 +262,8 @@ enum GameTuning {
 
     enum StoreCosts {
         static let buildCost = (small: 2400, standard: 5200, roadside: 9800)
+        /// 2店目からかかる、採用と開店の宣伝の費用。創業店にはかからない。
+        static let additionalStoreOpeningCost = 1_200
         static let monthlyFixedCost = (small: 105, standard: 125, roadside: 410)
         static let constructionMonths = (small: 1, standard: 2, roadside: 3)
         static let demolitionCost = (home: 40, villa: 60, commercialBuilding: 90, warehouseAndRoadside: 120, factory: 160)
