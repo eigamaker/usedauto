@@ -870,7 +870,7 @@ extension GameEngine {
             let seed = listing.modelYear * 17 + listing.mileage / 500 + categoryIndex(listing.category) * 61
             guard marketRoll(seed: seed + store.plotID * 127 + turn * 313) < visibility else { continue }
             let assessment = networkAuctionAssessment(for: listing, storeID: storeID)
-            guard !avoidsFaults || (assessment.detectedFault ?? .none) == .none else { continue }
+            guard !avoidsFaults || assessment.detectedFault.map({ $0 == MechanicalFaultSeverity.none }) ?? true else { continue }
             let assessedCondition = assessment.condition.estimatedProfile
             let fixed = listing.fee + listing.shippingCost
             let predictedRetail = predictedSourcingRetail(
