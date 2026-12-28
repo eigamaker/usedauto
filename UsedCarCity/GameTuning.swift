@@ -59,6 +59,11 @@ enum GameTuning {
         static let sellerFacilityMultiplier = (serviceWorkshop: 1.24, corporateDesk: 1.42, importLounge: 1.18)
     }
 
+    enum Competition {
+        /// 競合が出店先と閉店する店を選ぶ点数。同じ地区にほかの競合が1店あるごとに、この割合だけ点数が割り引かれる。
+        static let crowdingPerRivalStore = 0.35
+    }
+
     enum Closing {
         /// 商談の進め方ごとの値引きと、成約率の土台。店員は holdPrice を使う。
         static let strategyDiscountRate: (holdPrice: Double, smallDiscount: Double, closeDeal: Double) = (0, 0.03, 0.07)

@@ -250,8 +250,10 @@ extension GameEngine {
         if turn >= 40 && turn % 44 == 0 {
             let candidates = competitors.indices.flatMap { companyIndex in
                 competitors[companyIndex].plotIDs.map { (companyIndex, $0) }
-            }.filter { companyIndex, _ in
+            }.filter { companyIndex, plotID in
+                // 競合が1店もない地区は、そこにいる店だけが伸びすぎるので、最後の1店は閉じない。
                 !competitors[companyIndex].isMarketEntrant && competitors[companyIndex].plotIDs.count > 1
+                    && otherCompetitorStores(besides: plotID) > 0
             }
             if let closing = candidates.min(by: { lhs, rhs in
                 guard let left = plot(id: lhs.1), let right = plot(id: rhs.1) else { return false }
@@ -842,6 +844,12 @@ extension GameEngine {
         notes.append(event.detail)
     }
 
+    /// 同じ地区にある、この区画のほかの競合の店数。
+    private func otherCompetitorStores(besides plotID: Int) -> Int {
+        guard let kind = plot(id: plotID)?.district else { return 0 }
+        return competitors.flatMap(\.plotIDs).filter { $0 != plotID && plot(id: $0)?.district == kind }.count
+    }
+
     private func competitorPlotScore(company: Competitor, plot: LandPlot) -> Double {
         let district = district(for: plot)
         let categoryDemand = district.demands[company.category] ?? 0.65
@@ -855,7 +863,8 @@ extension GameEngine {
             strategyFit = [.emerging, .suburb, .highway].contains(plot.district) ? 1.30 : 0.92
         }
         let affordability = max(0.55, 1.30 - Double(plot.price) / Double(max(1, company.cash)))
-        return profitabilityScore(for: plot) * categoryDemand * strategyFit * affordability
+        let crowding = 1 + Double(otherCompetitorStores(besides: plot.id)) * GameTuning.Competition.crowdingPerRivalStore
+        return profitabilityScore(for: plot) * categoryDemand * strategyFit * affordability / crowding
     }
 
     func addCompetitorInventory(
