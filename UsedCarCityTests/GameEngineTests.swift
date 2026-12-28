@@ -6657,6 +6657,44 @@ final class GameEngineTests: XCTestCase {
         } == true)
     }
 
+    /// 希少旧車は、指示で車種を指定したときだけ、社員が入札する。同じ出品で比べる。
+    func testStaffBidOnRareClassicsOnlyWhenTheInstructionNamesTheModel() throws {
+        let classic = try XCTUnwrap(VehicleCatalog.rareClassics.first { $0.collectorRarity == .rare })
+        func bids(naming models: Set<String>) throws -> Bool {
+            let game = GameEngine()
+            game.resetGame()
+            startPlayableGame(game, simulationSeed: 1)
+            game.cash = 100_000
+            let storeID = game.stores[0].id
+            game.stores[0].employees = [StoreEmployee(
+                name: "旧車バイヤー", salesSkill: 50, procurementSkill: 99, serviceSkill: 50,
+                monthlySalary: 55, assignment: .procurement
+            )]
+            game.stores[0].procurementControlMode = .employee
+            game.stores[0].inventory = []
+            game.purchaseCases = []
+            game.networkAuctionListings = []
+            // 社員が見つけられるかは年式と走行距離で変わるので、少しずつ違う車を並べる。
+            game.auctionListings = (0..<12).map { offset in
+                AuctionListing(
+                    id: UUID(), lane: .premium, modelID: classic.id, category: classic.category,
+                    modelYear: game.year - 30 - offset, mileage: 40_000 + offset * 3_500, quality: 0.8,
+                    condition: VehicleConditionProfile(exterior: 80, interior: 80, mechanical: 80), fault: .none,
+                    reservePrice: 100, marketPrice: 200, seller: "テスト", createdTurn: game.turn
+                )
+            }
+            let instructionID = try XCTUnwrap(game.createProcurementInstruction(
+                storeID: storeID, totalBudget: 10_000, minimumGrossProfit: 0,
+                categories: [classic.category], modelIDs: models
+            ))
+            game.advanceWeek()
+            return game.lastReport?.procurement.contains { $0.instructionID == instructionID && $0.reserved > 0 } ?? false
+        }
+
+        XCTAssertFalse(try bids(naming: []))
+        XCTAssertTrue(try bids(naming: [classic.id]))
+    }
+
     func testMinimumGrossProfitRejectsImportedAuctionAboveActualRetailCeiling() throws {
         func runInstruction(
             seed: Int, minimumGrossProfit: Int, prices: (Int) -> (reserve: Int, market: Int)

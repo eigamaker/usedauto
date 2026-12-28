@@ -781,6 +781,13 @@ extension GameEngine {
         var online: [UUID: BidEstimate] = [:]
     }
 
+    /// 希少旧車は、指示で車種を指定されたときだけ入札する。ふつうの客は予算が合わず買わないうえ、
+    /// 仕入れ担当は旧車を業者オークションへ出さないので、任せきりの店では資金と展示枠をふさぎ続ける。
+    private func staffMayBid(on modelID: String, category: VehicleCategory, for instruction: ProcurementInstruction) -> Bool {
+        guard instruction.matches(category: category, modelID: modelID) else { return false }
+        return VehicleCatalog.entry(id: modelID)?.isRareClassic != true || instruction.modelIDs.contains(modelID)
+    }
+
     private func automaticProcurementCandidate(
         for instruction: ProcurementInstruction,
         estimates: inout ProcurementEstimates,
@@ -824,7 +831,7 @@ extension GameEngine {
 
         let avoidsFaults = avoidsFaultyVehicles(at: store)
         for listing in auctionListings where !venueBids.contains(listing.id) {
-            guard !avoidsFaults || listing.fault == .none, instruction.matches(category: listing.category, modelID: listing.modelID),
+            guard !avoidsFaults || listing.fault == .none, staffMayBid(on: listing.modelID, category: listing.category, for: instruction),
                   transactionWorkEffort(for: listing.category) <= maximumWorkEffort else { continue }
             let seed = listing.modelYear * 19 + listing.mileage / 500 + categoryIndex(listing.category) * 43
             guard marketRoll(seed: seed + store.plotID * 113 + turn * 307) < visibility else { continue }
@@ -867,7 +874,7 @@ extension GameEngine {
         }
 
         for listing in networkAuctionListings where !onlineBids.contains(listing.id) {
-            guard instruction.matches(category: listing.category, modelID: listing.modelID),
+            guard staffMayBid(on: listing.modelID, category: listing.category, for: instruction),
                   transactionWorkEffort(for: listing.category) <= maximumWorkEffort else { continue }
             let seed = listing.modelYear * 17 + listing.mileage / 500 + categoryIndex(listing.category) * 61
             guard marketRoll(seed: seed + store.plotID * 127 + turn * 313) < visibility else { continue }
