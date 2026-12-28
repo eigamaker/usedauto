@@ -102,7 +102,7 @@ enum GameTuning {
         static let agedStockMaximumPenalty = 0.12
 
         /// 店員の能力がもっとも低いときと高いときの増減。
-        static let salespersonEffect = (low: -0.12, high: 0.06)
+        static let salespersonEffect = (low: -0.07, high: 0.10)
         static let alternativeProposalEffect = (low: -0.06, high: 0.09)
 
         // 見込みだけで使う成約率。
