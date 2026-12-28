@@ -271,7 +271,7 @@ enum GameTuning {
             kidsSpace: 480, corporateDesk: 650, importLounge: 900, serviceWorkshop: 950, customWorkshop: 1_400
         )
         static let facilityMonthlyCost = (
-            kidsSpace: 18, corporateDesk: 24, importLounge: 36, serviceWorkshop: 34, customWorkshop: 48
+            kidsSpace: 18, corporateDesk: 24, importLounge: 36, serviceWorkshop: 82, customWorkshop: 48
         )
         /// 改装費は、新しい店と今の店の建設費の差に対する百分率。最低額がある。
         static let renovationPercentOfBuildCostGap = 45
