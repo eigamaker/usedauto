@@ -147,7 +147,7 @@ final class GrowthStrategySimulationTests: XCTestCase {
         let handover = GrowthStrategyRunner.handoverTurn
         let owner = run(.none)
         let staff = run(.delegated) { game in
-            // 週の初めに、直前の週の売り方を見る。社長が売れば「店頭販売」、出品すれば「AA出品」が混ざる。
+            // 週の初めに、直前の週の売り方を見る。社長が売れば「店頭販売」が混ざる。「AA出品」は、仕入れ担当が出した売れ残り。
             guard game.turn > handover, let store = game.stores.first else { return }
             for case .sale(_, _, _, _, _, _, _, _, _, let detail) in game.lastReport?.vehicleTransactions ?? [] {
                 channels.insert(detail.channel)
@@ -158,7 +158,7 @@ final class GrowthStrategySimulationTests: XCTestCase {
         }
         XCTAssertEqual(staff.weeks.prefix(handover).map(\.text), owner.weeks.prefix(handover).map(\.text))
         XCTAssertNotEqual(staff.weeks.map(\.text), owner.weeks.map(\.text))
-        XCTAssertEqual(channels, ["営業担当販売"])
+        XCTAssertEqual(channels.subtracting(["AA出品"]), ["営業担当販売"])
         XCTAssertEqual(staff.run.investments, [])
         XCTAssertEqual(staff.run.managers, [])
         XCTAssertGreaterThan(staff.run.yearly[0].personnel, owner.run.yearly[0].personnel)

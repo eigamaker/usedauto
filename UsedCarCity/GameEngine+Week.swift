@@ -231,12 +231,12 @@ extension GameEngine {
         generateCorporateOpportunities()
         unlockFinanceDetails(notes: &notes)
         recalculateAssets()
-        companyValue = max(0, cash + finance.landAssets + finance.buildingAssets + finance.inventoryAssets - debt + max(0, operatingProfit * 18))
+        companyValue = assessedCompanyValue(latestProfit: operatingProfit)
         recordCareerProgress(year: reportYear, sales: totalSales, revenue: revenue, operatingProfit: operatingProfit)
         let cashBeforeMilestones = cash
         let achievedMilestones = evaluateMilestones(notes: &notes)
         cashChange += cash - cashBeforeMilestones
-        companyValue = max(0, cash + finance.landAssets + finance.buildingAssets + finance.inventoryAssets - debt + max(0, operatingProfit * 18))
+        companyValue = assessedCompanyValue(latestProfit: operatingProfit)
         if cash < -2_000 {
             financialDistressWeeks += 1
             notes.append("資金危機\(financialDistressWeeks)/2週。融資余力\(max(0, borrowingLimit - debt).currency)、在庫売却、店舗固定費を確認してください")

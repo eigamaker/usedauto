@@ -342,13 +342,13 @@ extension GameEngine {
         store.inventory.reduce(0) { $1.isInWorkshop || $1.isReserved ? $0 : $0 + $1.count }
     }
 
-    /// 品ぞろえの集客倍率。10台までは等倍で、増やすほど伸びは小さくなる（35台で約1.34倍、70台で約1.52倍）。
+    /// 品ぞろえの集客倍率。10台までは等倍で、増やすほど伸びは小さくなる（20台で約1.34倍、35台で約1.53倍）。
     private func assortmentAttraction(displayedStock count: Int) -> Double {
         1 + GameTuning.Visits.assortmentMaximumLift
             * (1 - exp(-Double(max(0, count - GameTuning.Visits.assortmentBaseStock)) / GameTuning.Visits.assortmentStockScale))
     }
 
-    /// 離れた地区の客に候補として見てもらえる度合い。30台を超えると広がり、60台で頭打ち。
+    /// 離れた地区の客に候補として見てもらえる度合い。15台を超えると広がり、45台で頭打ち。
     private func wideAreaReach(displayedStock count: Int) -> Double {
         GameTuning.Visits.wideAreaMaximumReach
             * min(1, Double(max(0, count - GameTuning.Visits.wideAreaStartStock)) / GameTuning.Visits.wideAreaStockSpan)
@@ -716,7 +716,11 @@ extension GameEngine {
             payroll: hired * (technician?.monthlySalary ?? 0),
             advertising: 0,
             interest: addedInterest(toFund: investment + Int(Double(addedUsualStock) * unitCost)),
-            consignmentLoss: Int((Double(addedUsualStock) * consignmentLossPerStockedCar).rounded()),
+            // 一般の客が減って売れなくなる車は、業者オークションへ出すとみる。
+            consignmentLoss: Int((
+                Double(addedUsualStock) * consignmentLossPerStockedCar
+                    + lostSales * GameTuning.InvestmentForecast.consignmentLossPerConsignedCar
+            ).rounded()),
             addedMonthlyGross: addedGross,
             commission: (planned.sales - now.sales) * sale.commission - lostSales * ordinarySale.commission,
             claims: (planned.sales - now.sales - lostSales) * claimCostPerSale,

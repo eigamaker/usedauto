@@ -130,6 +130,21 @@ struct GrowthYear: Codable, Equatable {
     /// 在庫のうち、故障を直さないまま店に置いている台数。工場に入っている車は含まない。
     var faultyStockWeeks = 0
     var visitors = 0
+    /// 来店のうち、買い替えに来た固定客と、専門の車を探す客。残りが一般の客。
+    var returningVisitors = 0
+    var specialtyVisitors = 0
+    /// 離れた地区から来る客の見込み（人）。客1人ずつの出どころはゲームに残らないので、店ごとの見込みを足す。
+    var wideAreaVisitors = 0.0
+    /// 創業店の地区で車を探す客の数と、そのうち創業店を選ぶ割合。週ごとの値の合計。平均は週数で割る。
+    var districtBuyers = 0
+    var foundingShare = 0.0
+    /// 地区ごとの、競合の店数。週末ごとの合計。
+    var rivalStoreWeeks: [String: Int] = [:]
+    /// 在庫のうち、改装を前提に仕入れた車、改装中の車、改装した車。
+    var projectStockWeeks = 0
+    /// 社員が仕入れた台数と、そのうち故障していた台数。
+    var staffPurchases = 0
+    var faultyStaffPurchases = 0
     /// 売れる車はあったのに、社長の工数が足りず対応できなかった客。
     var waiting = 0
     /// 店頭で売れた台数と粗利。業者オークションへの出品は含まない。
@@ -334,13 +349,14 @@ final class GrowthStrategyRunner {
                 runMonthlyOperations()
                 recordForecasts()
             }
-            let visitors = game.buyerLeads.count
+            let visitors = visitorCounts()
             let ownerWorks = !isDelegated
             if ownerWorks { owner.runWeek() }
             if plan == .specialty { runSpecialtyWorkshop() }
 
             let previousTurn = game.turn
             let consigned = game.auctionConsignments.count
+            let ownedBefore = Set(game.stores.flatMap(\.inventory).map(\.id))
             game.advanceWeek()
             guard game.turn == previousTurn + 1 else {
                 state.invariantViolations.append("週進行が turn \(previousTurn) で停止")
@@ -349,7 +365,8 @@ final class GrowthStrategyRunner {
             recordWeek()
             recordForecastResults()
             recordYear(
-                visitors: visitors, waiting: ownerWorks ? owner.waitingCustomers.last ?? 0 : 0, consigned: consigned
+                visitors: visitors, waiting: ownerWorks ? owner.waitingCustomers.last ?? 0 : 0, consigned: consigned,
+                ownedBefore: ownedBefore
             )
             Shared.validate(game: game, state: &state)
         }
@@ -392,7 +409,7 @@ final class GrowthStrategyRunner {
     private var isDelegated: Bool { plan == .delegated && game.turn >= Self.handoverTurn }
 
     /// 「社員まかせ」の月次の運営。プレイヤーがしないと社員が動かないこと（欠員の補充と、オークションの仕入れ指示）だけをする。
-    /// 店頭買取の予算は毎週戻るので、触らなくてよい。店長がいないので、売れ残った車は出品されない。
+    /// 店頭買取の予算は毎週戻るので、触らなくてよい。店長がいないので、売れ残った車は仕入れ担当が4週ごとに出品する。
     private func delegateToStaff() {
         for store in game.stores where store.isOperational {
             for role in [EmployeeAssignment.sales, .procurement] {
@@ -831,7 +848,33 @@ final class GrowthStrategyRunner {
         openForecasts = []
     }
 
-    private func recordYear(visitors: Int, waiting: Int, consigned: Int) {
+    private struct VisitorCounts {
+        var all = 0
+        var returning = 0
+        var specialty = 0
+        var wideArea = 0.0
+        var districtBuyers = 0
+        var foundingShare = 0.0
+    }
+
+    /// その週の営業が始まる前の来店。ゲームの値を読むだけなので、進み方は変わらない。
+    private func visitorCounts() -> VisitorCounts {
+        var counts = VisitorCounts(
+            all: game.buyerLeads.count,
+            returning: game.buyerLeads.filter(\.isReturning).count,
+            specialty: game.buyerLeads.filter { !$0.isReturning && $0.desiredProductKind.isNiche }.count,
+            wideArea: game.stores.reduce(0) { $0 + (game.assortmentDraw(for: $1)?.wideAreaVisitors ?? 0) }
+        )
+        if let store = game.stores.first(where: { $0.id == foundingStoreID }),
+           let district = game.plot(id: store.plotID)?.district {
+            counts.districtBuyers = game.weeklyBuyerPool(in: district)
+            counts.foundingShare = game.marketShare(for: store)
+        }
+        return counts
+    }
+
+    /// `ownedBefore` は、社長の売買が終わり、社員が動く前の在庫。その後に増えた車を、社員のいる店では社員の仕入れと数える。
+    private func recordYear(visitors: VisitorCounts, waiting: Int, consigned: Int, ownedBefore: Set<UUID>) {
         guard let report = game.lastReport else { return }
         let year = (game.turn - 1) / 48 + 1
         if years.last?.year != year { years.append(GrowthYear(year: year)) }
@@ -842,9 +885,27 @@ final class GrowthStrategyRunner {
             entry.targetStockWeeks += OwnerOperations.targetStock(for: store.type)
             entry.faultyStockWeeks += store.inventory.filter { $0.fault != .none && !$0.isInWorkshop }
                 .reduce(0) { $0 + $1.count }
-            entry.consigned += store.managerActivities.filter { $0.duty == .clearStock && $0.turn == game.turn }.count
+            entry.projectStockWeeks += store.inventory.filter {
+                $0.productState.purpose != nil || $0.dispositionPlan.plannedProject != nil
+                    || $0.workshopProject.map { ![.basicService, .repair].contains($0.kind) } == true
+            }.reduce(0) { $0 + $1.count }
+            if store.headcount(.procurement) > 0 {
+                // ほかの店から移した車と、流札して戻った車は除く。どちらも仕入れてから4週以上たっている。
+                let arrived = store.inventory.filter { !ownedBefore.contains($0.id) && game.inventoryAgeWeeks(for: $0) < 4 }
+                entry.staffPurchases += arrived.reduce(0) { $0 + $1.count }
+                entry.faultyStaffPurchases += arrived.filter { $0.fault != .none }.reduce(0) { $0 + $1.count }
+            }
         }
-        entry.visitors += visitors
+        for plotID in game.competitors.flatMap(\.plotIDs) {
+            guard let district = game.plot(id: plotID)?.district else { continue }
+            entry.rivalStoreWeeks[district.name, default: 0] += 1
+        }
+        entry.visitors += visitors.all
+        entry.returningVisitors += visitors.returning
+        entry.specialtyVisitors += visitors.specialty
+        entry.wideAreaVisitors += visitors.wideArea
+        entry.districtBuyers += visitors.districtBuyers
+        entry.foundingShare += visitors.foundingShare
         entry.waiting += waiting
         entry.consigned += consigned
         for transaction in report.vehicleTransactions {
@@ -1032,6 +1093,7 @@ extension GrowthStrategyReport {
             }
         }
 
+        lines += visitorLines(plans)
         lines += delegationLines()
         lines += [
             "",
@@ -1154,6 +1216,44 @@ extension GrowthStrategyReport {
                 cell { Double($0.maximumDebt) }
             ]
             lines.append("| " + cells.joined(separator: " | ") + " |")
+        }
+        return lines
+    }
+
+    /// 来店が増減した理由と、在庫の中身。見積もりが外れたとき、どこがずれたのかを見る。
+    private func visitorLines(_ plans: [GrowthPlan]) -> [String] {
+        var lines = [
+            "",
+            "## 来店と競合、在庫の中身",
+            "",
+            "検証どうしの中央値。来店と仕入れは1か月あたり、競合の店数と台数は平均。競合の店数は、創業した地区と全地区の合計。",
+            "他地区からの来店は、店ごとの見込みの合計。固定客と専門の客は、実際に来た数。社員の仕入れには、担当者を雇う前に落札した車が少し混じる。",
+            "",
+            "| 型 | 年 | 地区で車を探す客 | 創業店を選ぶ割合 | 競合の店数（地区／全体） | 来店 | 固定客 | 専門の客 | 他地区から | 平均在庫 | 改装の車 | 社員の仕入れ | うち故障車 |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+        ]
+        for plan in plans {
+            for number in 1...years {
+                let entries = runs.filter { $0.plan == plan }.flatMap { run in
+                    run.yearly.filter { $0.year == number }.map { (year: $0, district: run.foundingDistrict) }
+                }
+                guard !entries.isEmpty else { continue }
+                func median(_ format: String = "%.1f", _ value: (GrowthYear) -> Double) -> String {
+                    String(format: format, Self.median(entries.map { value($0.year) }))
+                }
+                let local = Self.median(entries.map { $0.year.average($0.year.rivalStoreWeeks[$0.district, default: 0]) })
+                let cells = [
+                    plan.displayName, "\(number)", median { $0.monthly($0.districtBuyers) },
+                    median { $0.weeks == 0 ? 0 : $0.foundingShare / Double($0.weeks) * 100 } + "%",
+                    String(format: "%.1f", local) + "／" + median { $0.average($0.rivalStoreWeeks.values.reduce(0, +)) },
+                    median { $0.monthly($0.visitors) }, median { $0.monthly($0.returningVisitors) },
+                    median { $0.monthly($0.specialtyVisitors) },
+                    median { $0.weeks == 0 ? 0 : $0.wideAreaVisitors * 4 / Double($0.weeks) },
+                    median { $0.average($0.stockWeeks) }, median { $0.average($0.projectStockWeeks) },
+                    median { $0.monthly($0.staffPurchases) }, median("%.2f") { $0.monthly($0.faultyStaffPurchases) }
+                ]
+                lines.append("| " + cells.joined(separator: " | ") + " |")
+            }
         }
         return lines
     }

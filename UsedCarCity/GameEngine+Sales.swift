@@ -1623,7 +1623,7 @@ extension GameEngine {
         case .basicService: (GameTuning.Specialty.orderMaterialRate.basicService, 1)
         case .repair: (GameTuning.Specialty.orderMaterialRate.repair, 3)
         }
-        // 旧車は相場の開きが大きいので、作業の見積もりは900万円の車を上限にする。
+        // 旧車は相場の開きが大きいので、作業の見積もりは決まった価格の車を上限にする。
         let quotedPrice = model.isRareClassic ? min(GameTuning.Specialty.orderClassicPriceLimit, model.referenceRetailPrice) : model.referenceRetailPrice
         let materialCost = max(GameTuning.Specialty.orderMinimumMaterialCost, Int(Double(quotedPrice) * rateAndWork.0 * grade.costMultiplier))
         let state = kind.productState ?? .stock
@@ -1635,7 +1635,10 @@ extension GameEngine {
             productKind: productKind
         )
         let readiness = specialtyReadiness(for: store, productKind: productKind)
-        let trend = segmentWillingnessFactor(for: key, store: store, productState: state, grade: grade, ignoresTrends: ignoresTrends)
+        let trend = min(
+            GameTuning.Specialty.orderTrendMaximum,
+            segmentWillingnessFactor(for: key, store: store, productState: state, grade: grade, ignoresTrends: ignoresTrends)
+        )
         let revenue = max(
             materialCost + GameTuning.Specialty.orderMinimumGross,
             Int(Double(materialCost)
@@ -1682,7 +1685,7 @@ extension GameEngine {
             GameTuning.Specialty.orderWeeklyBase + weeklyBuyers
                 * max(GameTuning.Specialty.orderMinimumDemandShare, baseNicheDemandShare(for: productKind, in: district))
                 * readiness
-                * trend
+                * min(GameTuning.Specialty.orderTrendMaximum, trend)
                 * GameTuning.Specialty.orderDemandRate
                 * Double(tier + 1)
         )

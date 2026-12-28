@@ -55,9 +55,9 @@ final class GameEngine: ObservableObject {
     @Published var month = 1
     @Published var weekOfMonth = 1
     @Published var turn = 0
-    @Published var cash = 6_500
-    @Published var debt = 3_000
-    @Published var companyValue = 3_500
+    @Published var cash = GameTuning.StoreCosts.startingCash
+    @Published var debt = GameTuning.StoreCosts.startingDebt
+    @Published var companyValue = GameTuning.StoreCosts.startingCash - GameTuning.StoreCosts.startingDebt
     @Published var hasSaveData = false
     @Published var districts: [District] = []
     @Published var plots: [LandPlot] = []
@@ -462,9 +462,9 @@ final class GameEngine: ObservableObject {
     private func beginNewGame(simulationSeed: Int? = nil) {
         resetState(removeSave: true, simulationSeed: simulationSeed)
         hasStarted = true
-        cash = 6_500
-        debt = 3_000
-        companyValue = 3_500
+        cash = GameTuning.StoreCosts.startingCash
+        debt = GameTuning.StoreCosts.startingDebt
+        companyValue = GameTuning.StoreCosts.startingCash - GameTuning.StoreCosts.startingDebt
         tutorialStep = .chooseLocation
         tutorialPlotID = nil
         guide = GuideProgress()
@@ -501,7 +501,7 @@ final class GameEngine: ObservableObject {
 
     private func resetState(removeSave: Bool, simulationSeed requestedSeed: Int? = nil) {
         hasStarted = false
-        year = 2026; month = 1; weekOfMonth = 1; turn = 0; cash = 6_500; debt = 3_000; companyValue = 3_500
+        year = 2026; month = 1; weekOfMonth = 1; turn = 0; cash = GameTuning.StoreCosts.startingCash; debt = GameTuning.StoreCosts.startingDebt; companyValue = GameTuning.StoreCosts.startingCash - GameTuning.StoreCosts.startingDebt
         districts = Self.makeDistricts(); plots = Self.makePlots(); competitors = Self.makeCompetitors()
         stores = []; reports = []; monthlyReports = []; purchaseCases = []; customerCustomizationOrders = []; buyerLeads = []; cityEvents = []; auctionListings = []; bidReservations = []; auctionBidResults = []; networkAuctionListings = []; networkAuctionBidReservations = []; networkAuctionBidResults = []; procurementInstructions = []; competitorAuctionPurchases = []; inboundShipments = []; auctionConsignments = []; pendingCustomerClaims = []; regionalOperations = []; intercityShipments = []; corporateOpportunities = []
         segmentMarkets = [:]; segmentTrends = []; marketSignals = []; newspaperIssues = []; pendingVehicleTransactions = []; openSegmentWeek = [:]
@@ -889,7 +889,7 @@ final class GameEngine: ObservableObject {
 #if DEBUG
     /// 店員のそろった店、店長だけの店、誰もいない店を並べ、欠員と長期在庫も用意した3店舗。
     private func prepareManagerDemo() {
-        cash = 12_000
+        cash = 14_400
         for kind in [DistrictKind.highway, .station] {
             guard let plot = plots.first(where: { $0.district == kind && isAvailable($0.occupant) && $0.development == nil }) else { continue }
             _ = buildStore(on: plot, type: .small, mode: .lease, loanAmount: 20_000)

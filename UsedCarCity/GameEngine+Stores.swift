@@ -394,8 +394,8 @@ extension GameEngine {
     }
 
     /// 標準店を出したときの1か月の粗利の見込みを、家賃と店の維持費で割った値。1なら、この2つをちょうどまかなえる。
-    func profitabilityScore(for plot: LandPlot) -> Double {
-        let cost = Double(plot.monthlyRent + StoreType.standard.monthlyFixedCost)
+    func profitabilityScore(for plot: LandPlot, monthlyFixedCost: Int = StoreType.standard.monthlyFixedCost) -> Double {
+        let cost = Double(plot.monthlyRent + monthlyFixedCost)
         return expectedMonthlySales(for: plot) * 35 / max(1, cost)
     }
 
@@ -436,7 +436,7 @@ extension GameEngine {
         return weighted / Double(max(1, store.inventoryCount)) * store.reputation
     }
 
-    /// 月額広告0〜500で集客係数0.80〜1.60。広告投資の差が来客へ明確に表れる。
+    /// 月額広告0〜500で集客係数1.00〜1.80。広告投資の差が来客へ明確に表れる。
     func advertisingAttractionFactor(_ advertising: Int) -> Double {
         let effectiveAdvertising = Double(advertising) / economicCostMultipliers.advertising
         return GameTuning.Visits.attractionWithoutAdvertising

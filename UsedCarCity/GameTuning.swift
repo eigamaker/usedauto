@@ -16,16 +16,16 @@ enum GameTuning {
         /// 品ぞろえの集客。基準の台数までは等倍で、増やすほど伸びは小さくなる。
         static let assortmentMaximumLift = 0.60
         static let assortmentBaseStock = 10
-        static let assortmentStockScale: Double = 30
+        static let assortmentStockScale: Double = 12
         /// 離れた地区の客に見てもらえる度合い。この台数を超えると広がり、さらに wideAreaStockSpan 台で頭打ち。
         static let wideAreaMaximumReach = 0.22
-        static let wideAreaStartStock = 30
+        static let wideAreaStartStock = 15
         static let wideAreaStockSpan: Double = 30
         /// 店の価格水準が1上がったときに、選ばれる度合いが下がる幅。
         static let priceSensitivity = 1.35
 
         /// 広告なしの集客係数と、広告で増える上限。月にこの金額（万円）で上限に届く。
-        static let attractionWithoutAdvertising = 0.80
+        static let attractionWithoutAdvertising = 1.00
         static let advertisingMaximumLift = 0.80
         static let monthlyAdvertisingForMaximumLift: Double = 500
         static let liftPerFacility = 0.06
@@ -57,6 +57,15 @@ enum GameTuning {
         static let buyerFacilityMultiplier = (kidsSpace: 1.18, corporateDesk: 1.22, importLounge: 1.18)
         static let sellerPriorityCategoryMultiplier = (matching: 1.75, other: 0.35)
         static let sellerFacilityMultiplier = (serviceWorkshop: 1.24, corporateDesk: 1.42, importLounge: 1.18)
+    }
+
+    enum Competition {
+        /// 競合が出店先と閉店する店を選ぶ点数。同じ地区にほかの競合が1店あるごとに、この割合だけ点数が割り引かれる。
+        static let crowdingPerRivalStore = 0.35
+        /// 競合が1店を出す費用（土地代を除く）と、区画の採算を比べるときの月の固定費。
+        /// プレイヤーの標準店の費用を変えても、競合の出店の判断が変わらないように分けている。
+        static let storeOpeningCost = 5_200
+        static let assumedMonthlyFixedCost = 220
     }
 
     enum Closing {
@@ -97,7 +106,7 @@ enum GameTuning {
         static let agedStockMaximumPenalty = 0.12
 
         /// 店員の能力がもっとも低いときと高いときの増減。
-        static let salespersonEffect = (low: -0.12, high: 0.06)
+        static let salespersonEffect = (low: -0.07, high: 0.10)
         static let alternativeProposalEffect = (low: -0.06, high: 0.09)
 
         // 見込みだけで使う成約率。
@@ -210,6 +219,8 @@ enum GameTuning {
         static let stockFillRate = 0.63
         /// 在庫1台を1か月持つごとに、売れ残りの出品で失う額。社長が売買した年の中央値。
         static let consignmentLossPerStockedCar = 8.4
+        /// 出品した車1台ごとの損。3回目の長期検証（2026-12-28）の、何も広げない型、大型化、固定客の年の中央値。
+        static let consignmentLossPerConsignedCar = 53.0
         /// 社長が売るときの値引き。商談で選べる3つ（0%、3%、7%）の真ん中とみる。社員は値引きをしない。
         static let ownerDiscountRate = Closing.strategyDiscountRate.smallDiscount
         /// 店頭で1台売るごとのクレーム費。店で買い取った車は、隠れた問題の出やすさと補償の割合から平均4.8万円。
@@ -217,24 +228,32 @@ enum GameTuning {
         static let claimCostPerSale = 2.4
     }
 
+    /// 企業価値のうち、もうける力の分。直近の週の営業利益の平均に、倍率を掛ける。
+    enum CompanyValue {
+        static let averagedWeeks = 12
+        static let weeklyProfitMultiple = 18
+    }
+
     enum Payroll {
         /// 給料の型ごとの、相場に対する月給の割合と、粗利に対する歩合の百分率。
-        static let planSalaryRate = (fixed: 1.0, balanced: 0.92, performance: 0.84)
-        static let planCommissionPercent = (fixed: 2, balanced: 4, performance: 8)
+        /// 1か月に売る粗利が約190万円を超える販売担当は月給重視型、下回る販売担当は成果型のほうが、店の費用が少ない。
+        static let planSalaryRate = (fixed: 1.1, balanced: 0.92, performance: 0.74)
+        static let planCommissionPercent = (fixed: 10, balanced: 12, performance: 14)
         /// 店長の月の手当。統率が開始点を超えた分を割って足す。
-        static let managerBaseAllowance = 5
+        /// 店長1人の月の費用が、一般の社員の給料を下げる前とほぼ同じになる額。
+        static let managerBaseAllowance = 80
         static let managerAllowanceStartSkill = 40
         static let managerAllowanceSkillDivisor = 4
 
         /// 能力から決まる月給の相場。いちばん高い能力、2番目、3つの平均を混ぜる。
         static let marketSalaryWeight = (best: 0.65, second: 0.20, average: 0.15)
-        static let marketSalaryBase: Double = 10
-        static let marketSalaryPerSkill = 0.95
+        static let marketSalaryBase: Double = 4
+        static let marketSalaryPerSkill = 0.18
         /// 1つの能力だけが飛び抜けた人の上乗せ。2番目との差がこの値を超えた分にかかる。
         static let specialistStartGap = 15
-        static let specialistPremiumPerSkill = 0.35
-        static let marketSalaryMinimum = 24
-        static let marketSalaryMaximum = 130
+        static let specialistPremiumPerSkill = 0.05
+        static let marketSalaryMinimum = 10
+        static let marketSalaryMaximum = 30
 
         /// 求人の給料が景気と物価で動く範囲。
         static let hiringWageMinimumMultiplier = 0.85
@@ -249,18 +268,22 @@ enum GameTuning {
     }
 
     enum StoreCosts {
-        static let buildCost = (small: 2400, standard: 5200, roadside: 9800)
-        static let monthlyFixedCost = (small: 105, standard: 220, roadside: 410)
+        /// 開始時の現金と借入。創業店を建てても仕入れの資金が残る額なので、建設費を変えるときは合わせて見直す。
+        static let startingCash = 7_700
+        static let startingDebt = 3_000
+        /// 改装費は建設費の差で決まるので、3種類の差を変えると大型化の費用も変わる。
+        static let buildCost = (small: 3600, standard: 6400, roadside: 11000)
+        static let monthlyFixedCost = (small: 105, standard: 125, roadside: 410)
         static let constructionMonths = (small: 1, standard: 2, roadside: 3)
         static let demolitionCost = (home: 40, villa: 60, commercialBuilding: 90, warehouseAndRoadside: 120, factory: 160)
         static let facilityInstallationCost = (
             kidsSpace: 480, corporateDesk: 650, importLounge: 900, serviceWorkshop: 950, customWorkshop: 1_400
         )
         static let facilityMonthlyCost = (
-            kidsSpace: 18, corporateDesk: 24, importLounge: 36, serviceWorkshop: 34, customWorkshop: 48
+            kidsSpace: 18, corporateDesk: 24, importLounge: 36, serviceWorkshop: 82, customWorkshop: 48
         )
         /// 改装費は、新しい店と今の店の建設費の差に対する百分率。最低額がある。
-        static let renovationPercentOfBuildCostGap = 65
+        static let renovationPercentOfBuildCostGap = 45
         static let renovationMinimumCost = 600
         /// 在庫セールの宣伝費。最低額と、展示できる台数1台ごとの額の、大きいほう。
         static let saleCampaignMinimumCost = (ten: 120, fifteen: 180, twenty: 260)
@@ -270,6 +293,12 @@ enum GameTuning {
         /// 店を閉めたとき、建物と設備の費用と、在庫の仕入れ値のうち、何割が戻るか。
         static let closingBuildingRecoveryTenths = 3
         static let closingInventoryRecoveryTenths = 8
+    }
+
+    /// 希少旧車の相場。株価の上げ下げに同じ割合で連動する。
+    enum ClassicMarket {
+        static let sensitivityToStocks = (rising: 1.0, falling: 1.0)
+        static let indexRange = 0.85...1.8
     }
 
     enum Specialty {
@@ -286,6 +315,8 @@ enum GameTuning {
         static let wheelchairCost = (rate: 0.40, minimum: 110)
         static let mobileSalesCost = (rate: 0.30, minimum: 90)
         static let kitchenCarCost = (rate: 0.60, minimum: 170)
+        /// 改装を前提にした車の仕入れを勧める上限。改装した車、改装中の車、改装を予定している車、希少旧車を合わせて数える。
+        static let projectStockLimit = 4
         /// 仕事ごとの工数。在庫の改造と、客の持ち込みの両方で使う。
         static let projectWork = (
             basicService: 5, refurbishment: 20, camper: 30, workCargo: 18, outdoor: 16,
@@ -315,14 +346,14 @@ enum GameTuning {
             classicRefurbishment: 0.32, refurbishment: 0.28, basicService: 0.06, repair: 0.18
         )
         static let orderRepairWork = 8
-        static let orderClassicPriceLimit = 900
+        static let orderClassicPriceLimit = 400
         /// 専門店の試算で、投資の回収を調べる月数。10年。
         static let paybackMonthLimit = 120
         static let orderMinimumMaterialCost = 20
         static let orderMinimumGross = 35
         /// 持ち込みの代金は材料費の何倍か。専門の準備度（0〜1）に応じて増える。
-        static let orderPriceMultiplier = 1.35
-        static let orderPriceMultiplierPerReadiness = 0.50
+        static let orderPriceMultiplier = 1.22
+        static let orderPriceMultiplierPerReadiness = 0.24
         /// 持ち込みの依頼が届き始める準備度と、専門の車の紹介が届き始める準備度。
         static let orderMinimumReadiness = 0.50
         static let referralMinimumReadiness = 0.50
@@ -331,6 +362,8 @@ enum GameTuning {
         static let orderWeeklyBase = 0.35
         static let orderMinimumDemandShare = 0.018
         static let orderDemandRate = 0.75
+        /// 流行で増える、持ち込みの件数と代金の倍率の上限。
+        static let orderTrendMaximum = 1.5
 
         /// 会社全体の技術のうち、それぞれの店で使える割合。
         static let companyExpertiseShare = 0.25
@@ -396,6 +429,13 @@ enum GameTuning {
     }
 
     enum StaffBuying {
+        /// 仕入れに使わず手元に残す額。全店の月の支出の、何週分か。
+        static let operatingReserveWeeks = 12
+        /// 店長のいない店で、仕入れ担当が業者オークションへ出す売れ残り。この週数を過ぎた車を、4週ごとにこの台数まで。
+        /// 出品は1台ごとに損が出るので、店頭で売れる見込みがほとんどなくなった車だけにする。
+        static let agedStockWeeks = 36
+        static let agedStockClearanceLimit = 1
+
         /// 店頭買取の標準の方針。1週間の予算と、1台の最低の粗利。
         static let storePurchaseWeeklyBudget = 1_000
         static let storePurchaseMinimumGross = 30

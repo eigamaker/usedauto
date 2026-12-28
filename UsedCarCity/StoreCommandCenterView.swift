@@ -1794,7 +1794,7 @@ private struct ProcurementInstructionPanel: View {
             if store.procurementControlMode == .employee {
                 Label("全店の仕入余力 \(game.automaticProcurementFunds.currency)", systemImage: "banknote")
                     .font(.subheadline.bold()).foregroundStyle(GameTheme.teal)
-                Text("運転資金6週分（約\(game.procurementOperatingReserve.currency)）と入札済みの金額を残し、店頭買取とAAで余力を分け合います。")
+                Text("運転資金\(GameTuning.StaffBuying.operatingReserveWeeks)週分（約\(game.procurementOperatingReserve.currency)）と入札済みの金額を残し、店頭買取とAAで余力を分け合います。")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -2347,8 +2347,8 @@ private struct DistrictMarketSharePanel: View {
                     MetricView(title: "品ぞろえの集客", value: "+\(Int((draw.localLift * 100).rounded()))%")
                     MetricView(title: "他地区から", value: String(format: "週%.1f人", draw.wideAreaVisitors))
                 }
-                Text(draw.displayedStock <= 30
-                     ? "展示が10台を超えると地区内の集客が伸び、30台を超えると他地区からも来店します。"
+                Text(draw.displayedStock <= GameTuning.Visits.wideAreaStartStock
+                     ? "展示が10台を超えると地区内の集客が伸び、\(GameTuning.Visits.wideAreaStartStock)台を超えると他地区からも来店します。"
                      : "展示台数を増やすほど集客は伸びますが、伸び方はだんだん小さくなります。")
                     .font(.caption).foregroundStyle(.secondary)
             }
