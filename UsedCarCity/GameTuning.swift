@@ -262,7 +262,7 @@ enum GameTuning {
 
     enum StoreCosts {
         static let buildCost = (small: 2400, standard: 5200, roadside: 9800)
-        static let monthlyFixedCost = (small: 105, standard: 220, roadside: 410)
+        static let monthlyFixedCost = (small: 105, standard: 125, roadside: 410)
         static let constructionMonths = (small: 1, standard: 2, roadside: 3)
         static let demolitionCost = (home: 40, villa: 60, commercialBuilding: 90, warehouseAndRoadside: 120, factory: 160)
         static let facilityInstallationCost = (
@@ -272,7 +272,7 @@ enum GameTuning {
             kidsSpace: 18, corporateDesk: 24, importLounge: 36, serviceWorkshop: 34, customWorkshop: 48
         )
         /// 改装費は、新しい店と今の店の建設費の差に対する百分率。最低額がある。
-        static let renovationPercentOfBuildCostGap = 65
+        static let renovationPercentOfBuildCostGap = 45
         static let renovationMinimumCost = 600
         /// 在庫セールの宣伝費。最低額と、展示できる台数1台ごとの額の、大きいほう。
         static let saleCampaignMinimumCost = (ten: 120, fifteen: 180, twenty: 260)
