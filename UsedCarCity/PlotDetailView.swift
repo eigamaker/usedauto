@@ -224,8 +224,8 @@ private struct CompetitorDetailCard: View {
                 let sales = competitor.flatMap { game.competitorFourWeekSales($0, in: plot.district) }
                 MetricView(
                     title: "推定月販",
-                    value: sales.map { "\($0.lowerBound)〜\($0.upperBound)台" } ?? "調査中",
-                    detail: sales == nil ? "1週間後に判明します" : "誤差±\(Int((game.competitorInformationErrorRate(for: game.leadResearchStoreID) * 100).rounded()))%"
+                    value: sales.map { "\($0.lowerBound)〜\($0.upperBound)台" } ?? "集計中",
+                    detail: sales == nil ? "1週間後に判明します" : "誤差±\(Int((GameTuning.MarketInformation.errorRate * 100).rounded()))%"
                 )
                 MetricView(title: "主力車種", value: competitor?.category.name ?? "不明")
             }

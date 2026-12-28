@@ -979,7 +979,7 @@ private struct RecruitingContent: View {
     @EnvironmentObject private var game: GameEngine
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "店員採用", subtitle: "販売・仕入・調査・整備の4能力と個別給与を比較")
+            SectionTitle(title: "店員採用", subtitle: "販売・仕入・整備の3能力と個別給与を比較")
             ForEach(game.stores) { store in
                 let candidate = game.employeeCandidates(for: store.id).first
                 HStack(spacing: 10) {

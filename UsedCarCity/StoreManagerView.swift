@@ -60,7 +60,6 @@ private struct ManagerProfile: View {
         [
             store.salesControlMode == .owner ? "販売" : nil,
             store.procurementControlMode == .owner && store.headcount(.procurement) > 0 ? "仕入" : nil,
-            store.researchControlMode == .owner && store.headcount(.research) > 0 ? "市場調査" : nil,
             store.serviceControlMode == .owner && store.headcount(.service) > 0 ? "整備" : nil
         ].compactMap { $0 }
     }
@@ -397,7 +396,7 @@ private struct NetworkStoreCard: View {
     let store: Store
 
     var body: some View {
-        let modes = [store.salesControlMode, store.procurementControlMode, store.researchControlMode, store.serviceControlMode]
+        let modes = [store.salesControlMode, store.procurementControlMode, store.serviceControlMode]
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 11) {
                 Image(decorative: store.type.storefront).resizable().scaledToFill()

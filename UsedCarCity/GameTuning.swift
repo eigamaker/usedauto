@@ -194,6 +194,15 @@ enum GameTuning {
     }
 
     /// 投資の試算で、自社の実績がまだ足りないときに使う目安。根拠は1回目の長期検証（2026-12-26の10シード、10年）。
+    /// 市場と競合について、プレイヤーに見せる推定の確かさ。
+    enum MarketInformation {
+        /// 地区の需要、競合の台数、投資の試算の誤差。
+        static let errorRate = 0.25
+        /// 流行が始まる何週前から、新聞に兆しが載るか。
+        static let trendSignalWeeks = 5
+        static let trendStartUncertaintyWeeks = 2
+    }
+
     enum InvestmentForecast {
         /// 実績に混ぜる目安の重み。何週分とみるか。
         static let guideBlendWeeks: Double = 4
@@ -217,7 +226,7 @@ enum GameTuning {
         static let managerAllowanceStartSkill = 40
         static let managerAllowanceSkillDivisor = 4
 
-        /// 能力から決まる月給の相場。いちばん高い能力、2番目、4つの平均を混ぜる。
+        /// 能力から決まる月給の相場。いちばん高い能力、2番目、3つの平均を混ぜる。
         static let marketSalaryWeight = (best: 0.65, second: 0.20, average: 0.15)
         static let marketSalaryBase: Double = 10
         static let marketSalaryPerSkill = 0.95
@@ -240,9 +249,9 @@ enum GameTuning {
     }
 
     enum StoreCosts {
-        static let buildCost = (small: 2400, standard: 5200, roadside: 9800, premium: 7200, service: 7600)
-        static let monthlyFixedCost = (small: 105, standard: 220, roadside: 410, premium: 330, service: 340)
-        static let constructionMonths = (small: 1, standardAndPremium: 2, roadsideAndService: 3)
+        static let buildCost = (small: 2400, standard: 5200, roadside: 9800)
+        static let monthlyFixedCost = (small: 105, standard: 220, roadside: 410)
+        static let constructionMonths = (small: 1, standard: 2, roadside: 3)
         static let demolitionCost = (home: 40, villa: 60, commercialBuilding: 90, warehouseAndRoadside: 120, factory: 160)
         static let facilityInstallationCost = (
             kidsSpace: 480, corporateDesk: 650, importLounge: 900, serviceWorkshop: 950, customWorkshop: 1_400
@@ -376,6 +385,14 @@ enum GameTuning {
         static let checkupWork = 1
         /// 提携工場へ回した車検で店に残る紹介料。
         static let referralFee = 2
+    }
+
+    /// 最後の採点。資産45点、評判10点、固定客10点、専門店10点、販売25点で100点。
+    enum Ending {
+        /// 固定客は全店で200組いると満点。
+        static let customersPerPoint = 20
+        /// 効果が出ている専門店のうち、いちばん高い認定Lv.で決まる。
+        static let specialtyPointsForTier = (first: 4, second: 7, third: 10)
     }
 
     enum StaffBuying {

@@ -412,9 +412,8 @@ extension StoreType {
     var cityAssetID: CityAssetID {
         switch self {
         case .small: .playerSmallDealer
-        case .standard, .premium: .playerMediumDealer
+        case .standard: .playerMediumDealer
         case .roadside: .playerLargeDealer
-        case .service: .playerServiceWorkshop
         }
     }
 
@@ -423,8 +422,6 @@ extension StoreType {
         case .small: 10
         case .standard: 13
         case .roadside: 14
-        case .premium: 16
-        case .service: 11
         }
     }
 }

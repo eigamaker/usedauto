@@ -1426,9 +1426,6 @@ private struct StoreTeamPanel: View {
             .filter { $0.assignment == .procurement }
             .reduce(0) { $0 + $1.weeklyWorkCapacity }
     }
-    private var employeeResearchCapacity: Int {
-        store.employees.filter { $0.assignment == .research }.reduce(0) { $0 + $1.weeklyWorkCapacity }
-    }
     private var employeeServiceCapacity: Int {
         store.employees.filter { $0.assignment == .service }.reduce(0) { $0 + $1.weeklyWorkCapacity }
     }
@@ -1468,7 +1465,6 @@ private struct StoreTeamPanel: View {
                 SectionTitle(title: "業務の実行状況", subtitle: "設定は経営ページで変更します")
                 OperationStatusRow(title: "販売", icon: "person.line.dotted.person.fill", mode: store.salesControlMode, employees: store.employees.filter { $0.assignment == .sales })
                 OperationStatusRow(title: "仕入", icon: "car.badge.gearshape", mode: store.procurementControlMode, employees: store.employees.filter { $0.assignment == .procurement })
-                OperationStatusRow(title: "市場調査", icon: "chart.line.uptrend.xyaxis", mode: store.researchControlMode, employees: store.employees.filter { $0.assignment == .research })
                 OperationStatusRow(title: "整備", icon: "wrench.and.screwdriver.fill", mode: store.serviceControlMode, employees: store.employees.filter { $0.assignment == .service })
             }
             .gameCard()
@@ -1484,7 +1480,6 @@ private struct StoreTeamPanel: View {
                 HStack {
                     MetricView(title: "販売", value: "\(employeeSalesCapacity)")
                     MetricView(title: "仕入", value: "\(employeeProcurementCapacity)")
-                    MetricView(title: "調査", value: "\(employeeResearchCapacity)")
                     MetricView(title: "整備", value: "\(employeeServiceCapacity)")
                 }
                 Text("販売・店舗買取・AA入札は軽／コンパクト1、その他2工数。下取り商談はさらに1工数。オーナー工数は全店舗で共有し、店長のいない2店目以降は1店につき週\(GameEngine.oversightEffortPerStore)工数を見回りに使います。")
@@ -1519,7 +1514,7 @@ private struct StoreTeamPanel: View {
                 MetricView(title: "在籍", value: "\(store.staff)名")
                 MetricView(title: "月額給与", value: store.employeeMonthlyPayroll.currency)
                 MetricView(title: "オーナー残り", value: "\(game.ownerRemainingWorkEffort)工数")
-                MetricView(title: "社員総工数", value: "\(employeeSalesCapacity + employeeProcurementCapacity + employeeResearchCapacity + employeeServiceCapacity)")
+                MetricView(title: "社員総工数", value: "\(employeeSalesCapacity + employeeProcurementCapacity + employeeServiceCapacity)")
             }
             Text("店員の名前の下にある担当欄で、任せる仕事を選べます。")
                 .font(.caption)
@@ -1582,7 +1577,6 @@ private struct StoreTeamPanel: View {
                             .foregroundStyle(GameTheme.orange)
                         AbilityBar(name: "販売", value: employee.salesSkill, color: .blue)
                         AbilityBar(name: "仕入", value: employee.procurementSkill, color: .purple)
-                        AbilityBar(name: "調査", value: employee.researchSkill, color: .indigo)
                         AbilityBar(name: "査定・整備", value: employee.serviceSkill, color: GameTheme.teal)
                         AbilityBar(name: "統率", value: employee.managementSkill, color: GameTheme.orange)
                         HStack {
@@ -1608,7 +1602,7 @@ private struct StoreTeamPanel: View {
 
     private var hiring: some View {
         VStack(alignment: .leading, spacing: 11) {
-            SectionTitle(title: "今週の店員候補", subtitle: "販売・仕入・調査・整備の専門家を毎週各1人以上紹介")
+            SectionTitle(title: "今週の店員候補", subtitle: "販売・仕入・整備の専門家を毎週各1人以上紹介")
             if employeeCandidates.isEmpty {
                 Label("現在紹介できる候補者はいません", systemImage: "person.crop.circle.badge.clock")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -1622,7 +1616,7 @@ private struct StoreTeamPanel: View {
                         )
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(employee.name)・\(employee.specialtyName)・\(employee.rankName)").font(.subheadline.bold())
-                            Text("販売\(employee.salesSkill) 仕入\(employee.procurementSkill) 調査\(employee.researchSkill) 査定・整備\(employee.serviceSkill) 統率\(employee.managementSkill)")
+                            Text("販売\(employee.salesSkill) 仕入\(employee.procurementSkill) 査定・整備\(employee.serviceSkill) 統率\(employee.managementSkill)")
                                 .font(.caption2).foregroundStyle(.secondary)
                             Text("\(employee.compensationType.name)・月給\(employee.monthlySalary.currency)\(employee.commissionRate > 0 ? "＋成約粗利\(employee.commissionRate)%" : "")")
                                 .font(.caption2).foregroundStyle(.secondary)
@@ -1647,7 +1641,6 @@ private struct StoreTeamPanel: View {
         switch focus {
         case .sales: employee.salesSkill
         case .procurement: employee.procurementSkill
-        case .research: employee.researchSkill
         case .service: employee.serviceSkill
         case .management: employee.managementSkill
         }
@@ -1663,8 +1656,6 @@ private struct StoreTeamPanel: View {
             let discovery = Int((game.procurementDiscoveryRate(for: employee) * 100).rounded())
             let reserve = Int((game.procurementReserveRate(for: employee) * 100).rounded())
             return "週\(employee.weeklyWorkCapacity)工数・案件発見率 \(discovery)%・買取交渉 \(close >= 0 ? "+" : "")\(close)pt。売値を約\(reserve)%低く見積もります。"
-        case .research:
-            return "週\(employee.weeklyWorkCapacity)工数・調査キューを処理し予測と分析を更新"
         case .service:
             return "週\(employee.weeklyWorkCapacity)工数・固定客の車検と点検・機関判定・修理原価を最大\(game.employeeServiceCostDiscount(for: store.id))%削減"
         case .manager:
@@ -2095,7 +2086,6 @@ private struct OperationControlCard: View {
             SectionTitle(title: "業務の運用", subtitle: "店舗方針を誰が実行するか指定します")
             modeRow("販売", icon: "person.line.dotted.person.fill", keyPath: \.salesControlMode)
             modeRow("仕入", icon: "car.badge.gearshape", keyPath: \.procurementControlMode)
-            modeRow("市場調査", icon: "chart.line.uptrend.xyaxis", keyPath: \.researchControlMode)
             modeRow("整備", icon: "wrench.and.screwdriver.fill", keyPath: \.serviceControlMode)
         }
         .gameCard()
@@ -2132,7 +2122,6 @@ private struct OperationControlCard: View {
 
 private enum MarketSection: String, CaseIterable, Identifiable {
     case district = "地区"
-    case research = "調査"
     case procurement = "仕入れ"
     case vehicles = "車両"
 
@@ -2159,78 +2148,12 @@ private struct MarketPanel: View {
                 DistrictSpecialtyPanel(store: store, district: plot.district)
                 DistrictMarketSharePanel(store: store, plot: plot)
                 MarketConditionsPanel(store: store, plot: plot, campaign: campaign)
-            case .research:
-                ResearchOperationsPanel(store: store)
             case .procurement:
                 ProcurementPanel(store: store, plot: plot)
             case .vehicles:
                 VehicleCatalogPanel(store: store, district: plot.district)
             }
         }
-    }
-}
-
-private struct ResearchOperationsPanel: View {
-    @EnvironmentObject private var game: GameEngine
-    let store: Store
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                SectionTitle(title: "調査キュー", subtitle: "未完の調査は翌週へ持ち越します")
-                Spacer()
-                Menu("調査を追加") {
-                    ForEach(ResearchWorkKind.allCases.filter { $0 != .competitorAnalysis }) { kind in
-                        Button("\(kind.name)・\(kind.requiredEffort)工数") {
-                            _ = game.enqueueResearchWork(storeID: store.id, kind: kind)
-                        }
-                    }
-                    Menu("競合分析・5工数") {
-                        ForEach(game.competitors) { competitor in
-                            Button(competitor.name) {
-                                _ = game.enqueueResearchWork(storeID: store.id, kind: .competitorAnalysis, targetName: competitor.name)
-                            }
-                        }
-                    }
-                }
-                .disabled(!store.employees.contains(where: { $0.assignment == .research }))
-            }
-            if store.researchWorkOrders.isEmpty {
-                Text("調査案件はありません。社員運用ではイベント予測、自店舗分析、広告分析を定期実行します。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(store.researchWorkOrders) { order in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(order.kind.name).font(.caption.bold())
-                            Text("残り\(order.remainingEffort)/\(order.requiredEffort)工数・優先\(order.priority)\(order.repeats ? "・定期" : "")")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button { game.setResearchWorkPriority(storeID: store.id, orderID: order.id, priority: order.priority + 10) } label: { Image(systemName: "arrow.up.circle") }
-                        Button { game.setResearchWorkPriority(storeID: store.id, orderID: order.id, priority: order.priority - 10) } label: { Image(systemName: "arrow.down.circle") }
-                        Button(role: .destructive) { game.cancelResearchWork(storeID: store.id, orderID: order.id) } label: { Image(systemName: "xmark.circle") }
-                    }
-                }
-            }
-            if !store.researchReports.isEmpty {
-                Divider()
-                ForEach(store.researchReports.sorted(by: { $0.completedTurn > $1.completedTurn }).prefix(6)) { report in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(report.kind.name)・精度\(report.accuracyPercent)%").font(.caption.bold())
-                        Text(report.summary).font(.caption2).foregroundStyle(.secondary)
-                        ForEach(report.payload.detailLines, id: \.self) { line in
-                            Text(line).font(.caption2).foregroundStyle(GameTheme.ink.opacity(0.72))
-                        }
-                        Text(report.expiresTurn >= game.turn ? "有効：\(report.expiresTurn + 1)週目まで" : "情報が古くなっています")
-                            .font(.caption2)
-                            .foregroundStyle(report.expiresTurn >= game.turn ? GameTheme.teal : GameTheme.orange)
-                    }
-                }
-            }
-        }
-        .gameCard()
     }
 }
 
@@ -2725,7 +2648,6 @@ private struct CatalogVehicleRow: View {
 
     private var marketIndex: Double { game.catalogMarketIndex(for: model, in: district) }
     private var trend: Int { game.catalogPriceTrendPercent(for: model, in: district) }
-    private var hasResearcher: Bool { game.hasMarketResearcher(storeID: store.id) }
     private var color: Color { marketIndex >= 1.12 ? GameTheme.teal : marketIndex >= 0.82 ? .blue : GameTheme.orange }
     private var powertrainColor: Color {
         switch model.powertrain {
@@ -2766,13 +2688,11 @@ private struct CatalogVehicleRow: View {
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if hasResearcher {
-                    VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: 2) {
                     Label(status, systemImage: trend >= 0 ? "arrow.up.right" : "arrow.down.right")
                         .font(.caption2.bold()).foregroundStyle(color)
                     Text("価格 \(trend >= 0 ? "+" : "")\(trend)%")
                         .font(.caption2.bold().monospacedDigit()).foregroundStyle(.secondary)
-                    }
                 }
             }
             HStack(spacing: 6) {
@@ -2787,10 +2707,8 @@ private struct CatalogVehicleRow: View {
             }
             HStack {
                 ProposalMetric(title: "新車販売価格", value: model.referenceRetailPrice.currency)
-                if hasResearcher {
-                    ProposalMetric(title: "仕入価格相場", value: game.catalogWholesalePrice(for: model, in: district).currency)
-                    ProposalMetric(title: "販売価格相場", value: game.catalogRetailPrice(for: model, in: district).currency)
-                }
+                ProposalMetric(title: "仕入価格相場", value: game.catalogWholesalePrice(for: model, in: district).currency)
+                ProposalMetric(title: "販売価格相場", value: game.catalogRetailPrice(for: model, in: district).currency)
             }
             if model.launchTurn > 0 {
                 Label("中古流通量 \(Int(game.usedMarketSupplyFactor(for: model) * 100))%（発売から\(max(0, game.turn - model.launchTurn))週）", systemImage: "arrow.triangle.2.circlepath")
@@ -2875,7 +2793,7 @@ private struct StoreFinancePanel: View {
                     Text("広告予算  \(Int(budget).currency)/月").font(.subheadline.bold())
                 }
                 .id("budget-\(store.id)")
-                Text("広告で販売客と買取客を呼び込みます。調査担当の広告分析は広告を出した分だけに効きます。")
+                Text("広告で販売客と買取客を呼び込みます。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Divider()

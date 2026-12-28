@@ -236,7 +236,7 @@ final class GameEngine: ObservableObject {
 
     /// 車検を通さず買い替えると決めた客。同じ週の処理の中で、翌週の来店に変わる。
     var replacementCustomers: [UUID: [ServiceCustomer]] = [:]
-    private static let saveKey = "UsedCarCity.save.v62"
+    private static let saveKey = "UsedCarCity.save.v63"
     // All instances use the same slot. Serialise writes and deletion. Cancel
     // superseded jobs that have not started. A running job completes first.
     private static let saveQueue = DispatchQueue(label: "UsedCarCity.save", qos: .utility)
@@ -790,7 +790,7 @@ final class GameEngine: ObservableObject {
         case .automationEnabled:
             return stores.contains {
                 $0.salesControlMode == .employee || $0.procurementControlMode == .employee
-                    || $0.researchControlMode == .employee || $0.serviceControlMode == .employee
+                    || $0.serviceControlMode == .employee
             }
         }
     }
@@ -914,7 +914,7 @@ final class GameEngine: ObservableObject {
             _ = appointManager(person.id, at: store.id)
             delegateOperations(at: store.id)
         }
-        setStaffingPlan(1, for: .research, at: stores[0].id)
+        setStaffingPlan(1, for: .service, at: stores[0].id)
     }
 
     /// 開店から数年たち、車検の時期を迎える固定客が大勢いる店。整備担当と整備工場はまだない。

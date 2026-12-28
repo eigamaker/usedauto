@@ -1,48 +1,15 @@
 import Foundation
 
 extension GameEngine {
-    func marketResearchScore(for storeID: UUID) -> Double {
-        guard let store = stores.first(where: { $0.id == storeID }) else { return 50 }
-        let scores = store.employees.filter { $0.assignment == .research }.map { Double($0.researchSkill) }.sorted(by: >)
-        guard let lead = scores.first else { return 50 }
-        return min(99, lead + scores.dropFirst().reduce(0) { $0 + max(0, $1 - 50) * 0.25 })
-    }
-
-    func hasMarketResearcher(storeID: UUID) -> Bool {
-        guard let store = stores.first(where: { $0.id == storeID }) else { return false }
-        return store.employees.contains { $0.assignment == .research }
-    }
-
-    func marketForecastErrorRate(for storeID: UUID) -> Double {
-        guard hasMarketResearcher(storeID: storeID) else { return 0.25 }
-        let score = marketResearchScore(for: storeID)
-        return interpolatedEmployeeEffect(score: score, low: 0.18, high: 0.02)
-    }
-
-    func competitorInformationErrorRate(for storeID: UUID?) -> Double {
-        guard let storeID, hasMarketResearcher(storeID: storeID) else { return 0.25 }
-        let score = marketResearchScore(for: storeID)
-        return interpolatedEmployeeEffect(score: score, low: 0.18, high: 0.02)
-    }
-
-    func competitorEstimateRange(value: Int, storeID: UUID?, seed: Int = 0) -> ClosedRange<Int> {
-        let error = competitorInformationErrorRate(for: storeID)
+    /// 競合の数字は外から見た推定なので、幅を持たせて見せる。
+    func competitorEstimateRange(value: Int, seed: Int = 0) -> ClosedRange<Int> {
+        let error = GameTuning.MarketInformation.errorRate
         let offset = (transactionRoll(seed: turn * 613 + seed) - 0.5) * error
         let center = Double(value) * (1 + offset)
         return max(0, Int((center * (1 - error)).rounded()))...max(0, Int((center * (1 + error)).rounded()))
     }
 
-    func segmentResearchHorizon(for storeID: UUID) -> Int {
-        guard hasMarketResearcher(storeID: storeID),
-              stores.first(where: { $0.id == storeID })?.researchReports.contains(where: {
-                  $0.kind == .segmentSurvey && $0.completedTurn <= turn && $0.expiresTurn >= turn
-              }) == true else { return 0 }
-        let score = marketResearchScore(for: storeID)
-        if score >= 90 { return 8 }
-        if score >= 75 { return 5 }
-        return 2
-    }
-
+    /// 店のある地区で起きている流行と、近いうちに始まる流行の兆し。
     func trendSignal(for productKind: MarketProductKind, storeID: UUID) -> TrendSignal? {
         guard productKind.isNiche else { return nil }
         guard let store = stores.first(where: { $0.id == storeID }),
@@ -53,7 +20,6 @@ extension GameEngine {
                 && trend.districts.contains(storeDistrict)
                 && !trend.categories.isDisjoint(with: relevantCategories)
         }
-        let horizon = segmentResearchHorizon(for: storeID)
         let matchingActive = segmentTrends.first {
             appliesToStore($0) && $0.startTurn <= turn && $0.endTurn > turn
         }
@@ -62,39 +28,19 @@ extension GameEngine {
                 id: matchingActive.id.uuidString,
                 kind: matchingActive.kind,
                 startRange: matchingActive.startTurn...matchingActive.startTurn,
-                confidenceRange: 100...100,
-                isFalsePositive: false,
                 cause: matchingActive.cause
             )
         }
-        guard horizon > 0 else { return nil }
-        if let upcoming = segmentTrends.first(where: {
-            appliesToStore($0) && $0.startTurn > turn && $0.startTurn <= turn + horizon
-        }) {
-            let score = marketResearchScore(for: storeID)
-            let confidence: ClosedRange<Int> = score >= 85 ? 80...95 : score >= 70 ? 70...90 : 55...75
-            let uncertainty = score >= 85 ? 1 : score >= 70 ? 2 : 3
-            return TrendSignal(
-                id: upcoming.id.uuidString,
-                kind: upcoming.kind,
-                startRange: max(turn + 1, upcoming.startTurn - uncertainty)...upcoming.startTurn + uncertainty,
-                confidenceRange: confidence,
-                isFalsePositive: false,
-                cause: upcoming.cause
-            )
-        }
-        let falseRoll = transactionRoll(seed: simulationSeed &+ turn &* 9_007 &+ productKind.rawValue.count * 131)
-        let researchScore = marketResearchScore(for: storeID)
-        let falseSignalRate = researchScore >= 85 ? 0.02 : researchScore >= 70 ? 0.07 : 0.15
-        guard falseRoll < falseSignalRate else { return nil }
-        let kind = SegmentTrendKind.allCases.first(where: { $0.productKind == productKind }) ?? .valueRebuild
+        guard let upcoming = segmentTrends.first(where: {
+            appliesToStore($0) && $0.startTurn > turn
+                && $0.startTurn <= turn + GameTuning.MarketInformation.trendSignalWeeks
+        }) else { return nil }
+        let uncertainty = GameTuning.MarketInformation.trendStartUncertaintyWeeks
         return TrendSignal(
-            id: "false-\(turn)-\(productKind.rawValue)",
-            kind: kind,
-            startRange: turn + 1...turn + max(2, horizon),
-            confidenceRange: 35...60,
-            isFalsePositive: true,
-            cause: narrativeCause(for: kind, startTurn: turn + 1)
+            id: upcoming.id.uuidString,
+            kind: upcoming.kind,
+            startRange: max(turn + 1, upcoming.startTurn - uncertainty)...upcoming.startTurn + uncertainty,
+            cause: upcoming.cause
         )
     }
 
@@ -150,7 +96,7 @@ extension GameEngine {
     func segmentOpportunityReports(storeID: UUID, district: DistrictKind) -> [SegmentOpportunityReport] {
         guard let store = stores.first(where: { $0.id == storeID }) else { return [] }
         let fourWeekPool = max(1, weeklyBuyerPool(in: district) * 4)
-        let error = marketForecastErrorRate(for: storeID)
+        let error = GameTuning.MarketInformation.errorRate
         var reports: [SegmentOpportunityReport] = []
         for productKind in MarketProductKind.allCases {
             for category in nicheCategories(for: productKind) {
@@ -173,7 +119,7 @@ extension GameEngine {
                 let demandHigh = max(demandFloor, Int(ceil(Double(projectedDemand) * (1 + error))))
                 let demandRange: ClosedRange<Int> = demandLow...demandHigh
                 let competitorInventory = competingInventory(for: key)
-                let inventoryRange = competitorEstimateRange(value: competitorInventory, storeID: storeID, seed: key.id.count)
+                let inventoryRange = competitorEstimateRange(value: competitorInventory, seed: key.id.count)
                 let recent = segmentMarkets[key]?.recentFourWeeks ?? []
                 let recentUnmet = recent.reduce(0) { $0 + $1.unmetDemand }
                 let unmetMid = max(recentUnmet, projectedDemand - competitorInventory)
@@ -346,80 +292,12 @@ extension GameEngine {
     }
 
     func marketForecastRange(value: Int, storeID: UUID) -> ClosedRange<Int> {
-        forecastRange(value: value, storeID: storeID, horizonWeeks: 1, seedSalt: 0)
-    }
-
-    private func forecastRange(value: Int, storeID: UUID, horizonWeeks: Int, seedSalt: Int) -> ClosedRange<Int> {
-        let horizonPenalty = 1 + Double(max(0, horizonWeeks - 1)) * 0.08
-        let error = min(0.42, marketForecastErrorRate(for: storeID) * horizonPenalty)
-        let seed = turn * 401 + (stores.first(where: { $0.id == storeID })?.plotID ?? 0) + seedSalt
+        let error = GameTuning.MarketInformation.errorRate
+        let seed = turn * 401 + (stores.first(where: { $0.id == storeID })?.plotID ?? 0)
         let centerError = (transactionRoll(seed: seed) - 0.5) * error
         let center = Double(value) * (1 + centerError)
         let halfWidth = Double(value) * error / 2
         return max(0, Int((center - halfWidth).rounded()))...max(0, Int((center + halfWidth).rounded()))
-    }
-
-    func marketForecastHorizon(for storeID: UUID) -> Int {
-        guard hasMarketResearcher(storeID: storeID),
-              currentResearchReport(storeID: storeID, kind: .eventForecast) != nil else { return 1 }
-        return marketResearchScore(for: storeID) >= 70 ? 3 : 2
-    }
-
-    func marketIntelligence(for storeID: UUID) -> MarketIntelligenceReport {
-        let horizon = marketForecastHorizon(for: storeID)
-        let projection = projectedMarketState(weeks: horizon)
-        let error = marketForecastErrorRate(for: storeID)
-        let gasoline = forecastRange(value: Int(projection.gasoline.rounded()), storeID: storeID, horizonWeeks: horizon, seedSalt: 17)
-        let nikkei = forecastRange(value: Int(projection.nikkei.rounded()), storeID: storeID, horizonWeeks: horizon, seedSalt: 29)
-        let demand = forecastRange(value: Int((projection.demand * 100).rounded()), storeID: storeID, horizonWeeks: horizon, seedSalt: 43)
-        let event = upcomingEconomicEvent(within: horizon)
-        let shortTerm: String
-        if let event {
-            if !hasMarketResearcher(storeID: storeID)
-                || currentResearchReport(storeID: storeID, kind: .eventForecast) == nil {
-                shortTerm = "市場変動の兆候あり。専門担当なら発生要因まで先読みできます"
-            } else if marketResearchScore(for: storeID) >= 70 {
-                shortTerm = "\(horizon)週以内：\(event.title)の可能性が高い"
-            } else {
-                shortTerm = event.cityEventKind == .fuelPrice
-                    ? "2週以内：燃料相場を大きく動かす供給・需要イベントの兆候"
-                    : "2週以内：景気を大きく動かすイベントの兆候"
-            }
-        } else {
-            shortTerm = "\(horizon)週先まで大型イベントの兆候なし"
-        }
-
-        let gasDirection = projection.gasoline - gasolinePrice
-        let nikkeiDirection = projection.nikkei - nikkeiAverage
-        let demandDirection = projection.demand - marketDemandIndex
-        let longTerm = "長期：燃料\(trendWord(gasDirection, threshold: 4))・日経\(trendWord(nikkeiDirection, threshold: 4_000))・需要\(trendWord(demandDirection, threshold: 0.04))"
-        return MarketIntelligenceReport(
-            horizonWeeks: horizon,
-            accuracyPercent: Int(((1 - error) * 100).rounded()),
-            gasolineRange: gasoline,
-            nikkeiRange: nikkei,
-            demandRange: demand,
-            shortTermOutlook: shortTerm,
-            longTermOutlook: longTerm,
-            upcomingEvent: event
-        )
-    }
-
-    func vehicleMarketForecast(for model: VehicleCatalogEntry, in district: DistrictKind, storeID: UUID) -> VehicleMarketForecast {
-        let horizon = marketForecastHorizon(for: storeID)
-        let projection = projectedMarketState(weeks: horizon)
-        let currentRetail = catalogRetailPrice(for: model, in: district)
-        let currentAuction = catalogWholesalePrice(for: model, in: district)
-        let factor = projectedVehiclePriceFactor(powertrain: model.powertrain, projection: projection)
-        let projectedRetail = max(1, Int((Double(currentRetail) * factor).rounded()))
-        let projectedAuction = max(1, Int((Double(currentAuction) * (1 + (factor - 1) * 0.82)).rounded()))
-        let stableSeed = model.id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fff }
-        return VehicleMarketForecast(
-            horizonWeeks: horizon,
-            retailPriceRange: forecastRange(value: projectedRetail, storeID: storeID, horizonWeeks: horizon, seedSalt: stableSeed),
-            auctionPriceRange: forecastRange(value: projectedAuction, storeID: storeID, horizonWeeks: horizon, seedSalt: stableSeed + 97),
-            directionPercent: Int(((factor - 1) * 100).rounded())
-        )
     }
 
     // Before the first weekly close the reader can browse the opening market.
@@ -429,10 +307,6 @@ extension GameEngine {
     }
 
     func makeMarketNewspaperIssue() -> MarketNewspaperIssue {
-        let researchStore = stores.max {
-            marketResearchScore(for: $0.id) < marketResearchScore(for: $1.id)
-        }
-        let researchStoreID = researchStore?.id
         var articles: [NewspaperArticle] = []
 
         let economyHeadline: String
@@ -452,11 +326,11 @@ extension GameEngine {
             economyHeadline = "中古車市場は落ち着いた商い"
             economyBody = "大きな景気変動は見られず、購入客は価格と用途を比較しながら慎重に車を選んでいます。\(powertrainMarketCommentary())"
         }
-        articles.append(NewspaperArticle(section: "景気・燃料", headline: economyHeadline, body: economyBody, systemImage: featuredEvent?.kind.cityEventKind.icon ?? "chart.line.uptrend.xyaxis", isPositive: marketDemandIndex >= 1, researchKind: .marketCauseAnalysis))
+        articles.append(NewspaperArticle(section: "景気・燃料", headline: economyHeadline, body: economyBody, systemImage: featuredEvent?.kind.cityEventKind.icon ?? "chart.line.uptrend.xyaxis", isPositive: marketDemandIndex >= 1))
 
         let localDistricts = Set(stores.compactMap { plot(id: $0.plotID)?.district })
         let priorHeadlines = Set(newspaperIssues.first?.articles.map(\.headline) ?? [])
-        if let storeID = researchStoreID {
+        if let storeID = stores.first?.id {
             let publicationTurn = turn
             // Prefer confirmed demand and fresh stories to the enum's declaration order.
             let signals = MarketProductKind.allCases.filter(\.isNiche).compactMap {
@@ -473,14 +347,13 @@ extension GameEngine {
                     headline: signal.kind.name,
                     body: narrativeBody(for: signal),
                     systemImage: signal.startRange.lowerBound <= turn ? "flame.fill" : "newspaper.fill",
-                    isPositive: true,
-                    researchKind: .segmentSurvey
+                    isPositive: true
                 ))
             }
         }
 
         for competitor in competitors {
-            articles.append(competitorNewspaperArticle(competitor, researchStoreID: researchStoreID))
+            articles.append(competitorNewspaperArticle(competitor))
         }
 
         let currentEvents = cityEvents.filter { $0.turn == turn }
@@ -504,8 +377,7 @@ extension GameEngine {
                 headline: event.title,
                 body: event.detail,
                 systemImage: event.kind.icon,
-                isPositive: event.isPositive,
-                researchKind: [.fuelPrice, .economy].contains(event.kind) ? .marketCauseAnalysis : nil
+                isPositive: event.isPositive
             ))
         }
 
@@ -622,8 +494,7 @@ extension GameEngine {
             let article = NewspaperArticle(
                 section: "景気・燃料", headline: "\(fact.label)は\(fact.value)　\(changeText)",
                 body: context + marketLine,
-                systemImage: icon, isPositive: fact.kind == .gasoline ? latest.value <= previous.value : latest.value >= previous.value,
-                researchKind: .marketCauseAnalysis)
+                systemImage: icon, isPositive: fact.kind == .gasoline ? latest.value <= previous.value : latest.value >= previous.value)
             let score = fact.severity == .emergency ? 130 : fact.severity == .major ? 100 : 56
             priority[article.id] = score
             articles.append(article)
@@ -709,26 +580,21 @@ extension GameEngine {
         return "\(signal.cause.sourceLabel)の影響で、\(subject)への関心が高まり始めています。この動きが続けば、専門店を訪れる客がさらに増えるかもしれません。"
     }
 
-    private func competitorNewspaperArticle(_ competitor: Competitor, researchStoreID: UUID?) -> NewspaperArticle {
+    private func competitorNewspaperArticle(_ competitor: Competitor) -> NewspaperArticle {
         let inventory = competitor.branches.reduce(0) { $0 + $1.inventoryCount }
         let profit = competitor.branches.reduce(0) { $0 + $1.lastProfit }
         let priorities = Set(competitor.branches.flatMap { $0.marketPolicy.priorityCategories }).map(\.name).sorted().prefix(2).joined(separator: "と")
         let workforce = competitor.branches.reduce(0) { $0 + $1.workforce.totalStaff }
         let latestEvent = competitor.staffEvents.first?.summary
         let direction = profit > 80 ? "販売を伸ばしている" : profit < 0 ? "採算の立て直しを急いでいる" : "堅調な運営を続けている"
-        let inventoryRange = competitorEstimateRange(value: inventory, storeID: researchStoreID, seed: competitor.name.count)
+        let inventoryRange = competitorEstimateRange(value: inventory, seed: competitor.name.count)
         let salesCapacity = competitor.branches.reduce(0) { $0 + $1.workforce.salesStaff }
         let salesLow = min(inventory, max(0, salesCapacity * 2))
         let salesHigh = min(inventory, max(salesLow, salesCapacity * 4))
-        let accuracyText: String
-        if let storeID = researchStoreID, hasMarketResearcher(storeID: storeID) {
-            let purchases = recentCompetitorAuctionPurchases(competitorID: competitor.id, weeks: 8)
-            let purchaseText = purchases.isEmpty ? "目立った会場仕入れは確認されていません" : "最近は\(purchases.prefix(2).map(\.vehicleName).joined(separator: "、"))などを仕入れています"
-            let personnelText = latestEvent.map { "人員面では\($0)。" } ?? "人員は約\(workforce)人で大きな変化はありません。"
-            accuracyText = "\(purchaseText)。\(personnelText)現在の在庫と営業体制なら、今後4週間で\(salesLow)〜\(salesHigh)台を販売する見通しです。"
-        } else {
-            accuracyText = "人員や個別の仕入車種は、追加調査が必要です。"
-        }
+        let purchases = recentCompetitorAuctionPurchases(competitorID: competitor.id, weeks: 8)
+        let purchaseText = purchases.isEmpty ? "目立った会場仕入れは確認されていません" : "最近は\(purchases.prefix(2).map(\.vehicleName).joined(separator: "、"))などを仕入れています"
+        let personnelText = latestEvent.map { "人員面では\($0)。" } ?? "人員は約\(workforce)人で大きな変化はありません。"
+        let operationsText = "\(purchaseText)。\(personnelText)現在の在庫と営業体制なら、今後4週間で\(salesLow)〜\(salesHigh)台を販売する見通しです。"
         let voice = competitor.branches.map(\.reputationProfile).max(by: { $0.overall < $1.overall }).map { profile in
             if profile.priceScore < 60 { return "価格が高めという声が目立ちます" }
             if profile.vehicleScore >= 80 { return "車両品質への評価が高まっています" }
@@ -738,232 +604,15 @@ extension GameEngine {
         return NewspaperArticle(
             section: "競合レポート",
             headline: "\(competitor.name)、\(direction)",
-            body: "推定在庫は\(inventoryRange.lowerBound)〜\(inventoryRange.upperBound)台。\(priorities.isEmpty ? competitor.strategy : priorities + "を軸にした品ぞろえ")が特徴です。\(accuracyText) 顧客からは、\(voice)。",
+            body: "推定在庫は\(inventoryRange.lowerBound)〜\(inventoryRange.upperBound)台。\(priorities.isEmpty ? competitor.strategy : priorities + "を軸にした品ぞろえ")が特徴です。\(operationsText) 顧客からは、\(voice)。",
             systemImage: "building.2.fill",
-            isPositive: profit >= 0,
-            researchKind: .competitorAnalysis
+            isPositive: profit >= 0
         )
-    }
-
-    func auctionMarketForecast(for listing: AuctionListing, storeID: UUID) -> ClosedRange<Int> {
-        let horizon = marketForecastHorizon(for: storeID)
-        let projection = projectedMarketState(weeks: horizon)
-        let powertrain = VehicleCatalog.entry(id: listing.modelID)?.powertrain ?? .gasoline
-        let factor = projectedVehiclePriceFactor(powertrain: powertrain, projection: projection)
-        let projected = max(1, Int((Double(listing.marketPrice) * (1 + (factor - 1) * 0.82)).rounded()))
-        return forecastRange(value: projected, storeID: storeID, horizonWeeks: horizon, seedSalt: listing.modelYear + listing.mileage / 1_000)
-    }
-
-    func marketResearcherName(for storeID: UUID) -> String {
-        guard let employee = stores.first(where: { $0.id == storeID })?.employees
-            .filter({ $0.assignment == .research })
-            .max(by: { $0.researchSkill < $1.researchSkill }) else { return "オーナー調査" }
-        return employee.name
     }
 
     func signedYen(_ value: Double) -> String {
         let amount = Int(value.rounded())
         return String(format: "%+d円", amount)
-    }
-
-    @discardableResult
-    func enqueueResearchWork(
-        storeID: UUID,
-        kind: ResearchWorkKind,
-        targetName: String? = nil,
-        priority: Int = 0,
-        repeats: Bool = false
-    ) -> Bool {
-        guard let storeIndex = stores.firstIndex(where: { $0.id == storeID }),
-              stores[storeIndex].employees.contains(where: { $0.assignment == .research }),
-              !stores[storeIndex].researchWorkOrders.contains(where: {
-                  $0.kind == kind && $0.targetName == targetName
-              }) else { return false }
-        stores[storeIndex].researchWorkOrders.append(ResearchWorkOrder(
-            kind: kind,
-            targetName: targetName,
-            priority: priority,
-            createdTurn: turn,
-            repeats: repeats
-        ))
-        save()
-        return true
-    }
-
-    func cancelResearchWork(storeID: UUID, orderID: UUID) {
-        guard let storeIndex = stores.firstIndex(where: { $0.id == storeID }) else { return }
-        stores[storeIndex].researchWorkOrders.removeAll { $0.id == orderID }
-        save()
-    }
-
-    func setResearchWorkPriority(storeID: UUID, orderID: UUID, priority: Int) {
-        guard let storeIndex = stores.firstIndex(where: { $0.id == storeID }),
-              let orderIndex = stores[storeIndex].researchWorkOrders.firstIndex(where: { $0.id == orderID }) else { return }
-        stores[storeIndex].researchWorkOrders[orderIndex].priority = min(100, max(-100, priority))
-        save()
-    }
-
-    func currentResearchReport(
-        storeID: UUID,
-        kind: ResearchWorkKind,
-        targetName: String? = nil
-    ) -> ResearchReportRecord? {
-        stores.first(where: { $0.id == storeID })?.researchReports
-            .filter {
-                $0.kind == kind && $0.targetName == targetName
-                    && $0.completedTurn <= turn && $0.expiresTurn >= turn
-            }
-            .max { $0.completedTurn < $1.completedTurn }
-    }
-
-    func companyResearchReport(
-        kind: ResearchWorkKind,
-        targetName: String? = nil
-    ) -> ResearchReportRecord? {
-        stores.flatMap(\.researchReports)
-            .filter {
-                $0.kind == kind && $0.targetName == targetName
-                    && $0.completedTurn <= turn && $0.expiresTurn >= turn
-            }
-            .max {
-                $0.accuracyPercent == $1.accuracyPercent
-                    ? $0.completedTurn < $1.completedTurn
-                    : $0.accuracyPercent < $1.accuracyPercent
-            }
-    }
-
-    func researchCapableStores() -> [Store] {
-        stores.filter { $0.employees.contains(where: { $0.assignment == .research }) }
-            .sorted {
-                let lhsQueue = $0.researchWorkOrders.reduce(0) { $0 + $1.remainingEffort }
-                let rhsQueue = $1.researchWorkOrders.reduce(0) { $0 + $1.remainingEffort }
-                return lhsQueue == rhsQueue
-                    ? marketResearchScore(for: $0.id) > marketResearchScore(for: $1.id)
-                    : lhsQueue < rhsQueue
-            }
-    }
-
-    func researchSummary(
-        kind: ResearchWorkKind,
-        targetName: String?,
-        storeID: UUID
-    ) -> String {
-        switch kind {
-        case .storeAnalysis:
-            guard let store = stores.first(where: { $0.id == storeID }) else { return "店舗データを取得できませんでした" }
-            if store.inventoryCount > store.type.capacity * 7 / 10 { return "在庫使用率が70%を超え、在庫資金への感応度が高い状態" }
-            if store.lastProfit < 0 { return "直近営業損益は赤字。粗利、広告費、固定費の寄与を分解" }
-            return "在庫・粗利・来店対応は概ね均衡した状態"
-        case .marketCauseAnalysis:
-            return "燃料・景気・地域需要の変化が現在の相場へ与える影響を整理"
-        case .competitorAnalysis:
-            return "\(targetName ?? "指定競合")の在庫、仕入経路、価格方針を分析"
-        case .eventForecast:
-            let horizon = marketResearchScore(for: storeID) >= 70 ? 3 : 2
-            if let event = scheduledEconomicEvents.first(where: {
-                $0.signalStartTurn <= turn && $0.startTurn > turn && $0.startTurn <= turn + horizon
-            }) {
-                return "\(horizon)週以内：\(event.kind.title)の発生可能性を検出"
-            }
-            return "\(horizon)週先まで大型イベントの兆候なし"
-        case .segmentSurvey:
-            return "\(targetName ?? "指定市場")の需要、競合在庫、想定粗利を調査"
-        case .advertisingAnalysis:
-            return "広告費に対する販売客・買取客双方の来店効果を分析"
-        }
-    }
-
-    func researchPayload(
-        kind: ResearchWorkKind,
-        targetName: String?,
-        storeID: UUID,
-        accuracy: Int
-    ) -> ResearchReportPayload {
-        let uncertainty = max(2, (100 - accuracy) / 3)
-        switch kind {
-        case .storeAnalysis:
-            guard let store = stores.first(where: { $0.id == storeID }) else {
-                return .storeExposure(lines: ["店舗データを取得できませんでした"])
-            }
-            let debtExposure = Int((effectiveAnnualBorrowingRatePercent * Double(debt) / 100).rounded())
-            let rent = store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
-            return .storeExposure(lines: [
-                "実体景気感応度：\(store.marketPolicy.priorityCategories.contains(where: { [.sedan, .suv, .sports].contains($0) }) ? "高い" : "中程度")",
-                "現在の年換算金利負担：約\(debtExposure.currency)",
-                "契約賃料：\(rent.currency)/月・次回更新まで\(store.leaseContracts.map { max(0, $0.nextReviewTurn - turn) }.min() ?? 0)週",
-                String(format: "店舗費指数 %.0f%%", economicCostMultipliers.storeOverhead * 100)
-            ])
-        case .marketCauseAnalysis:
-            var findings = activeEconomicEvents.prefix(3).map { event in
-                ResearchDriverFinding(
-                    name: event.kind.title,
-                    direction: event.kind.isPositive ? "押し上げ" : "押し下げ",
-                    contributionRange: max(1, Int(event.severity * 8) - uncertainty)...Int(event.severity * 8) + uncertainty
-                )
-            }
-            if findings.isEmpty {
-                let regimeDirection = economicState.realActivityIndex >= 1 ? "押し上げ" : "押し下げ"
-                findings = [ResearchDriverFinding(
-                    name: "基調的な景気循環",
-                    direction: regimeDirection,
-                    contributionRange: max(1, Int(abs(economicState.realActivityIndex - 1) * 100) - uncertainty)...max(2, Int(abs(economicState.realActivityIndex - 1) * 100) + uncertainty)
-                )]
-            }
-            if abs(economicState.gasolinePrice - 155) >= 20, findings.count < 3 {
-                findings.append(ResearchDriverFinding(
-                    name: "燃料負担",
-                    direction: economicState.gasolinePrice > 155 ? "押し下げ" : "押し上げ",
-                    contributionRange: max(1, Int(abs(economicState.gasolinePrice - 155) / 5) - uncertainty)...Int(abs(economicState.gasolinePrice - 155) / 5) + uncertainty
-                ))
-            }
-            return .marketCauses(Array(findings.prefix(3)))
-        case .competitorAnalysis:
-            return .competitor(lines: [
-                "対象：\(targetName ?? "指定競合")",
-                String(format: "需要環境 %.0f%%・信用環境 %.0f%%", marketDemandIndex * 100, economicState.creditAvailabilityIndex * 100)
-            ])
-        case .eventForecast:
-            let signals = scheduledEconomicEvents.filter {
-                $0.signalStartTurn <= turn && $0.startTurn > turn && $0.startTurn <= turn + 10
-            }.prefix(2)
-            let findings = signals.map { event -> ResearchForecastFinding in
-                let timingError = max(1, uncertainty / 4)
-                let probabilityCenter = min(95, max(40, accuracy - max(0, event.startTurn - turn) * 3))
-                return ResearchForecastFinding(
-                    eventName: event.kind.title,
-                    startTurnRange: max(turn + 1, event.startTurn - timingError)...event.startTurn + timingError,
-                    probabilityRange: max(20, probabilityCenter - uncertainty)...min(98, probabilityCenter + uncertainty),
-                    affectedIndicators: forecastAffectedIndicators(event.kind)
-                )
-            }
-            return .eventForecast(Array(findings))
-        case .segmentSurvey:
-            let subject = targetName ?? "市内中古車市場"
-            let demand = Int((marketDemandIndex * 100).rounded())
-            let price = Int(((economicState.costPressureIndex - 1) * 35 + (marketDemandIndex - 1) * 25).rounded())
-            let supply = Int(((economicState.realActivityIndex - 1) * 20 - (marketDemandIndex - 1) * 15).rounded())
-            return .segmentSurvey([ResearchSegmentFinding(
-                subject: subject,
-                demandRange: max(40, demand - uncertainty)...min(160, demand + uncertainty),
-                priceChangeRange: price - uncertainty...price + uncertainty,
-                supplyChangeRange: supply - uncertainty...supply + uncertainty
-            )])
-        case .advertisingAnalysis:
-            return .advertising(lines: [
-                String(format: "広告費指数 %.0f%%", economicCostMultipliers.advertising * 100),
-                String(format: "同額予算の実効到達率 %.0f%%", 100 / economicCostMultipliers.advertising)
-            ])
-        }
-    }
-
-    private func forecastAffectedIndicators(_ kind: EconomicEventKind) -> [String] {
-        switch kind {
-        case .geopoliticalOilCrisis, .logisticsDisruption: ["ガソリン", "費用", "中古車需要"]
-        case .housingCreditCrisis, .monetaryTightening, .monetaryEasing: ["信用", "金利", "地価", "中古車需要"]
-        case .newCarSupplyShortage, .exportDemandSurge: ["中古車需要", "供給", "相場"]
-        case .regionalFactoryInvestment: ["法人需要", "地域地価"]
-        default: ["日経平均", "実体景気", "中古車需要"]
-        }
     }
 
     private func hasFourWeekNicheDemandFloor(

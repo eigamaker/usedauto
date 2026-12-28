@@ -672,10 +672,7 @@ struct GrowthForecastCard: View {
         }
         let gross = "1台の粗利は\(forecast.usesRecordedGross ? "直近12週の実績" : "今の在庫の見込み")から\(forecast.grossPerCar.currency)。"
         let error = "販売の誤差は±\(Int((forecast.errorRate * 100).rounded()))%です。"
-        let researcher = game.stores.contains { game.hasMarketResearcher(storeID: $0.id) }
-            ? "調査担当の能力が上がると幅は狭まります。"
-            : "市場調査の担当を置くと幅が狭まります。"
-        return gross + error + researcher + "並ぶ台数、売れ残りの損、クレーム費は、自社の実績に目安を混ぜて見込んでいます。"
+        return gross + error + "並ぶ台数、売れ残りの損、クレーム費は、自社の実績に目安を混ぜて見込んでいます。"
     }
 }
 

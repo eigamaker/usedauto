@@ -306,25 +306,6 @@ extension GameEngine {
         }
     }
 
-    func competitorAuctionTrend(competitorID: UUID, storeID: UUID) -> String {
-        guard hasMarketResearcher(storeID: storeID) else { return "市場調査担当を配置すると仕入れ動向が判明します" }
-        let competitorName = competitorName(for: competitorID)
-        guard currentResearchReport(storeID: storeID, kind: .competitorAnalysis, targetName: competitorName) != nil
-                || currentResearchReport(storeID: storeID, kind: .competitorAnalysis) != nil else {
-            return "\(competitorName)を調査キューへ追加すると仕入れ動向が判明します"
-        }
-        let purchases = recentCompetitorAuctionPurchases(competitorID: competitorID)
-        guard !purchases.isEmpty else { return "直近12週間は目立ったAA仕入れなし" }
-        let counts = Dictionary(grouping: purchases, by: \.category).mapValues(\.count)
-        let categories = counts.sorted {
-            $0.value == $1.value ? $0.key.rawValue < $1.key.rawValue : $0.value > $1.value
-        }.prefix(2).map { "\($0.key.name)\($0.value)台" }.joined(separator: "・")
-        let visibleModels = marketResearchScore(for: storeID) >= 70 ? 3 : 1
-        let models = purchases.prefix(visibleModels).map(\.vehicleName).joined(separator: "、")
-        let range = marketForecastRange(value: purchases.count, storeID: storeID)
-        return "推定\(range.lowerBound)〜\(range.upperBound)台増・\(categories)｜最近：\(models)"
-    }
-
     func estimatedSourcingRepairCost(
         category: VehicleCategory,
         fault: MechanicalFaultSeverity,
@@ -1187,27 +1168,21 @@ extension GameEngine {
         ), at: 0)
     }
 
-    func resolveCompetitorAuctionPurchases(at resolvingTurn: Int, notes: inout [String]) {
+    func resolveCompetitorAuctionPurchases(at resolvingTurn: Int) {
         let listings = auctionListings
             .filter { listing in
                 listing.createdTurn < resolvingTurn
                     && !bidReservations.contains(where: { $0.listingID == listing.id })
             }
             .sorted { $0.createdTurn < $1.createdTurn }
-        var purchaseCounts: [UUID: Int] = [:]
         for listing in listings.prefix(7) {
             let seed = resolvingTurn * 359 + listing.modelYear * 17 + listing.mileage / 1_000
             let field = auctionField(for: listing, usesRemainingPlan: true)
             guard let bid = rivalBid(in: field, seed: seed, namedOnly: true),
                   let index = bid.competitorIndex else { continue }
             recordCompetitorAuctionPurchase(listing: listing, competitorIndex: index, hammerPrice: bid.maxPrice, purchasedTurn: resolvingTurn)
-            purchaseCounts[competitors[index].id, default: 0] += 1
             auctionListings.removeAll { $0.id == listing.id }
         }
-        guard !purchaseCounts.isEmpty,
-              stores.contains(where: { hasMarketResearcher(storeID: $0.id) }) else { return }
-        let summary = purchaseCounts.map { "\(competitorName(for: $0.key)) \($0.value)台" }.sorted().joined(separator: "、")
-        notes.append("市場調査：今週の競合AA仕入れは\(summary)")
     }
 
     func settleAuctionConsignments(notes: inout [String]) -> (proceeds: Int, sold: Int) {

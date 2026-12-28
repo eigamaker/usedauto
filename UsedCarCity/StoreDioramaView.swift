@@ -66,9 +66,8 @@ private struct StoreDioramaBuilder {
     private var entranceZ: Float {
         switch store.type {
         case .small: 6.5
-        case .standard, .premium: 7.5
+        case .standard: 7.5
         case .roadside: 6.5
-        case .service: 9
         }
     }
     private var roadCenter: Float { frontEdge + sidewalkWidth + roadWidth / 2 }

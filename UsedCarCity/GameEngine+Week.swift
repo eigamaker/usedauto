@@ -92,7 +92,6 @@ extension GameEngine {
             runStoreManager(for: index, notes: &notes)
         }
         for index in stores.indices where stores[index].isOperational {
-            progressAutomaticMarketing(for: index)
             resolveAutomaticService(for: index)
             resolveAutomaticProcurement(for: index, notes: &notes)
         }
@@ -100,7 +99,7 @@ extension GameEngine {
         // 自動仕入れより先に決済すると、自動入札だけ翌々週へ持ち越されてしまう。
         resolveAuctionBids(at: turn + 1, notes: &notes)
         resolveNetworkAuctionBids(at: turn + 1, notes: &notes)
-        resolveCompetitorAuctionPurchases(at: turn + 1, notes: &notes)
+        resolveCompetitorAuctionPurchases(at: turn + 1)
         resolveCorporateOpportunities(at: turn + 1, notes: &notes)
         for index in stores.indices where stores[index].isOperational {
             automaticSalesByStore[stores[index].id] = resolveAutomaticSales(for: index)

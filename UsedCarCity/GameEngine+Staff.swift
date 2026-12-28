@@ -2,24 +2,24 @@ import Foundation
 
 extension GameEngine {
     static let employeeRoster = [
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000001")!, name: "山田 悠斗", salesSkill: 62, appraisalSkill: 48, procurementSkill: 55, marketingSkill: 58, serviceSkill: 45, marketResearchSkill: 52, managementSkill: 44, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000002")!, name: "小林 美月", salesSkill: 74, appraisalSkill: 55, procurementSkill: 61, marketingSkill: 70, serviceSkill: 48, marketResearchSkill: 68, managementSkill: 58, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000003")!, name: "中村 海斗", salesSkill: 51, appraisalSkill: 76, procurementSkill: 79, marketingSkill: 46, serviceSkill: 69, marketResearchSkill: 72, managementSkill: 46, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000004")!, name: "加藤 さくら", salesSkill: 68, appraisalSkill: 69, procurementSkill: 70, marketingSkill: 66, serviceSkill: 64, marketResearchSkill: 73, managementSkill: 64, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000005")!, name: "吉田 颯太", salesSkill: 45, appraisalSkill: 61, procurementSkill: 66, marketingSkill: 52, serviceSkill: 74, marketResearchSkill: 55, managementSkill: 42, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000006")!, name: "佐々木 結衣", salesSkill: 80, appraisalSkill: 63, procurementSkill: 68, marketingSkill: 77, serviceSkill: 55, marketResearchSkill: 74, managementSkill: 70, compensation: .performance),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000007")!, name: "山口 陸", salesSkill: 57, appraisalSkill: 83, procurementSkill: 86, marketingSkill: 51, serviceSkill: 78, marketResearchSkill: 79, managementSkill: 55, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000008")!, name: "松本 葵", salesSkill: 71, appraisalSkill: 73, procurementSkill: 72, marketingSkill: 75, serviceSkill: 68, marketResearchSkill: 81, managementSkill: 74, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000009")!, name: "井上 陽菜", salesSkill: 54, appraisalSkill: 52, procurementSkill: 47, marketingSkill: 82, serviceSkill: 50, marketResearchSkill: 71, managementSkill: 50, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000010")!, name: "木村 蓮", salesSkill: 77, appraisalSkill: 46, procurementSkill: 72, marketingSkill: 61, serviceSkill: 43, marketResearchSkill: 58, managementSkill: 57, compensation: .performance),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000011")!, name: "清水 凛", salesSkill: 49, appraisalSkill: 79, procurementSkill: 73, marketingSkill: 55, serviceSkill: 88, marketResearchSkill: 68, managementSkill: 48, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000012")!, name: "林 直樹", salesSkill: 66, appraisalSkill: 65, procurementSkill: 68, marketingSkill: 64, serviceSkill: 67, marketResearchSkill: 66, managementSkill: 71, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000013")!, name: "斎藤 真央", salesSkill: 84, appraisalSkill: 72, procurementSkill: 77, marketingSkill: 80, serviceSkill: 60, marketResearchSkill: 83, managementSkill: 82, compensation: .performance),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000014")!, name: "森 大地", salesSkill: 59, appraisalSkill: 86, procurementSkill: 88, marketingSkill: 48, serviceSkill: 82, marketResearchSkill: 84, managementSkill: 52, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000015")!, name: "池田 彩", salesSkill: 73, appraisalSkill: 81, procurementSkill: 80, marketingSkill: 78, serviceSkill: 76, marketResearchSkill: 86, managementSkill: 79, compensation: .balanced),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000016")!, name: "橋本 翼", salesSkill: 88, appraisalSkill: 58, procurementSkill: 82, marketingSkill: 69, serviceSkill: 52, marketResearchSkill: 76, managementSkill: 61, compensation: .performance),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000017")!, name: "阿部 千尋", salesSkill: 64, appraisalSkill: 88, procurementSkill: 90, marketingSkill: 60, serviceSkill: 91, marketResearchSkill: 85, managementSkill: 60, compensation: .fixed),
-        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000018")!, name: "石川 遥", salesSkill: 82, appraisalSkill: 84, procurementSkill: 83, marketingSkill: 86, serviceSkill: 80, marketResearchSkill: 92, managementSkill: 88, compensation: .balanced)
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000001")!, name: "山田 悠斗", salesSkill: 62, appraisalSkill: 48, procurementSkill: 55, serviceSkill: 45, managementSkill: 44, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000002")!, name: "小林 美月", salesSkill: 74, appraisalSkill: 55, procurementSkill: 61, serviceSkill: 48, managementSkill: 58, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000003")!, name: "中村 海斗", salesSkill: 51, appraisalSkill: 76, procurementSkill: 79, serviceSkill: 69, managementSkill: 46, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000004")!, name: "加藤 さくら", salesSkill: 68, appraisalSkill: 69, procurementSkill: 70, serviceSkill: 64, managementSkill: 64, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000005")!, name: "吉田 颯太", salesSkill: 45, appraisalSkill: 61, procurementSkill: 66, serviceSkill: 74, managementSkill: 42, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000006")!, name: "佐々木 結衣", salesSkill: 80, appraisalSkill: 63, procurementSkill: 68, serviceSkill: 55, managementSkill: 70, compensation: .performance),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000007")!, name: "山口 陸", salesSkill: 57, appraisalSkill: 83, procurementSkill: 86, serviceSkill: 78, managementSkill: 55, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000008")!, name: "松本 葵", salesSkill: 71, appraisalSkill: 73, procurementSkill: 72, serviceSkill: 68, managementSkill: 74, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000009")!, name: "井上 陽菜", salesSkill: 54, appraisalSkill: 52, procurementSkill: 47, serviceSkill: 50, managementSkill: 50, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000010")!, name: "木村 蓮", salesSkill: 77, appraisalSkill: 46, procurementSkill: 72, serviceSkill: 43, managementSkill: 57, compensation: .performance),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000011")!, name: "清水 凛", salesSkill: 49, appraisalSkill: 79, procurementSkill: 73, serviceSkill: 88, managementSkill: 48, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000012")!, name: "林 直樹", salesSkill: 66, appraisalSkill: 65, procurementSkill: 68, serviceSkill: 67, managementSkill: 71, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000013")!, name: "斎藤 真央", salesSkill: 84, appraisalSkill: 72, procurementSkill: 77, serviceSkill: 60, managementSkill: 82, compensation: .performance),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000014")!, name: "森 大地", salesSkill: 59, appraisalSkill: 86, procurementSkill: 88, serviceSkill: 82, managementSkill: 52, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000015")!, name: "池田 彩", salesSkill: 73, appraisalSkill: 81, procurementSkill: 80, serviceSkill: 76, managementSkill: 79, compensation: .balanced),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000016")!, name: "橋本 翼", salesSkill: 88, appraisalSkill: 58, procurementSkill: 82, serviceSkill: 52, managementSkill: 61, compensation: .performance),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000017")!, name: "阿部 千尋", salesSkill: 64, appraisalSkill: 88, procurementSkill: 90, serviceSkill: 91, managementSkill: 60, compensation: .fixed),
+        StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000018")!, name: "石川 遥", salesSkill: 82, appraisalSkill: 84, procurementSkill: 83, serviceSkill: 80, managementSkill: 88, compensation: .balanced)
     ]
 
     static let ownerBaseWorkCapacity = 20
@@ -146,7 +146,7 @@ extension GameEngine {
             "陽菜", "蓮", "凛", "直樹", "真央", "大地", "彩", "千尋"
         ]
 
-        return (0..<6).compactMap { slot -> StoreEmployee? in
+        return (0..<5).compactMap { slot -> StoreEmployee? in
             let seed = simulationSeed
                 &+ turn &* 10_007
                 &+ store.plotID &* 379
@@ -161,13 +161,13 @@ extension GameEngine {
                     + min(count - 1, Int(self.marketRoll(seed: seed &+ salt) * Double(count)))
             }
 
-            // 毎週、販売・仕入・調査・整備の各専門家を最低1人ずつ紹介する。
+            // 毎週、販売・仕入・整備の各専門家を最低1人ずつ紹介する。
             // 残り2枠は専門を独立抽選し、若手も含む採用上の選択肢にする。
-            let specialtyRotation = (turn + store.plotID) % 4
-            let primary = slot < 4
-                ? (slot + specialtyRotation) % 4
-                : min(3, Int(marketRoll(seed: seed &+ 101) * 4))
-            let careerTier = slot < 4
+            let specialtyRotation = (turn + store.plotID) % 3
+            let primary = slot < 3
+                ? (slot + specialtyRotation) % 3
+                : min(2, Int(marketRoll(seed: seed &+ 101) * 3))
+            let careerTier = slot < 3
                 ? 1 + min(2, Int(marketRoll(seed: seed &+ 107) * 3))
                 : min(3, Int(marketRoll(seed: seed &+ 107) * 4))
 
@@ -194,20 +194,20 @@ extension GameEngine {
             }
 
             var skills: [Int]
-            if primary == 3 {
-                // 整備は別職種。技術者は整備を主能力とし、営業系3能力は低く抑える。
-                skills = (0..<3).map { randomSkill(crossTrackRange, 211 + $0 * 17) }
+            if primary == 2 {
+                // 整備は別職種。技術者は整備を主能力とし、営業系2能力は低く抑える。
+                skills = (0..<2).map { randomSkill(crossTrackRange, 211 + $0 * 17) }
                 skills.append(randomSkill(primaryRange, 281))
             } else {
-                // 営業系は販売・仕入・調査のうち一分野に特化し、整備とは分離する。
-                skills = (0..<3).map { randomSkill(commercialSupportRange, 311 + $0 * 17) }
+                // 営業系は販売・仕入の一方に特化し、整備とは分離する。
+                skills = (0..<2).map { randomSkill(commercialSupportRange, 311 + $0 * 17) }
                 skills[primary] = randomSkill(primaryRange, 381)
                 skills.append(randomSkill(crossTrackRange, 387))
             }
 
             // 統率は専門能力とは別の素質。整備一筋の技術者はやや低い。
             let managementRange: ClosedRange<Int> = [18...42, 28...58, 36...70, 45...82][careerTier]
-            let managementSkill = max(15, randomSkill(managementRange, 457) - (primary == 3 ? 8 : 0))
+            let managementSkill = max(15, randomSkill(managementRange, 457) - (primary == 2 ? 8 : 0))
 
             let compensationIndex = min(
                 EmployeeCompensationType.allCases.count - 1,
@@ -227,8 +227,7 @@ extension GameEngine {
                 name: "\(surname) \(givenName)",
                 salesSkill: skills[0],
                 procurementSkill: skills[1],
-                researchSkill: skills[2],
-                serviceSkill: skills[3],
+                serviceSkill: skills[2],
                 managementSkill: managementSkill,
                 monthlySalary: 24,
                 commissionRate: compensation.commissionRate
@@ -321,24 +320,6 @@ extension GameEngine {
 
     func assignedEmployees(storeID: UUID, assignment: EmployeeAssignment) -> [StoreEmployee] {
         stores.first(where: { $0.id == storeID })?.employees.filter { $0.assignment == assignment } ?? []
-    }
-
-    func employeeMarketingScore(for storeID: UUID) -> Double {
-        guard let store = stores.first(where: { $0.id == storeID }), store.researchControlMode == .employee else { return 50 }
-        let scores = store.employees.filter { $0.assignment == .research }.map(\.researchComposite).sorted(by: >)
-        guard let lead = scores.first else { return 50 }
-        return min(99, lead + scores.dropFirst().reduce(0) { $0 + max(0, $1 - 50) * 0.25 })
-    }
-
-    func employeeMarketingEfficiency(for storeID: UUID, buyers: Bool) -> Double {
-        guard let store = stores.first(where: { $0.id == storeID }), store.researchControlMode == .employee,
-              store.employees.contains(where: { $0.assignment == .research }),
-              currentResearchReport(storeID: storeID, kind: .advertisingAnalysis) != nil else { return 1 }
-        // 広告分析は広告で増えた来店分にだけ作用する。
-        let attraction = advertisingAttractionFactor(store.advertising)
-        let paidShare = (attraction - advertisingAttractionFactor(0)) / attraction
-        let lift = interpolatedEmployeeEffect(score: employeeMarketingScore(for: storeID), low: -0.20, high: 0.32)
-        return 1 + paidShare * lift
     }
 
     func employeePoachingRisk(_ employee: StoreEmployee) -> Double {
@@ -466,7 +447,6 @@ extension GameEngine {
     func delegateOperations(at storeID: UUID) {
         guard let index = stores.firstIndex(where: { $0.id == storeID }) else { return }
         if stores[index].headcount(.sales) > 0 || stores[index].manager != nil { stores[index].salesControlMode = .employee }
-        if stores[index].headcount(.research) > 0 { stores[index].researchControlMode = .employee }
         if stores[index].headcount(.service) > 0 { stores[index].serviceControlMode = .employee }
         if stores[index].headcount(.procurement) > 0 {
             stores[index].procurementControlMode = .employee
@@ -493,8 +473,6 @@ extension GameEngine {
             stores[storeIndex].employees[employeeIndex].salesSkill = min(99, stores[storeIndex].employees[employeeIndex].salesSkill + 3)
         case .procurement:
             stores[storeIndex].employees[employeeIndex].procurementSkill = min(99, stores[storeIndex].employees[employeeIndex].procurementSkill + 3)
-        case .research:
-            stores[storeIndex].employees[employeeIndex].researchSkill = min(99, stores[storeIndex].employees[employeeIndex].researchSkill + 3)
         case .service:
             stores[storeIndex].employees[employeeIndex].serviceSkill = min(99, stores[storeIndex].employees[employeeIndex].serviceSkill + 3)
         case .management:
@@ -643,8 +621,6 @@ extension GameEngine {
             (employee.salesSkill, employee.salesExperience) = advanced(employee.salesSkill, employee.salesExperience)
         case .procurement:
             (employee.procurementSkill, employee.procurementExperience) = advanced(employee.procurementSkill, employee.procurementExperience)
-        case .research:
-            (employee.researchSkill, employee.researchExperience) = advanced(employee.researchSkill, employee.researchExperience)
         case .service:
             (employee.serviceSkill, employee.serviceExperience) = advanced(employee.serviceSkill, employee.serviceExperience)
         case .management:
@@ -763,101 +739,6 @@ extension GameEngine {
         save()
     }
 
-    func progressAutomaticMarketing(for storeIndex: Int) {
-        guard stores.indices.contains(storeIndex), stores[storeIndex].researchControlMode == .employee else { return }
-        let researchers = stores[storeIndex].employees.indices
-            .filter { stores[storeIndex].employees[$0].assignment == .research }
-            .sorted { stores[storeIndex].employees[$0].researchSkill > stores[storeIndex].employees[$1].researchSkill }
-        guard !researchers.isEmpty else { return }
-
-        if let event = activeEconomicEvents.first(where: { $0.kind.isMajor }),
-           !stores[storeIndex].researchWorkOrders.contains(where: {
-               $0.kind == .marketCauseAnalysis && $0.targetName == event.kind.title
-           }),
-           currentResearchReport(
-               storeID: stores[storeIndex].id,
-               kind: .marketCauseAnalysis,
-               targetName: event.kind.title
-           ) == nil {
-            stores[storeIndex].researchWorkOrders.append(ResearchWorkOrder(
-                kind: .marketCauseAnalysis,
-                targetName: event.kind.title,
-                priority: 60,
-                createdTurn: turn
-            ))
-        }
-
-        let defaults: [(ResearchWorkKind, Int)] = [
-            (.eventForecast, 30),
-            (.storeAnalysis, 20),
-            (.advertisingAnalysis, 10)
-        ]
-        for (kind, priority) in defaults where !stores[storeIndex].researchWorkOrders.contains(where: { $0.kind == kind }) {
-            stores[storeIndex].researchWorkOrders.append(ResearchWorkOrder(
-                kind: kind,
-                priority: priority,
-                createdTurn: turn,
-                repeats: true
-            ))
-        }
-
-        for employeeIndex in researchers {
-            var remaining = stores[storeIndex].employees[employeeIndex].weeklyWorkCapacity
-            while remaining > 0 {
-                guard let orderIndex = stores[storeIndex].researchWorkOrders.indices
-                    .filter({
-                        stores[storeIndex].researchWorkOrders[$0].remainingEffort > 0
-                            && stores[storeIndex].researchWorkOrders[$0].createdTurn <= turn
-                    })
-                    .sorted(by: {
-                        let lhs = stores[storeIndex].researchWorkOrders[$0]
-                        let rhs = stores[storeIndex].researchWorkOrders[$1]
-                        return lhs.priority == rhs.priority ? lhs.createdTurn < rhs.createdTurn : lhs.priority > rhs.priority
-                    })
-                    .first else { break }
-                let allocation = min(remaining, stores[storeIndex].researchWorkOrders[orderIndex].remainingEffort)
-                stores[storeIndex].researchWorkOrders[orderIndex].remainingEffort -= allocation
-                stores[storeIndex].researchWorkOrders[orderIndex].completedEffort += allocation
-                stores[storeIndex].researchWorkOrders[orderIndex].accumulatedSkillEffort += allocation * stores[storeIndex].employees[employeeIndex].researchSkill
-                stores[storeIndex].employees[employeeIndex].currentWeekPerformance.workEffortUsed += allocation
-                remaining -= allocation
-
-                guard stores[storeIndex].researchWorkOrders[orderIndex].remainingEffort == 0 else { continue }
-                let order = stores[storeIndex].researchWorkOrders[orderIndex]
-                let averageSkill = order.accumulatedSkillEffort / max(1, order.completedEffort)
-                let accuracy = min(98, max(55, 50 + averageSkill / 2))
-                stores[storeIndex].researchReports.removeAll {
-                    $0.kind == order.kind && $0.targetName == order.targetName
-                }
-                stores[storeIndex].researchReports.append(ResearchReportRecord(
-                    id: UUID(),
-                    kind: order.kind,
-                    targetName: order.targetName,
-                    completedTurn: turn + 1,
-                    expiresTurn: turn + order.kind.validityWeeks,
-                    accuracyPercent: accuracy,
-                    summary: researchSummary(kind: order.kind, targetName: order.targetName, storeID: stores[storeIndex].id),
-                    payload: researchPayload(
-                        kind: order.kind,
-                        targetName: order.targetName,
-                        storeID: stores[storeIndex].id,
-                        accuracy: accuracy
-                    )
-                ))
-                stores[storeIndex].employees[employeeIndex].currentWeekPerformance.handled += 1
-                awardEmployeeExperience(employeeID: stores[storeIndex].employees[employeeIndex].id, storeIndex: storeIndex, focus: .research, successful: true)
-                if order.repeats {
-                    stores[storeIndex].researchWorkOrders[orderIndex].remainingEffort = order.requiredEffort
-                    stores[storeIndex].researchWorkOrders[orderIndex].completedEffort = 0
-                    stores[storeIndex].researchWorkOrders[orderIndex].accumulatedSkillEffort = 0
-                    stores[storeIndex].researchWorkOrders[orderIndex].createdTurn = turn + 1
-                } else {
-                    stores[storeIndex].researchWorkOrders.remove(at: orderIndex)
-                }
-            }
-        }
-    }
-
     func beginEmployeeWeek() {
         for storeIndex in stores.indices {
             for employeeIndex in stores[storeIndex].employees.indices {
@@ -879,10 +760,6 @@ extension GameEngine {
                     notes.append("\(stores[storeIndex].name) \(employee.name)：\(performance.summary)\(commissionText)")
                 }
                 stores[storeIndex].employees[employeeIndex].currentWeekPerformance = EmployeeWeeklyPerformance()
-            }
-            if stores[storeIndex].researchControlMode == .employee,
-               let researcher = stores[storeIndex].employees.filter({ $0.assignment == .research }).max(by: { $0.researchSkill < $1.researchSkill }) {
-                notes.append("\(stores[storeIndex].name) \(researcher.name)：広告効率\(Int((employeeMarketingEfficiency(for: stores[storeIndex].id, buyers: true) * 100).rounded()))%・市場予測±\(Int((marketForecastErrorRate(for: stores[storeIndex].id) * 100).rounded()))%")
             }
         }
     }
