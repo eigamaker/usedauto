@@ -233,19 +233,20 @@ enum GameTuning {
         static let planSalaryRate = (fixed: 1.0, balanced: 0.92, performance: 0.84)
         static let planCommissionPercent = (fixed: 2, balanced: 4, performance: 8)
         /// 店長の月の手当。統率が開始点を超えた分を割って足す。
-        static let managerBaseAllowance = 5
+        /// 店長1人の月の費用が、一般の社員の給料を下げる前とほぼ同じになる額。
+        static let managerBaseAllowance = 60
         static let managerAllowanceStartSkill = 40
         static let managerAllowanceSkillDivisor = 4
 
         /// 能力から決まる月給の相場。いちばん高い能力、2番目、3つの平均を混ぜる。
         static let marketSalaryWeight = (best: 0.65, second: 0.20, average: 0.15)
-        static let marketSalaryBase: Double = 10
-        static let marketSalaryPerSkill = 0.95
+        static let marketSalaryBase: Double = 8
+        static let marketSalaryPerSkill = 0.36
         /// 1つの能力だけが飛び抜けた人の上乗せ。2番目との差がこの値を超えた分にかかる。
         static let specialistStartGap = 15
-        static let specialistPremiumPerSkill = 0.35
-        static let marketSalaryMinimum = 24
-        static let marketSalaryMaximum = 130
+        static let specialistPremiumPerSkill = 0.10
+        static let marketSalaryMinimum = 20
+        static let marketSalaryMaximum = 60
 
         /// 求人の給料が景気と物価で動く範囲。
         static let hiringWageMinimumMultiplier = 0.85
