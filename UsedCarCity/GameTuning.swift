@@ -263,7 +263,11 @@ enum GameTuning {
     }
 
     enum StoreCosts {
-        static let buildCost = (small: 2400, standard: 5200, roadside: 9800)
+        /// 開始時の現金と借入。創業店を建てても仕入れの資金が残る額なので、建設費を変えるときは合わせて見直す。
+        static let startingCash = 7_700
+        static let startingDebt = 3_000
+        /// 改装費は建設費の差で決まるので、3種類の差を変えると大型化の費用も変わる。
+        static let buildCost = (small: 3600, standard: 6400, roadside: 11000)
         static let monthlyFixedCost = (small: 105, standard: 125, roadside: 410)
         static let constructionMonths = (small: 1, standard: 2, roadside: 3)
         static let demolitionCost = (home: 40, villa: 60, commercialBuilding: 90, warehouseAndRoadside: 120, factory: 160)

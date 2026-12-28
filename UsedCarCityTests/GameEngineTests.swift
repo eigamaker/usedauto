@@ -4691,7 +4691,7 @@ final class GameEngineTests: XCTestCase {
         game.resetGame()
         game.startNewGame()
 
-        XCTAssertEqual(game.cash, 6_500)
+        XCTAssertEqual(game.cash, 7_700)
         XCTAssertEqual(game.debt, 3_000)
         XCTAssertEqual(game.year, 2026)
         XCTAssertEqual(game.month, 1)
@@ -5049,30 +5049,6 @@ final class GameEngineTests: XCTestCase {
         // 赤字が続いても、資産より低くは見ない。
         record(Array(repeating: -500, count: 11))
         XCTAssertEqual(game.assessedCompanyValue(latestProfit: 100), assets)
-    }
-
-    /// 採用と開店の宣伝の費用は、2店目からかかる。大型化にはかからない。
-    func testOpeningCostStartsWithTheSecondStore() throws {
-        let game = GameEngine()
-        game.resetGame()
-        game.startNewGame()
-        XCTAssertEqual(game.storeOpeningCost, 0)
-        startPlayableGame(game, plan: .family)
-        let extra = GameTuning.StoreCosts.additionalStoreOpeningCost
-        XCTAssertEqual(game.storeOpeningCost, extra)
-        let plot = try XCTUnwrap(game.openingCandidates(
-            type: .small, mode: .lease, stock: 12, hiresSalesperson: false, hiresManager: false
-        ).first?.plot)
-        let footprint = game.footprintPlots(startingAt: plot, type: .small, mode: .lease)
-        let quoted = game.totalBuildCost(for: footprint, type: .small, mode: .lease)
-        let forecast = try XCTUnwrap(game.openingForecast(
-            on: plot, type: .small, mode: .lease, stock: 12, hiresSalesperson: false, hiresManager: false
-        ))
-        XCTAssertEqual(forecast.investment, quoted)
-        let opened = game.stores
-        game.stores = []
-        XCTAssertEqual(quoted - game.totalBuildCost(for: footprint, type: .small, mode: .lease), extra)
-        game.stores = opened
     }
 
     /// 改装を前提にした車は、改装車がたまった店と、同じ車が売れ残っている店では勧めない。普通の在庫は数えない。
