@@ -702,13 +702,25 @@ extension GameEngine {
 
     // 会場・ネットの入札は落札前でも上限額を確保する。入庫待ちの車はすでに決済済み。
     var procurementOperatingReserve: Int {
-        let monthlyOverhead = stores.filter(\.isOperational).reduce(0) { subtotal, store in
+        let monthlyCosts = stores.filter(\.isOperational).map { store in
             let rent = store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
             let fixed = Double(store.overheadMonthlyCost)
                 * economicCostMultipliers.storeOverhead
-            return subtotal + Int(fixed.rounded(.up)) + rent + store.advertising + monthlyPersonnelCost(for: store)
+            return Int(fixed.rounded(.up)) + rent + store.advertising + monthlyPersonnelCost(for: store)
         }
-        return (monthlyOverhead + monthlyInterest(on: debt)) * GameTuning.StaffBuying.operatingReserveWeeks / 4
+        let largest = monthlyCosts.max() ?? 0
+        let others = monthlyCosts.reduce(0, +) - largest
+        return ((largest + monthlyInterest(on: debt)) * GameTuning.StaffBuying.operatingReserveWeeks
+            + others * GameTuning.StaffBuying.additionalStoreReserveWeeks) / 4
+    }
+
+    /// 投資と在庫の積み増しのあと、社員が仕入れを止める額まで現金が減るなら、その不足額。
+    /// 店を増やすなら、残す額も増える。社員に仕入れを任せていない会社では、残す額がないので0。
+    func staffBuyingShortage(after forecast: GrowthForecast, opensStore: Bool) -> Int {
+        guard opensStore || stores.contains(where: { $0.procurementControlMode == .employee }) else { return 0 }
+        let weeks = opensStore ? GameTuning.StaffBuying.additionalStoreReserveWeeks : GameTuning.StaffBuying.operatingReserveWeeks
+        let addedReserve = max(0, forecast.monthlyCostIncrease) * weeks / 4
+        return max(0, forecast.investment + forecast.addedStockCost + procurementOperatingReserve + addedReserve - cash)
     }
 
     var automaticProcurementFunds: Int {

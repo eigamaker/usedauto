@@ -340,7 +340,7 @@ enum GuideCurriculum {
             title: "業務を自動運用にする",
             speech: [
                 "担当を決めたら、店舗画面の「経営」で販売・仕入・整備を「社員運用」にします。",
-                "店頭買取には買取予算、オークションには仕入れ指示が必要です。社員は全店の運転資金\(GameTuning.StaffBuying.operatingReserveWeeks)週分と入札済みの金額を残して仕入れます。"
+                "店頭買取には買取予算、オークションには仕入れ指示が必要です。社員は運転資金\(GameTuning.StaffBuying.operatingReserveWeeks)週分（2店目からは1店につき\(GameTuning.StaffBuying.additionalStoreReserveWeeks)週分）と入札済みの金額を残して仕入れます。"
             ],
             objective: "店舗画面の「経営」で、いずれかの業務を社員運用にしてください。",
             tip: "価格指示、広告予算、商品化目標品質は店舗方針です。社員はその方針に沿って業務を行います。",

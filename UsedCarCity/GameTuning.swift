@@ -429,8 +429,10 @@ enum GameTuning {
     }
 
     enum StaffBuying {
-        /// 仕入れに使わず手元に残す額。全店の月の支出の、何週分か。
+        /// 仕入れに使わず手元に残す額。支出がいちばん多い店と利息は12週分、ほかの店は1店につき6週分。
+        /// どの店も12週分にすると、店を増やすほど仕入れが止まりやすくなる。1店だけの会社では12週分のまま。
         static let operatingReserveWeeks = 12
+        static let additionalStoreReserveWeeks = 6
         /// 店長のいない店で、仕入れ担当が業者オークションへ出す売れ残り。この週数を過ぎた車を、4週ごとにこの台数まで。
         /// 出品は1台ごとに損が出るので、店頭で売れる見込みがほとんどなくなった車だけにする。
         static let agedStockWeeks = 36

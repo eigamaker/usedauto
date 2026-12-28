@@ -6695,6 +6695,49 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(try bids(naming: [classic.id]))
     }
 
+    /// 手元に残す額は、支出がいちばん多い店と利息が12週分、ほかの店は6週分。1店だけなら12週分のまま。
+    func testOperatingReserveGrowsMoreSlowlyFromTheSecondStore() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, simulationSeed: 1)
+        func monthlyCost(_ store: Store) -> Int {
+            Int((Double(store.overheadMonthlyCost) * game.economicCostMultipliers.storeOverhead).rounded(.up))
+                + store.leaseContracts.reduce(0) { $0 + $1.monthlyRent } + store.advertising + game.monthlyPersonnelCost(for: store)
+        }
+        let interest = game.monthlyInterest(on: game.debt)
+        let first = monthlyCost(game.stores[0])
+        XCTAssertEqual(game.procurementOperatingReserve, (first + interest) * 12 / 4)
+
+        let second = Store(
+            name: "2店目", plotID: game.stores[0].plotID, type: .standard, acquisition: .purchase, inventory: []
+        )
+        game.stores.append(second)
+        let costs = [first, monthlyCost(second)]
+        XCTAssertEqual(
+            game.procurementOperatingReserve, ((costs.max()! + interest) * 12 + costs.min()! * 6) / 4
+        )
+    }
+
+    /// 出店の試算は、社員が運転資金を残して仕入れを止める分の資金が足りないことを知らせる。
+    func testOpeningForecastWarnsWhenStaffWouldStopBuying() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game, simulationSeed: 1)
+        let forecast = try XCTUnwrap(game.plots.lazy.filter {
+            guard $0.development == nil, case .available = $0.occupant else { return false }
+            return true
+        }.compactMap {
+            game.openingForecast(on: $0, type: .small, mode: .lease, stock: 12, hiresSalesperson: true, hiresManager: true)
+        }.first)
+        let needed = forecast.investment + forecast.addedStockCost + game.procurementOperatingReserve
+            + max(0, forecast.monthlyCostIncrease) * 6 / 4
+        game.cash = needed
+        XCTAssertEqual(game.staffBuyingShortage(after: forecast, opensStore: true), 0)
+        game.cash = needed - 300
+        XCTAssertEqual(game.staffBuyingShortage(after: forecast, opensStore: true), 300)
+        XCTAssertEqual(game.staffBuyingShortage(after: forecast, opensStore: false), 0)
+    }
+
     func testMinimumGrossProfitRejectsImportedAuctionAboveActualRetailCeiling() throws {
         func runInstruction(
             seed: Int, minimumGrossProfit: Int, prices: (Int) -> (reserve: Int, market: Int)

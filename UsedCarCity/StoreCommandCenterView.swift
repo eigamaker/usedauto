@@ -1794,7 +1794,7 @@ private struct ProcurementInstructionPanel: View {
             if store.procurementControlMode == .employee {
                 Label("全店の仕入余力 \(game.automaticProcurementFunds.currency)", systemImage: "banknote")
                     .font(.subheadline.bold()).foregroundStyle(GameTheme.teal)
-                Text("運転資金\(GameTuning.StaffBuying.operatingReserveWeeks)週分（約\(game.procurementOperatingReserve.currency)）と入札済みの金額を残し、店頭買取とAAで余力を分け合います。")
+                Text("運転資金\(GameTuning.StaffBuying.operatingReserveWeeks)週分（2店目からは1店につき\(GameTuning.StaffBuying.additionalStoreReserveWeeks)週分。合わせて約\(game.procurementOperatingReserve.currency)）と入札済みの金額を残し、店頭買取とAAで余力を分け合います。")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
