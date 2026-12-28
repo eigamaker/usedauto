@@ -668,7 +668,7 @@ struct GrowthForecastCard: View {
 
     private var assumptions: String {
         if specialty != nil {
-            return "持ち込みの件数と代金は、地区の需要と店の体制から計算しています。誤差は±\(Int((forecast.errorRate * 100).rounded()))%です。流行は半年ほどで終わるので、件数と値段の上がり下がりは含めていません。一般の客が減って売れ残る車を業者オークションへ出すときの損も、増える分は含めていません。"
+            return "持ち込みの件数と代金は、地区の需要と店の体制から計算しています。誤差は±\(Int((forecast.errorRate * 100).rounded()))%です。流行は半年ほどで終わるので、件数と値段の上がり下がりは含めていません。一般の客が減って売れ残る車は、業者オークションへ出すときの損を費用に入れています。"
         }
         let gross = "1台の粗利は\(forecast.usesRecordedGross ? "直近12週の実績" : "今の在庫の見込み")から\(forecast.grossPerCar.currency)。"
         let error = "販売の誤差は±\(Int((forecast.errorRate * 100).rounded()))%です。"

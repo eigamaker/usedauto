@@ -716,7 +716,11 @@ extension GameEngine {
             payroll: hired * (technician?.monthlySalary ?? 0),
             advertising: 0,
             interest: addedInterest(toFund: investment + Int(Double(addedUsualStock) * unitCost)),
-            consignmentLoss: Int((Double(addedUsualStock) * consignmentLossPerStockedCar).rounded()),
+            // 一般の客が減って売れなくなる車は、業者オークションへ出すとみる。
+            consignmentLoss: Int((
+                Double(addedUsualStock) * consignmentLossPerStockedCar
+                    + lostSales * GameTuning.InvestmentForecast.consignmentLossPerConsignedCar
+            ).rounded()),
             addedMonthlyGross: addedGross,
             commission: (planned.sales - now.sales) * sale.commission - lostSales * ordinarySale.commission,
             claims: (planned.sales - now.sales - lostSales) * claimCostPerSale,

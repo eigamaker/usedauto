@@ -215,6 +215,8 @@ enum GameTuning {
         static let stockFillRate = 0.63
         /// 在庫1台を1か月持つごとに、売れ残りの出品で失う額。社長が売買した年の中央値。
         static let consignmentLossPerStockedCar = 8.4
+        /// 出品した車1台ごとの損。3回目の長期検証（2026-12-28）の、何も広げない型、大型化、固定客の年の中央値。
+        static let consignmentLossPerConsignedCar = 53.0
         /// 社長が売るときの値引き。商談で選べる3つ（0%、3%、7%）の真ん中とみる。社員は値引きをしない。
         static let ownerDiscountRate = Closing.strategyDiscountRate.smallDiscount
         /// 店頭で1台売るごとのクレーム費。店で買い取った車は、隠れた問題の出やすさと補償の割合から平均4.8万円。
