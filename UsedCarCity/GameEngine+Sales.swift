@@ -1918,7 +1918,6 @@ extension GameEngine {
                 guard store.marketPolicy.acceptedConditions.contains(sellerConditionBand(seed: seed)) else { continue }
                 let location = storePlot.visibility * storePlot.access * storePlot.traffic
                 let marketing = advertisingAttractionFactor(store.advertising)
-                    * employeeMarketingEfficiency(for: store.id, buyers: false)
                 weight = max(
                     0.05,
                     store.reputation * location * marketing * (0.8 + store.serviceAllocation * 0.4)

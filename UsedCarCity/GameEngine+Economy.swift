@@ -510,67 +510,6 @@ extension GameEngine {
         return choices[index]
     }
 
-    struct ProjectedMarketState {
-        let gasoline: Double
-        let nikkei: Double
-        let demand: Double
-    }
-
-    func projectedMarketState(weeks: Int) -> ProjectedMarketState {
-        var state = economicState
-        var events = activeEconomicEvents
-        for offset in 1...max(1, weeks) {
-            let projectedTurn = turn + offset
-            for scheduled in scheduledEconomicEvents where scheduled.startTurn == projectedTurn {
-                events.append(ActiveEconomicEvent(
-                    id: scheduled.id, kind: scheduled.kind, startedTurn: projectedTurn,
-                    durationWeeks: scheduled.durationWeeks, elapsedWeeks: 0, severity: scheduled.severity
-                ))
-            }
-            state = nextEconomicState(from: state, at: projectedTurn, activeEvents: events)
-            events = events.compactMap { event in
-                var updated = event
-                updated.elapsedWeeks += 1
-                return updated.elapsedWeeks < updated.durationWeeks ? updated : nil
-            }
-        }
-        return ProjectedMarketState(gasoline: state.gasolinePrice, nikkei: state.nikkeiAverage, demand: state.usedCarDemandIndex)
-    }
-
-    func upcomingEconomicEvent(within weeks: Int) -> EconomicEventKind? {
-        scheduledEconomicEvents
-            .filter { $0.startTurn > turn && $0.startTurn <= turn + max(1, weeks) }
-            .min(by: { $0.startTurn < $1.startTurn })?
-            .kind
-    }
-
-    func trendWord(_ difference: Double, threshold: Double) -> String {
-        if difference >= threshold { return "上昇基調" }
-        if difference <= -threshold { return "下落基調" }
-        return "横ばい"
-    }
-
-    private func economicIndex(for nikkei: Double) -> Double {
-        if nikkei <= Self.nikkeiBaseline {
-            return 0.72 + (nikkei - Self.nikkeiRange.lowerBound) / (Self.nikkeiBaseline - Self.nikkeiRange.lowerBound) * 0.28
-        }
-        return 1.0 + (nikkei - Self.nikkeiBaseline) / (Self.nikkeiRange.upperBound - Self.nikkeiBaseline) * 0.28
-    }
-
-    func projectedVehiclePriceFactor(powertrain: VehiclePowertrain, projection: ProjectedMarketState) -> Double {
-        let demandEffect = (projection.demand - marketDemandIndex) * 0.30
-        let economyEffect = (economicIndex(for: projection.nikkei) - economicIndex) * 0.22
-        let fuelChange = (projection.gasoline - gasolinePrice) / Self.gasolineBaseline
-        let fuelEffect: Double
-        switch powertrain {
-        case .electric: fuelEffect = fuelChange * 0.22
-        case .hybrid: fuelEffect = fuelChange * 0.13
-        case .gasoline: fuelEffect = -fuelChange * 0.10
-        case .diesel: fuelEffect = -fuelChange * 0.05
-        }
-        return min(1.18, max(0.82, 1 + demandEffect + economyEffect + fuelEffect))
-    }
-
     func updateLandValues(notes: inout [String]) {
         var occupancy: [DistrictKind: (total: Int, used: Int)] = [:]
         for plot in plots {

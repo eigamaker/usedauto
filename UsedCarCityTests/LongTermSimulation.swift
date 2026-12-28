@@ -63,13 +63,7 @@ enum SimulationBusinessType: String, Codable, CaseIterable {
         }
     }
 
-    var storeType: StoreType {
-        switch self {
-        case .imported: .premium
-        case .commercial, .welfare, .mobileBusiness: .service
-        case .general, .sports, .camper, .outdoor: .standard
-        }
-    }
+    var storeType: StoreType { .standard }
 
     var categories: Set<VehicleCategory>? {
         switch self {
@@ -176,7 +170,7 @@ struct SimulationYearSnapshot: Codable, Equatable {
     var expansionCount: Int
     var renovationCount: Int
     var isSpecialized: Bool
-    var hasAdvancedSpecialistStore: Bool
+    var hasCertifiedStore: Bool
     var hasRoadsideStore: Bool
     var topExpertiseName: String
     var topExpertiseScore: Double
@@ -192,7 +186,7 @@ struct SimulationRunResult: Codable, Equatable {
     var minimumCash: Int
     var maximumDebt: Int
     var firstSpecializationTurn: Int?
-    var firstAdvancedStoreTurn: Int?
+    var firstCertifiedStoreTurn: Int?
     var firstRoadsideStoreTurn: Int?
     var firstExpansionTurn: Int?
     var decisions: [SimulationDecisionEvent]
@@ -211,7 +205,7 @@ struct SimulationCheckpointSummary: Codable, Equatable {
     var lowerQuartileCompanyValue: Int?
     var upperQuartileCompanyValue: Int?
     var specializationRate: Double
-    var advancedStoreRate: Double
+    var certifiedStoreRate: Double
     var roadsideStoreRate: Double
     var multipleStoreRate: Double
     var averagePolicyChanges: Double
@@ -240,7 +234,7 @@ struct SimulationReport: Codable, Equatable {
             "",
             "## 戦略別サマリー",
             "",
-            "| 戦略 | 時点 | 生存数 | 生存率 | 販売中央値 | 営業利益中央値 | 企業価値中央値 | 専門化到達率 | 上位専門店到達率 | 大型店到達率 | 多店舗到達率 |",
+            "| 戦略 | 時点 | 生存数 | 生存率 | 販売中央値 | 営業利益中央値 | 企業価値中央値 | 専門化到達率 | 認定専門店到達率 | 大型店到達率 | 多店舗到達率 |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
         ]
         for summary in summaries {
@@ -249,7 +243,7 @@ struct SimulationReport: Codable, Equatable {
                     "| \(summary.strategy.displayName) | \(checkpoint.years)年 | \(checkpoint.survivingRuns)/\(checkpoint.runs) | "
                         + "\(percent(checkpoint.survivalRate)) | \(number(checkpoint.medianSales)) | "
                         + "\(number(checkpoint.medianOperatingProfit)) | \(number(checkpoint.medianCompanyValue)) | "
-                        + "\(percent(checkpoint.specializationRate)) | \(percent(checkpoint.advancedStoreRate)) | "
+                        + "\(percent(checkpoint.specializationRate)) | \(percent(checkpoint.certifiedStoreRate)) | "
                         + "\(percent(checkpoint.roadsideStoreRate)) | \(percent(checkpoint.multipleStoreRate)) |"
                 )
             }
@@ -259,14 +253,14 @@ struct SimulationReport: Codable, Equatable {
             "",
             "## 到達状況",
             "",
-            "| 戦略 | Seed | 終了週 | 終了理由 | 最低現金 | 最大借入 | 専門化 | 上位専門店 | 大型店 | 2店舗目 | 方針変更 |",
+            "| 戦略 | Seed | 終了週 | 終了理由 | 最低現金 | 最大借入 | 専門化 | 認定専門店 | 大型店 | 2店舗目 | 方針変更 |",
             "|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|"
         ]
         for run in runs {
             lines.append(
                 "| \(run.strategy.displayName) | \(run.seed) | \(run.completedWeeks) | \(run.endingReason) | "
                     + "\(run.minimumCash) | \(run.maximumDebt) | \(turnText(run.firstSpecializationTurn)) | "
-                    + "\(turnText(run.firstAdvancedStoreTurn)) | \(turnText(run.firstRoadsideStoreTurn)) | "
+                    + "\(turnText(run.firstCertifiedStoreTurn)) | \(turnText(run.firstRoadsideStoreTurn)) | "
                     + "\(turnText(run.firstExpansionTurn)) | \(run.decisions.filter { $0.action == "業態転換" }.count) |"
             )
         }
@@ -334,7 +328,7 @@ struct SimulationReport: Codable, Equatable {
                 "priority_purchase_share", "referral_purchase_share", "campaign_sales_per_store_week",
                 "stores", "operational_stores", "employees", "maximum_market_share",
                 "policy_changes", "expansions", "renovations", "specialized",
-                "advanced_specialist_store", "roadside_store", "top_expertise", "top_expertise_score"
+                "certified_specialist_store", "roadside_store", "top_expertise", "top_expertise_score"
             ]
         ]
         for run in runs {
@@ -367,7 +361,7 @@ struct SimulationReport: Codable, Equatable {
                     String(snapshot.expansionCount),
                     String(snapshot.renovationCount),
                     String(snapshot.isSpecialized),
-                    String(snapshot.hasAdvancedSpecialistStore),
+                    String(snapshot.hasCertifiedStore),
                     String(snapshot.hasRoadsideStore),
                     snapshot.topExpertiseName,
                     String(format: "%.2f", snapshot.topExpertiseScore)
@@ -439,7 +433,7 @@ final class LongTermSimulationRunner {
         var minimumCash = Int.max
         var maximumDebt = 0
         var firstSpecializationTurn: Int?
-        var firstAdvancedStoreTurn: Int?
+        var firstCertifiedStoreTurn: Int?
         var firstRoadsideStoreTurn: Int?
         var firstExpansionTurn: Int?
         var expansionCount = 0
@@ -512,7 +506,7 @@ final class LongTermSimulationRunner {
                 minimumCash: game.cash,
                 maximumDebt: game.debt,
                 firstSpecializationTurn: nil,
-                firstAdvancedStoreTurn: nil,
+                firstCertifiedStoreTurn: nil,
                 firstRoadsideStoreTurn: nil,
                 firstExpansionTurn: nil,
                 decisions: state.decisions,
@@ -603,7 +597,7 @@ final class LongTermSimulationRunner {
             minimumCash: state.minimumCash,
             maximumDebt: state.maximumDebt,
             firstSpecializationTurn: state.firstSpecializationTurn,
-            firstAdvancedStoreTurn: state.firstAdvancedStoreTurn,
+            firstCertifiedStoreTurn: state.firstCertifiedStoreTurn,
             firstRoadsideStoreTurn: state.firstRoadsideStoreTurn,
             firstExpansionTurn: state.firstExpansionTurn,
             decisions: state.decisions,
@@ -741,7 +735,6 @@ final class LongTermSimulationRunner {
         guard var store = game.stores.first(where: { $0.id == storeID }) else { return }
         store.salesControlMode = .employee
         store.procurementControlMode = .employee
-        store.researchControlMode = .employee
         store.serviceControlMode = .employee
         store.automaticServiceTargetQuality = strategy == .survival ? 70 : 80
         game.updateStore(store)
@@ -825,7 +818,7 @@ final class LongTermSimulationRunner {
         let desired = min(strategy.maximumStaffPerStore, max(2, inventoryDriven))
         guard store.employees.count < desired else { return }
 
-        let assignments: [EmployeeAssignment] = [.sales, .procurement, .research, .service]
+        let assignments: [EmployeeAssignment] = [.sales, .procurement, .service]
         let role = assignments.min { lhs, rhs in
             store.employees.filter { $0.assignment == lhs }.count
                 < store.employees.filter { $0.assignment == rhs }.count
@@ -953,7 +946,6 @@ final class LongTermSimulationRunner {
         switch assignment {
         case .sales: employee.salesSkill
         case .procurement: employee.procurementSkill
-        case .research: employee.researchSkill
         case .service: employee.serviceSkill
         case .manager: employee.managementSkill
         case .unassigned: employee.overallSkill
@@ -1200,9 +1192,9 @@ final class LongTermSimulationRunner {
         if state.firstRoadsideStoreTurn == nil, game.stores.contains(where: { $0.type == .roadside }) {
             state.firstRoadsideStoreTurn = game.turn
         }
-        if state.firstAdvancedStoreTurn == nil,
-           game.stores.contains(where: { [.premium, .service].contains($0.type) }) {
-            state.firstAdvancedStoreTurn = game.turn
+        if state.firstCertifiedStoreTurn == nil,
+           game.stores.contains(where: { !$0.certifiedSpecialties.isEmpty }) {
+            state.firstCertifiedStoreTurn = game.turn
         }
         if state.firstSpecializationTurn == nil,
            game.stores.contains(where: {
@@ -1298,7 +1290,7 @@ final class LongTermSimulationRunner {
             expansionCount: state.expansionCount,
             renovationCount: state.renovationCount,
             isSpecialized: specialized,
-            hasAdvancedSpecialistStore: game.stores.contains { [.premium, .service].contains($0.type) },
+            hasCertifiedStore: game.stores.contains { !$0.certifiedSpecialties.isEmpty },
             hasRoadsideStore: game.stores.contains { $0.type == .roadside },
             topExpertiseName: expertise.name,
             topExpertiseScore: expertise.score
@@ -1368,8 +1360,8 @@ final class LongTermSimulationRunner {
                             matching.map(\.firstSpecializationTurn),
                             by: checkpoint
                         ),
-                        advancedStoreRate: milestoneRate(
-                            matching.map(\.firstAdvancedStoreTurn),
+                        certifiedStoreRate: milestoneRate(
+                            matching.map(\.firstCertifiedStoreTurn),
                             by: checkpoint
                         ),
                         roadsideStoreRate: milestoneRate(

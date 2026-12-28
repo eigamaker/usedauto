@@ -860,15 +860,13 @@ enum StoreFacility: String, Codable, CaseIterable, Identifiable, Hashable {
 }
 
 enum StoreType: String, Codable, CaseIterable, Identifiable {
-    case small, standard, roadside, premium, service
+    case small, standard, roadside
     var id: String { rawValue }
     var name: String {
         switch self {
         case .small: "小型販売店"
         case .standard: "標準店"
         case .roadside: "大型ロードサイド店"
-        case .premium: "輸入車ショールーム"
-        case .service: "整備併設店"
         }
     }
     var icon: String {
@@ -876,20 +874,16 @@ enum StoreType: String, Codable, CaseIterable, Identifiable {
         case .small: "storefront"
         case .standard: "storefront.fill"
         case .roadside: "building.2.crop.circle.fill"
-        case .premium: "sparkles.rectangle.stack.fill"
-        case .service: "wrench.and.screwdriver.fill"
         }
     }
     var capacity: Int {
-        switch self { case .small: 15; case .standard: 35; case .roadside: 70; case .premium: 12; case .service: 30 }
+        switch self { case .small: 15; case .standard: 35; case .roadside: 70 }
     }
     var buildCost: Int {
         switch self {
         case .small: GameTuning.StoreCosts.buildCost.small
         case .standard: GameTuning.StoreCosts.buildCost.standard
         case .roadside: GameTuning.StoreCosts.buildCost.roadside
-        case .premium: GameTuning.StoreCosts.buildCost.premium
-        case .service: GameTuning.StoreCosts.buildCost.service
         }
     }
     var monthlyFixedCost: Int {
@@ -897,32 +891,28 @@ enum StoreType: String, Codable, CaseIterable, Identifiable {
         case .small: GameTuning.StoreCosts.monthlyFixedCost.small
         case .standard: GameTuning.StoreCosts.monthlyFixedCost.standard
         case .roadside: GameTuning.StoreCosts.monthlyFixedCost.roadside
-        case .premium: GameTuning.StoreCosts.monthlyFixedCost.premium
-        case .service: GameTuning.StoreCosts.monthlyFixedCost.service
         }
     }
     var constructionMonths: Int {
         switch self {
         case .small: GameTuning.StoreCosts.constructionMonths.small
-        case .standard, .premium: GameTuning.StoreCosts.constructionMonths.standardAndPremium
-        case .roadside, .service: GameTuning.StoreCosts.constructionMonths.roadsideAndService
+        case .standard: GameTuning.StoreCosts.constructionMonths.standard
+        case .roadside: GameTuning.StoreCosts.constructionMonths.roadside
         }
     }
     func renovationMonths(from current: StoreType) -> Int {
         max(1, min(2, constructionMonths - (current.constructionMonths > 1 ? 1 : 0)))
     }
     var serviceQuality: Double {
-        switch self { case .small: 0.85; case .standard: 1.0; case .roadside: 1.05; case .premium: 1.18; case .service: 1.30 }
+        switch self { case .small: 0.85; case .standard: 1.0; case .roadside: 1.05 }
     }
     var requiredGridCells: Int {
         switch self {
-        case .small, .premium: 1
-        case .standard, .service: 2
+        case .small: 1
+        case .standard: 2
         case .roadside: 3
         }
     }
-    var baseServiceBays: Int { self == .service ? 2 : 0 }
-    var baseWorkshopBays: Int { baseServiceBays }
 
     var footprintName: String { "\(requiredGridCells)セル" }
 }
@@ -1800,9 +1790,8 @@ struct SegmentTrend: Identifiable, Codable, Hashable {
 struct TrendSignal: Identifiable, Hashable {
     let id: String
     let kind: SegmentTrendKind
+    /// 始まる週の見込み。もう始まっている流行は、始まった週だけになる。
     let startRange: ClosedRange<Int>
-    let confidenceRange: ClosedRange<Int>
-    let isFalsePositive: Bool
     let cause: MarketNarrativeCause
 }
 
@@ -3087,20 +3076,16 @@ struct AuctionConsignment: Identifiable, Codable, Hashable {
 enum EmployeeTrainingFocus: String, Codable, CaseIterable, Identifiable {
     case sales
     case procurement
-    case research
     case service
     case management
 
     static var appraisal: Self { .service }
-    static var marketing: Self { .research }
-    static var marketResearch: Self { .research }
 
     var id: String { rawValue }
     var name: String {
         switch self {
         case .sales: "販売"
         case .procurement: "仕入"
-        case .research: "調査"
         case .service: "査定・整備"
         case .management: "統率"
         }
@@ -3112,12 +3097,10 @@ enum EmployeeAssignment: String, Codable, CaseIterable, Identifiable {
     case manager
     case sales
     case procurement
-    case research
     case service
 
-    static var marketingResearch: Self { .research }
     /// 人数を決めて配置する担当。店長は1店に1人なので含めない。
-    static let staffedRoles: [Self] = [.sales, .procurement, .service, .research]
+    static let staffedRoles: [Self] = [.sales, .procurement, .service]
 
     var id: String { rawValue }
     var name: String {
@@ -3126,7 +3109,6 @@ enum EmployeeAssignment: String, Codable, CaseIterable, Identifiable {
         case .manager: "店長"
         case .sales: "販売"
         case .procurement: "仕入"
-        case .research: "調査"
         case .service: "査定・整備"
         }
     }
@@ -3136,7 +3118,6 @@ enum EmployeeAssignment: String, Codable, CaseIterable, Identifiable {
         case .manager: "person.badge.key.fill"
         case .sales: "person.line.dotted.person.fill"
         case .procurement: "car.badge.gearshape"
-        case .research: "chart.line.uptrend.xyaxis"
         case .service: "wrench.and.screwdriver.fill"
         }
     }
@@ -3189,133 +3170,6 @@ struct EmployeeWeeklyPerformance: Codable, Hashable {
         if servicesCompleted > 0 { return "整備\(servicesCompleted)台・工数\(workEffortUsed)" }
         if handled > 0 { return "対応\(handled)件・成功\(successes)件・工数\(workEffortUsed)・粗利\(grossProfit.currency)" }
         return "実績なし"
-    }
-}
-
-enum ResearchWorkKind: String, Codable, CaseIterable, Identifiable, Hashable {
-    case storeAnalysis
-    case marketCauseAnalysis
-    case competitorAnalysis
-    case eventForecast
-    case segmentSurvey
-    case advertisingAnalysis
-
-    var id: String { rawValue }
-    var name: String {
-        switch self {
-        case .storeAnalysis: "自店舗分析"
-        case .marketCauseAnalysis: "市場変動の原因分析"
-        case .competitorAnalysis: "競合分析"
-        case .eventForecast: "イベント発生予測"
-        case .segmentSurvey: "地域・車種別相場調査"
-        case .advertisingAnalysis: "広告効果分析"
-        }
-    }
-    var requiredEffort: Int {
-        switch self {
-        case .storeAnalysis, .advertisingAnalysis: 3
-        case .marketCauseAnalysis, .competitorAnalysis: 5
-        case .eventForecast, .segmentSurvey: 7
-        }
-    }
-    var validityWeeks: Int {
-        switch self {
-        case .storeAnalysis, .eventForecast: 1
-        case .marketCauseAnalysis: 2
-        case .competitorAnalysis, .segmentSurvey, .advertisingAnalysis: 4
-        }
-    }
-}
-
-struct ResearchWorkOrder: Identifiable, Codable, Hashable {
-    let id: UUID
-    var kind: ResearchWorkKind
-    var targetName: String?
-    var requiredEffort: Int
-    var remainingEffort: Int
-    var accumulatedSkillEffort: Int
-    var completedEffort: Int
-    var priority: Int
-    var createdTurn: Int
-    var repeats: Bool
-
-    init(
-        id: UUID = UUID(),
-        kind: ResearchWorkKind,
-        targetName: String? = nil,
-        priority: Int = 0,
-        createdTurn: Int,
-        repeats: Bool = false
-    ) {
-        self.id = id
-        self.kind = kind
-        self.targetName = targetName
-        requiredEffort = kind.requiredEffort
-        remainingEffort = kind.requiredEffort
-        accumulatedSkillEffort = 0
-        completedEffort = 0
-        self.priority = priority
-        self.createdTurn = createdTurn
-        self.repeats = repeats
-    }
-}
-
-struct ResearchReportRecord: Identifiable, Codable, Hashable {
-    let id: UUID
-    let kind: ResearchWorkKind
-    let targetName: String?
-    let completedTurn: Int
-    let expiresTurn: Int
-    let accuracyPercent: Int
-    let summary: String
-    let payload: ResearchReportPayload
-}
-
-struct ResearchDriverFinding: Codable, Hashable {
-    let name: String
-    let direction: String
-    let contributionRange: ClosedRange<Int>
-}
-
-struct ResearchForecastFinding: Codable, Hashable {
-    let eventName: String
-    let startTurnRange: ClosedRange<Int>
-    let probabilityRange: ClosedRange<Int>
-    let affectedIndicators: [String]
-}
-
-struct ResearchSegmentFinding: Codable, Hashable {
-    let subject: String
-    let demandRange: ClosedRange<Int>
-    let priceChangeRange: ClosedRange<Int>
-    let supplyChangeRange: ClosedRange<Int>
-}
-
-enum ResearchReportPayload: Codable, Hashable {
-    case storeExposure(lines: [String])
-    case marketCauses([ResearchDriverFinding])
-    case competitor(lines: [String])
-    case eventForecast([ResearchForecastFinding])
-    case segmentSurvey([ResearchSegmentFinding])
-    case advertising(lines: [String])
-
-    var detailLines: [String] {
-        switch self {
-        case .storeExposure(let lines), .competitor(let lines), .advertising(let lines):
-            lines
-        case .marketCauses(let findings):
-            findings.map {
-                "\($0.name)：\($0.direction) \($0.contributionRange.lowerBound)〜\($0.contributionRange.upperBound)pt"
-            }
-        case .eventForecast(let findings):
-            findings.map {
-                "\($0.eventName)：\($0.startTurnRange.lowerBound)〜\($0.startTurnRange.upperBound)週目・確率\($0.probabilityRange.lowerBound)〜\($0.probabilityRange.upperBound)%・\($0.affectedIndicators.joined(separator: "／"))"
-            }
-        case .segmentSurvey(let findings):
-            findings.map {
-                "\($0.subject)：需要\($0.demandRange.lowerBound)〜\($0.demandRange.upperBound)%・価格\($0.priceChangeRange.lowerBound)〜\($0.priceChangeRange.upperBound)%・供給\($0.supplyChangeRange.lowerBound)〜\($0.supplyChangeRange.upperBound)%"
-            }
-        }
     }
 }
 
@@ -3408,13 +3262,11 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
     let name: String
     var salesSkill: Int
     var procurementSkill: Int
-    var researchSkill: Int
     var serviceSkill: Int
     /// 店をまとめる力。店長の工数と、店員の定着を左右する。
     var managementSkill: Int
     var salesExperience: Int
     var procurementExperience: Int
-    var researchExperience: Int
     var serviceExperience: Int
     var managementExperience: Int
     var monthlySalary: Int
@@ -3430,7 +3282,6 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         switch assignment {
         case .sales: salesSkill
         case .procurement: procurementSkill
-        case .research: researchSkill
         case .service: serviceSkill
         case .manager: managementSkill
         case .unassigned: overallSkill
@@ -3456,7 +3307,6 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         name: String,
         salesSkill: Int,
         procurementSkill: Int,
-        researchSkill: Int,
         serviceSkill: Int,
         managementSkill: Int = 40,
         monthlySalary: Int,
@@ -3464,7 +3314,6 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         assignment: EmployeeAssignment = .unassigned,
         salesExperience: Int = 0,
         procurementExperience: Int = 0,
-        researchExperience: Int = 0,
         serviceExperience: Int = 0,
         managementExperience: Int = 0,
         recentCommissions: [Int] = [],
@@ -3477,12 +3326,10 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         self.name = name
         self.salesSkill = salesSkill
         self.procurementSkill = procurementSkill
-        self.researchSkill = researchSkill
         self.serviceSkill = serviceSkill
         self.managementSkill = managementSkill
         self.salesExperience = salesExperience
         self.procurementExperience = procurementExperience
-        self.researchExperience = researchExperience
         self.serviceExperience = serviceExperience
         self.managementExperience = managementExperience
         self.monthlySalary = monthlySalary
@@ -3501,9 +3348,7 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         salesSkill: Int,
         appraisalSkill: Int,
         procurementSkill: Int? = nil,
-        marketingSkill: Int? = nil,
         serviceSkill: Int? = nil,
-        marketResearchSkill: Int? = nil,
         monthlySalary: Int,
         commissionRate: Int = 2,
         assignment: EmployeeAssignment = .unassigned,
@@ -3516,7 +3361,6 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         self.init(
             id: id, name: name, salesSkill: salesSkill,
             procurementSkill: procurementSkill ?? (salesSkill + appraisalSkill) / 2,
-            researchSkill: marketResearchSkill ?? marketingSkill ?? (salesSkill + appraisalSkill) / 2,
             serviceSkill: serviceSkill ?? appraisalSkill,
             monthlySalary: monthlySalary, commissionRate: commissionRate, assignment: assignment,
             recentCommissions: recentCommissions, currentWeekPerformance: currentWeekPerformance,
@@ -3530,20 +3374,16 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         salesSkill: Int,
         appraisalSkill: Int,
         procurementSkill: Int,
-        marketingSkill: Int,
         serviceSkill: Int,
-        marketResearchSkill: Int,
         managementSkill: Int = 40,
         compensation: EmployeeCompensationType,
         assignment: EmployeeAssignment = .unassigned,
         recentCommissions: [Int] = []
     ) {
-        let resolvedResearch = (marketingSkill + marketResearchSkill) / 2
         let resolvedService = (appraisalSkill + serviceSkill) / 2
         let marketSalary = Self.marketSalary(
             sales: salesSkill,
             procurement: procurementSkill,
-            research: resolvedResearch,
             service: resolvedService
         )
         self.init(
@@ -3551,7 +3391,6 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
             name: name,
             salesSkill: salesSkill,
             procurementSkill: procurementSkill,
-            researchSkill: resolvedResearch,
             serviceSkill: resolvedService,
             managementSkill: managementSkill,
             monthlySalary: Int((Double(marketSalary) * compensation.salaryFactor).rounded()),
@@ -3561,7 +3400,7 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         )
     }
 
-    var skills: [Int] { [salesSkill, procurementSkill, researchSkill, serviceSkill] }
+    var skills: [Int] { [salesSkill, procurementSkill, serviceSkill] }
     var marketValueSkill: Int {
         let sorted = skills.sorted(by: >)
         let average = Double(skills.reduce(0, +)) / Double(skills.count)
@@ -3575,7 +3414,6 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         Self.marketSalary(
             sales: salesSkill,
             procurement: procurementSkill,
-            research: researchSkill,
             service: serviceSkill
         )
     }
@@ -3592,11 +3430,9 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
     var recentTotalCompensation: Int { monthlyPay + recentCommissions.reduce(0, +) }
     /// 1台売ったときの歩合。1万円に満たない分は切り捨てる。
     func commission(onGrossProfit grossProfit: Int) -> Int { max(0, grossProfit) * commissionRate / 100 }
-    var salesComposite: Double { Double(salesSkill) * 0.8 + Double(researchSkill) * 0.2 }
+    var salesComposite: Double { Double(salesSkill) * 0.8 + Double(procurementSkill) * 0.2 }
     var procurementComposite: Double { Double(procurementSkill) * 0.8 + Double(salesSkill) * 0.2 }
     var appraisalComposite: Double { Double(serviceSkill) }
-    var marketingComposite: Double { Double(researchSkill) * 0.8 + Double(salesSkill) * 0.2 }
-    var researchComposite: Double { Double(researchSkill) }
     var serviceComposite: Double { Double(serviceSkill) }
     var appraisalServiceSkill: Int {
         get { serviceSkill }
@@ -3606,25 +3442,9 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         get { serviceSkill }
         set { serviceSkill = newValue }
     }
-    var marketingSkill: Int {
-        get { researchSkill }
-        set { researchSkill = newValue }
-    }
-    var marketResearchSkill: Int {
-        get { researchSkill }
-        set { researchSkill = newValue }
-    }
     var appraisalExperience: Int {
         get { serviceExperience }
         set { serviceExperience = newValue }
-    }
-    var marketingExperience: Int {
-        get { researchExperience }
-        set { researchExperience = newValue }
-    }
-    var marketResearchExperience: Int {
-        get { researchExperience }
-        set { researchExperience = newValue }
     }
     var rankName: String {
         let best = skills.max() ?? 0
@@ -3634,22 +3454,16 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         return "新人"
     }
     var specialtyName: String {
-        let commercialSkills = [salesSkill, procurementSkill, researchSkill]
-        guard serviceSkill > (commercialSkills.max() ?? 0) else {
-            if procurementSkill > salesSkill && procurementSkill > researchSkill { return "仕入専門" }
-            if researchSkill > salesSkill && researchSkill > procurementSkill { return "調査専門" }
-            return "販売専門"
-        }
-        return "整備技術者"
+        if serviceSkill > max(salesSkill, procurementSkill) { return "整備技術者" }
+        return procurementSkill > salesSkill ? "仕入専門" : "販売専門"
     }
 
     private static func marketSalary(
         sales: Int,
         procurement: Int,
-        research: Int,
         service: Int
     ) -> Int {
-        let values = [sales, procurement, research, service]
+        let values = [sales, procurement, service]
         let sorted = values.sorted(by: >)
         let average = Double(values.reduce(0, +)) / Double(values.count)
         let weight = GameTuning.Payroll.marketSalaryWeight
@@ -3794,7 +3608,6 @@ struct Store: Identifiable, Codable, Hashable {
     var serviceAllocation: Double
     var salesControlMode: OperationControlMode
     var procurementControlMode: OperationControlMode
-    var researchControlMode: OperationControlMode
     var serviceControlMode: OperationControlMode
     var storePurchasePolicy: StorePurchasePolicy
     var automaticServiceTargetQuality: Int
@@ -3828,8 +3641,6 @@ struct Store: Identifiable, Codable, Hashable {
     var marketRepositioningWeeks: Int = 0
     var inventorySaleCampaign: InventorySaleCampaign?
     var inventorySaleCooldownWeeks: Int = 0
-    var researchWorkOrders: [ResearchWorkOrder]
-    var researchReports: [ResearchReportRecord]
     var workshopOverflowPolicy: WorkshopOverflowPolicy
 
     init(name: String, plotID: Int, plotIDs: [Int]? = nil, type: StoreType, acquisition: AcquisitionMode, leaseContracts: [PlotLeaseContract] = [], marketPolicy: StoreMarketPolicy = StoreMarketPolicy(), facilities: Set<StoreFacility> = [], inventory: [InventoryBatch], employees: [StoreEmployee] = [], openingMonthsRemaining: Int? = nil) {
@@ -3852,7 +3663,6 @@ struct Store: Identifiable, Codable, Hashable {
         serviceAllocation = 0.35
         salesControlMode = .owner
         procurementControlMode = .owner
-        researchControlMode = .owner
         serviceControlMode = .owner
         storePurchasePolicy = .standard
         automaticServiceTargetQuality = 85
@@ -3879,8 +3689,6 @@ struct Store: Identifiable, Codable, Hashable {
         lifetimeProductSales = [:]
         inventorySaleCampaign = nil
         inventorySaleCooldownWeeks = 0
-        researchWorkOrders = []
-        researchReports = []
         workshopOverflowPolicy = .profitableOutsource
     }
 
@@ -3897,7 +3705,7 @@ struct Store: Identifiable, Codable, Hashable {
     /// 店舗・設備と、固定客への案内にかかる月の固定費。
     var overheadMonthlyCost: Int { type.monthlyFixedCost + facilityMonthlyCost + carePlan.monthlyCost }
     var facilityInvestment: Int { facilities.reduce(0) { $0 + $1.installationCost } }
-    var serviceBays: Int { type.baseServiceBays + facilities.reduce(0) { $0 + $1.serviceBays } }
+    var serviceBays: Int { facilities.reduce(0) { $0 + $1.serviceBays } }
     var customizationBays: Int { facilities.reduce(0) { $0 + $1.customizationBays } }
     var workshopBays: Int { serviceBays + customizationBays }
     func bays(for kind: WorkshopProjectKind) -> Int {
@@ -4385,16 +4193,14 @@ struct NewspaperArticle: Identifiable, Codable, Hashable {
     let body: String
     let systemImage: String
     let isPositive: Bool
-    let researchKind: ResearchWorkKind?
 
-    init(id: UUID = UUID(), section: String, headline: String, body: String, systemImage: String, isPositive: Bool = true, researchKind: ResearchWorkKind? = nil) {
+    init(id: UUID = UUID(), section: String, headline: String, body: String, systemImage: String, isPositive: Bool = true) {
         self.id = id
         self.section = section
         self.headline = headline
         self.body = body
         self.systemImage = systemImage
         self.isPositive = isPositive
-        self.researchKind = researchKind
     }
 }
 
@@ -4798,7 +4604,9 @@ struct EndingEvaluation: Hashable {
     let rank: EndingRank
     let totalScore: Int
     let assetScore: Int
-    let brandScore: Int
+    let reputationScore: Int
+    let customerScore: Int
+    let specialtyScore: Int
     let salesScore: Int
 }
 
@@ -5093,26 +4901,6 @@ struct AfterServiceForecast: Hashable {
     var isInPlace: Bool {
         growth.investment == 0 && growth.monthlyCostIncrease == 0 && abs(growth.addedMonthlySales) < 0.01
     }
-}
-
-/// A store-specific view of the market. This is derived from the live market
-/// state, so it deliberately is not part of saved-game data.
-struct MarketIntelligenceReport: Hashable {
-    let horizonWeeks: Int
-    let accuracyPercent: Int
-    let gasolineRange: ClosedRange<Int>
-    let nikkeiRange: ClosedRange<Int>
-    let demandRange: ClosedRange<Int>
-    let shortTermOutlook: String
-    let longTermOutlook: String
-    let upcomingEvent: EconomicEventKind?
-}
-
-struct VehicleMarketForecast: Hashable {
-    let horizonWeeks: Int
-    let retailPriceRange: ClosedRange<Int>
-    let auctionPriceRange: ClosedRange<Int>
-    let directionPercent: Int
 }
 
 extension Int {

@@ -33,7 +33,7 @@ final class GameEngineTests: XCTestCase {
         var storeType: StoreType {
             switch self {
             case .family: .standard
-            case .business: .service
+            case .business: .standard
             case .discount: .standard
             case .quality: .standard
             }
@@ -137,22 +137,6 @@ final class GameEngineTests: XCTestCase {
         )
     }
 
-    private func researchReport(_ kind: ResearchWorkKind, completedTurn: Int, expiresTurn: Int) -> ResearchReportRecord {
-        let payload: ResearchReportPayload = switch kind {
-        case .storeAnalysis: .storeExposure(lines: [])
-        case .marketCauseAnalysis: .marketCauses([])
-        case .competitorAnalysis: .competitor(lines: [])
-        case .eventForecast: .eventForecast([])
-        case .segmentSurvey: .segmentSurvey([])
-        case .advertisingAnalysis: .advertising(lines: [])
-        }
-        return ResearchReportRecord(
-            id: UUID(), kind: kind, targetName: nil,
-            completedTurn: completedTurn, expiresTurn: expiresTurn,
-            accuracyPercent: 90, summary: "", payload: payload
-        )
-    }
-
     /// 競合の全店の在庫を、本命の車種だけの決まった台数にそろえる。
     private func stockCompetitors(_ game: GameEngine, vehiclesPerBranch count: Int) {
         for index in game.competitors.indices {
@@ -182,21 +166,19 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].marketPolicy = policy
         game.stores[0].pendingMarketPolicy = nil
         game.stores[0].advertising = advertising
-        let roles: [EmployeeAssignment] = [.sales, .procurement, .research, .service]
+        let roles: [EmployeeAssignment] = [.sales, .procurement, .service]
         game.stores[0].employees = (0..<employeeScale).map { index in
             let role = roles[index % roles.count]
             return StoreEmployee(
                 name: "固定\(scenarioSeed)-\(index)",
                 salesSkill: 72 + (scenarioSeed + index * 3) % 18,
                 procurementSkill: 72 + (scenarioSeed * 2 + index * 5) % 18,
-                researchSkill: 70 + (scenarioSeed * 3 + index * 7) % 18,
                 serviceSkill: 70 + (scenarioSeed * 5 + index * 2) % 18,
                 monthlySalary: 40, assignment: role
             )
         }
         game.stores[0].salesControlMode = .employee
         game.stores[0].procurementControlMode = .employee
-        game.stores[0].researchControlMode = .employee
         game.stores[0].serviceControlMode = .employee
         game.stores[0].storePurchasePolicy.weeklyBudget = 0
         game.stores[0].automaticServiceTargetQuality = 80
@@ -785,7 +767,7 @@ final class GameEngineTests: XCTestCase {
         startPlayableGame(game, plan: .quality)
         let storeID = try XCTUnwrap(game.stores.first?.id)
         game.stores[0].employees.append(StoreEmployee(
-            name: "整備担当", salesSkill: 40, procurementSkill: 40, researchSkill: 40,
+            name: "整備担当", salesSkill: 40, procurementSkill: 40,
             serviceSkill: 80, monthlySalary: 50, assignment: .service
         ))
         let normalListings = game.auctionListings.filter {
@@ -1285,11 +1267,10 @@ final class GameEngineTests: XCTestCase {
         }
     }
 
-    func testCompetitorsBuyOnlyProfitableUnopposedAuctionCarsAndResearcherRevealsInventoryTrend() throws {
+    func testCompetitorsBuyOnlyProfitableUnopposedAuctionCarsAndNewspaperReportsThem() throws {
         for seed in 1...5 {
             let game = GameEngine(persistenceEnabled: false)
             startPlayableGame(game, simulationSeed: seed)
-            let storeID = game.stores[0].id
             // 競合は、在庫が展示枠の6割以上ある店では入札しない。仕入れが要る状態から始める。
             stockCompetitors(game, vehiclesPerBranch: 8)
             let listings = game.auctionListings
@@ -1312,24 +1293,12 @@ final class GameEngineTests: XCTestCase {
             }
 
             let buyerID = try XCTUnwrap(purchases.first?.competitorID)
-            XCTAssertFalse(game.hasMarketResearcher(storeID: storeID))
-            XCTAssertTrue(game.competitorAuctionTrend(competitorID: buyerID, storeID: storeID).contains("市場調査担当"))
-
-            game.stores[0].employees = [StoreEmployee(
-                name: "AA調査員", salesSkill: 55, appraisalSkill: 70,
-                marketingSkill: 82, marketResearchSkill: 92,
-                monthlySalary: 50, assignment: .marketingResearch
-            )]
-            XCTAssertTrue(game.hasMarketResearcher(storeID: storeID))
-            XCTAssertTrue(game.competitorAuctionTrend(competitorID: buyerID, storeID: storeID).contains("調査キュー"))
-
-            // 仕入れ動向は、競合調査の報告書が届いてから読める。
-            game.stores[0].researchReports = [
-                researchReport(.competitorAnalysis, completedTurn: game.turn, expiresTurn: game.turn + 12)
-            ]
-            let trend = game.competitorAuctionTrend(competitorID: buyerID, storeID: storeID)
-            XCTAssertTrue(trend.contains("台増"), trend)
-            XCTAssertTrue(trend.contains("最近："), trend)
+            // 競合の仕入れは、翌週の新聞で誰でも読める。
+            let buyer = try XCTUnwrap(game.competitors.first { $0.id == buyerID })
+            let article = try XCTUnwrap(game.newspaperIssues.first?.articles.first {
+                $0.section == "競合レポート" && $0.headline.hasPrefix(buyer.name)
+            })
+            XCTAssertTrue(article.body.contains("などを仕入れています"), article.body)
         }
     }
 
@@ -1782,15 +1751,6 @@ final class GameEngineTests: XCTestCase {
         let game = GameEngine()
         game.resetGame(simulationSeed: 31)
         startPlayableGame(game)
-        game.stores[0].employees = [StoreEmployee(
-            name: "市場調査",
-            salesSkill: 45,
-            procurementSkill: 55,
-            researchSkill: 90,
-            serviceSkill: 40,
-            monthlySalary: 48,
-            assignment: .research
-        )]
         let storeID = game.stores[0].id
         let district = game.plot(id: game.stores[0].plotID)!.district
         let model = VehicleCatalog.entry(id: "hinode-familia")!
@@ -2004,7 +1964,7 @@ final class GameEngineTests: XCTestCase {
         let storeID = game.stores[0].id
         let candidates = game.employeeCandidates(for: storeID)
 
-        XCTAssertEqual(candidates.count, 6)
+        XCTAssertEqual(candidates.count, 5)
         XCTAssertEqual(Set(candidates.map(\.id)).count, candidates.count)
         let candidate = candidates[1]
         XCTAssertTrue(game.hireEmployee(candidate.id, for: storeID))
@@ -2022,18 +1982,14 @@ final class GameEngineTests: XCTestCase {
         let storeID = game.stores[0].id
         let firstWeek = game.employeeCandidates(for: storeID)
 
-        let expectedSpecialties = Set(["販売専門", "仕入専門", "調査専門", "整備技術者"])
+        let expectedSpecialties = Set(["販売専門", "仕入専門", "整備技術者"])
         XCTAssertEqual(Set(firstWeek.map(\.specialtyName)), expectedSpecialties)
         XCTAssertGreaterThanOrEqual(
             firstWeek.first(where: { $0.specialtyName == "仕入専門" })?.procurementSkill ?? 0,
             76
         )
-        XCTAssertGreaterThanOrEqual(
-            firstWeek.first(where: { $0.specialtyName == "調査専門" })?.researchSkill ?? 0,
-            76
-        )
         for candidate in firstWeek {
-            let commercialSkills = [candidate.salesSkill, candidate.procurementSkill, candidate.researchSkill]
+            let commercialSkills = [candidate.salesSkill, candidate.procurementSkill]
             XCTAssertFalse(candidate.serviceSkill >= 70 && (commercialSkills.max() ?? 0) >= 70)
             if candidate.specialtyName == "整備技術者" {
                 XCTAssertLessThanOrEqual(commercialSkills.max() ?? 0, 50)
@@ -2045,8 +2001,8 @@ final class GameEngineTests: XCTestCase {
         game.turn += 1
         let secondWeek = game.employeeCandidates(for: storeID)
 
-        XCTAssertEqual(firstWeek.count, 6)
-        XCTAssertEqual(secondWeek.count, 6)
+        XCTAssertEqual(firstWeek.count, 5)
+        XCTAssertEqual(secondWeek.count, 5)
         XCTAssertNotEqual(Set(firstWeek.map(\.id)), Set(secondWeek.map(\.id)))
         XCTAssertEqual(Set(secondWeek.map(\.specialtyName)), expectedSpecialties)
     }
@@ -2055,11 +2011,11 @@ final class GameEngineTests: XCTestCase {
         let game = GameEngine()
         let low = StoreEmployee(
             name: "新人", salesSkill: 20, procurementSkill: 20,
-            researchSkill: 20, serviceSkill: 20, monthlySalary: 24
+            serviceSkill: 20, monthlySalary: 24
         )
         let elite = StoreEmployee(
             name: "エース", salesSkill: 99, procurementSkill: 99,
-            researchSkill: 99, serviceSkill: 99, monthlySalary: 100
+            serviceSkill: 99, monthlySalary: 100
         )
 
         XCTAssertEqual(game.employeeWeeklyCaseCapacity(for: low, assignment: .sales), 5)
@@ -2083,12 +2039,12 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(EmployeeCompensationType.performance.commissionRate, 8)
         let minimumEmployee = StoreEmployee(
             name: "歩合下限", salesSkill: 50, procurementSkill: 50,
-            researchSkill: 50, serviceSkill: 50,
+            serviceSkill: 50,
             monthlySalary: 40, commissionRate: 0
         )
         let employee = StoreEmployee(
             name: "歩合上限", salesSkill: 70, procurementSkill: 70,
-            researchSkill: 70, serviceSkill: 70,
+            serviceSkill: 70,
             monthlySalary: 60, commissionRate: 20
         )
         XCTAssertEqual(minimumEmployee.commissionRate, 2)
@@ -2107,7 +2063,7 @@ final class GameEngineTests: XCTestCase {
 
         let employee = StoreEmployee(
             name: "技能テスト", salesSkill: 90, appraisalSkill: 86,
-            procurementSkill: 90, marketingSkill: 90, serviceSkill: 90, marketResearchSkill: 90,
+            procurementSkill: 90, serviceSkill: 90,
             monthlySalary: 50, assignment: .sales
         )
         game.stores[0].employees = [employee]
@@ -2122,10 +2078,9 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
     }
 
-    func testEmployeeAbilityLabelsUseSalesProcurementResearchAndAppraisalService() {
+    func testEmployeeAbilityLabelsUseSalesProcurementAndAppraisalService() {
         XCTAssertEqual(EmployeeAssignment.sales.name, "販売")
         XCTAssertEqual(EmployeeAssignment.procurement.name, "仕入")
-        XCTAssertEqual(EmployeeAssignment.research.name, "調査")
         XCTAssertEqual(EmployeeAssignment.service.name, "査定・整備")
         XCTAssertEqual(EmployeeTrainingFocus.procurement.name, "仕入")
         XCTAssertEqual(EmployeeTrainingFocus.service.name, "査定・整備")
@@ -2151,18 +2106,17 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(game.trainEmployee(employee.id, at: storeID, focus: .sales))
     }
 
-    func testEmployeeModelExposesOnlyFiveAbilityTracksAndSixAssignments() {
-        XCTAssertEqual(Set(EmployeeTrainingFocus.allCases.map(\.rawValue)), ["sales", "procurement", "research", "service", "management"])
-        XCTAssertEqual(Set(EmployeeAssignment.allCases.map(\.rawValue)), ["unassigned", "manager", "sales", "procurement", "research", "service"])
+    func testEmployeeModelExposesOnlyFourAbilityTracksAndFiveAssignments() {
+        XCTAssertEqual(Set(EmployeeTrainingFocus.allCases.map(\.rawValue)), ["sales", "procurement", "service", "management"])
+        XCTAssertEqual(Set(EmployeeAssignment.allCases.map(\.rawValue)), ["unassigned", "manager", "sales", "procurement", "service"])
 
         let employee = StoreEmployee(
-            name: "5能力", salesSkill: 61, procurementSkill: 62,
-            researchSkill: 63, serviceSkill: 64, managementSkill: 65,
+            name: "4能力", salesSkill: 61, procurementSkill: 62,
+            serviceSkill: 64, managementSkill: 65,
             monthlySalary: 40, assignment: .unassigned
         )
         XCTAssertEqual(employee.salesSkill, 61)
         XCTAssertEqual(employee.procurementSkill, 62)
-        XCTAssertEqual(employee.researchSkill, 63)
         XCTAssertEqual(employee.serviceSkill, 64)
         XCTAssertEqual(employee.managementSkill, 65)
     }
@@ -2211,7 +2165,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].facilities.insert(.serviceWorkshop)
         game.stores[0].employees = [StoreEmployee(
             name: "一人工数", salesSkill: 40, procurementSkill: 40,
-            researchSkill: 40, serviceSkill: 25,
+            serviceSkill: 25,
             monthlySalary: 35, assignment: .service
         )]
         let storeID = game.stores[0].id
@@ -2285,7 +2239,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].facilities.insert(.serviceWorkshop)
         game.stores[0].employees = [StoreEmployee(
             name: "再生整備士", salesSkill: 40, procurementSkill: 70,
-            researchSkill: 40, serviceSkill: 75,
+            serviceSkill: 75,
             monthlySalary: 45, assignment: .service
         )]
         let inHouse = try! XCTUnwrap(game.workshopProjectPreview(storeID: storeID, inventoryID: batch.id, kind: .repair))
@@ -2316,7 +2270,7 @@ final class GameEngineTests: XCTestCase {
         let storeID = game.stores[0].id
         let technician = StoreEmployee(
             name: "査定整備士", salesSkill: 40, procurementSkill: 40,
-            researchSkill: 40, serviceSkill: 85,
+            serviceSkill: 85,
             monthlySalary: 50, assignment: .service
         )
 
@@ -2399,7 +2353,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].facilities = [.customWorkshop]
         game.stores[0].employees = [StoreEmployee(
             name: "査定整備士", salesSkill: 40, procurementSkill: 40,
-            researchSkill: 40, serviceSkill: 80,
+            serviceSkill: 80,
             monthlySalary: 48, assignment: .service
         )]
 
@@ -2453,34 +2407,13 @@ final class GameEngineTests: XCTestCase {
         startPlayableGame(game)
         let storeID = game.stores[0].id
         game.stores[0].employees = [
-            StoreEmployee(name: "仕入", salesSkill: 40, procurementSkill: 80, researchSkill: 40, serviceSkill: 40, monthlySalary: 40, assignment: .procurement),
-            StoreEmployee(name: "整備", salesSkill: 40, procurementSkill: 40, researchSkill: 40, serviceSkill: 60, monthlySalary: 40, assignment: .service)
+            StoreEmployee(name: "仕入", salesSkill: 40, procurementSkill: 80, serviceSkill: 40, monthlySalary: 40, assignment: .procurement),
+            StoreEmployee(name: "整備", salesSkill: 40, procurementSkill: 40, serviceSkill: 60, monthlySalary: 40, assignment: .service)
         ]
         XCTAssertEqual(game.faultDetectionPercent(for: storeID), 60)
 
         game.stores[0].employees.removeAll { $0.assignment == .service }
         XCTAssertEqual(game.faultDetectionPercent(for: storeID), 35)
-    }
-
-    func testCompetitorInformationErrorShrinksAtResearchThresholds() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        let storeID = game.stores[0].id
-        XCTAssertEqual(game.competitorInformationErrorRate(for: storeID), 0.25, accuracy: 0.001)
-
-        var previousError = 1.0
-        for skill in [20, 50, 75, 85, 99] {
-            game.stores[0].employees = [StoreEmployee(
-                name: "調査\(skill)", salesSkill: 40, procurementSkill: 40,
-                researchSkill: skill, serviceSkill: 40,
-                monthlySalary: 40, assignment: .research
-            )]
-            let expected = 0.18 + (0.02 - 0.18) * Double(skill - 20) / 79
-            XCTAssertEqual(game.competitorInformationErrorRate(for: storeID), expected, accuracy: 0.001)
-            XCTAssertLessThan(game.competitorInformationErrorRate(for: storeID), previousError)
-            previousError = expected
-        }
     }
 
     func testEmployeesGainExperienceFromTheirAutomaticAssignments() {
@@ -2521,7 +2454,7 @@ final class GameEngineTests: XCTestCase {
 
     func testSalesSkillEnablesAutomaticAlternativeProposalForUnrelatedInventory() throws {
         let lowSkill = StoreEmployee(name: "新人営業", salesSkill: 20, appraisalSkill: 40, monthlySalary: 30, assignment: .sales)
-        let highSkill = StoreEmployee(name: "提案名人", salesSkill: 95, appraisalSkill: 70, marketResearchSkill: 90, monthlySalary: 60, assignment: .sales)
+        let highSkill = StoreEmployee(name: "提案名人", salesSkill: 95, appraisalSkill: 70, procurementSkill: 90, monthlySalary: 60, assignment: .sales)
 
         func handledCount(exactModel: Bool) throws -> Int {
             let game = GameEngine(persistenceEnabled: false)
@@ -2538,7 +2471,7 @@ final class GameEngineTests: XCTestCase {
                 budget: 10_000, minimumQuality: 0.4, minimumModelYear: 2000,
                 maximumMileage: 500_000, priceSensitivity: 0.5, generatedTurn: game.turn
             )
-            // 提案力は能力20で-6pt、99で+9pt。販売8割・調査2割で評価する。
+            // 提案力は能力20で-6pt、99で+9pt。販売8割・仕入2割で評価する。
             XCTAssertEqual(
                 game.employeeAlternativeProposalAdjustment(lowSkill, lead: lead, batch: batch),
                 -0.06 + 0.15 * (22.0 - 20) / 79, accuracy: 0.0001
@@ -2568,7 +2501,7 @@ final class GameEngineTests: XCTestCase {
         let category = game.stores[0].inventory[0].category
         let employee = StoreEmployee(
             name: "自動化テスト", salesSkill: 95, appraisalSkill: 50,
-            marketResearchSkill: 95, monthlySalary: 40, assignment: .sales
+            procurementSkill: 95, monthlySalary: 40, assignment: .sales
         )
         game.stores[0].employees = [employee]
         game.stores[0].salesControlMode = .owner
@@ -2604,7 +2537,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(game.buyInventory(category: category, count: 4, storeID: storeID))
         let employee = StoreEmployee(
             name: "歩合テスト", salesSkill: 95, appraisalSkill: 50,
-            marketResearchSkill: 95, monthlySalary: 40, commissionRate: 8, assignment: .sales
+            procurementSkill: 95, monthlySalary: 40, commissionRate: 8, assignment: .sales
         )
         game.stores[0].employees = [employee]
         game.stores[0].salesControlMode = .employee
@@ -2620,37 +2553,6 @@ final class GameEngineTests: XCTestCase {
         XCTAssertLessThanOrEqual(performance.commission, max(0, performance.grossProfit) * 8 / 100)
         XCTAssertLessThan(max(0, performance.grossProfit) * 8 / 100 - performance.commission, performance.successes)
         XCTAssertGreaterThanOrEqual(game.finance.personnel, game.weeklyPersonnelCost(for: game.stores[0]) + performance.commission)
-    }
-
-    func testMarketResearchAndMarketingSkillsNarrowForecastAndRaiseAdvertisingEfficiency() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        let storeID = game.stores[0].id
-        let low = StoreEmployee(
-            name: "低調査", salesSkill: 20, appraisalSkill: 20,
-            marketingSkill: 20, marketResearchSkill: 20,
-            monthlySalary: 28, assignment: .marketingResearch
-        )
-        game.stores[0].employees = [low]
-        game.stores[0].researchControlMode = .employee
-        game.stores[0].advertising = 400
-        XCTAssertEqual(game.employeeMarketingEfficiency(for: storeID, buyers: true), 1, "広告分析の報告書がなければ広告効果は変わらない")
-        game.stores[0].researchReports = [researchReport(.advertisingAnalysis, completedTurn: game.turn, expiresTurn: game.turn + 4)]
-        let lowError = game.marketForecastErrorRate(for: storeID)
-        let lowEfficiency = game.employeeMarketingEfficiency(for: storeID, buyers: true)
-
-        game.stores[0].employees = [StoreEmployee(
-            name: "高調査", salesSkill: 70, appraisalSkill: 70,
-            marketingSkill: 95, marketResearchSkill: 95,
-            monthlySalary: 60, assignment: .marketingResearch
-        )]
-
-        XCTAssertLessThan(game.marketForecastErrorRate(for: storeID), lowError)
-        XCTAssertLessThan(lowEfficiency, 1)
-        XCTAssertGreaterThan(game.employeeMarketingEfficiency(for: storeID, buyers: true), 1)
-        let range = game.marketForecastRange(value: 1_000, storeID: storeID)
-        XCTAssertLessThan(range.upperBound - range.lowerBound, 100)
     }
 
     func testNewStoreHasNoReviewsUntilActualVisitorsAreHandledOrLeave() {
@@ -2755,57 +2657,6 @@ final class GameEngineTests: XCTestCase {
         XCTAssertLessThan(negativeShare, baseline)
     }
 
-    func testMarketResearchSkillExtendsForecastFromOneToThreeWeeksAndSeesEventsEarlier() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        let storeID = game.stores[0].id
-        let model = VehicleCatalog.all.first!
-
-        let ownerReport = game.marketIntelligence(for: storeID)
-        let ownerForecast = game.vehicleMarketForecast(for: model, in: .suburb, storeID: storeID)
-        XCTAssertEqual(ownerReport.horizonWeeks, 1)
-
-        let low = StoreEmployee(
-            name: "低調査", salesSkill: 30, appraisalSkill: 30,
-            marketingSkill: 30, marketResearchSkill: 20,
-            monthlySalary: 30, assignment: .marketingResearch
-        )
-        game.stores[0].employees = [low]
-        XCTAssertEqual(game.marketIntelligence(for: storeID).horizonWeeks, 1, "イベント予測の報告書がなければ先の週は見えない")
-        game.stores[0].researchReports = [researchReport(.eventForecast, completedTurn: game.turn, expiresTurn: game.maxTurns)]
-        XCTAssertEqual(game.marketIntelligence(for: storeID).horizonWeeks, 2)
-
-        let high = StoreEmployee(
-            name: "市場分析主任", salesSkill: 70, appraisalSkill: 80,
-            marketingSkill: 92, marketResearchSkill: 95,
-            monthlySalary: 62, assignment: .marketingResearch
-        )
-        game.stores[0].employees = [high]
-        let highReport = game.marketIntelligence(for: storeID)
-        let highForecast = game.vehicleMarketForecast(for: model, in: .suburb, storeID: storeID)
-        XCTAssertEqual(highReport.horizonWeeks, 3)
-        XCTAssertGreaterThan(highReport.accuracyPercent, ownerReport.accuracyPercent)
-        XCTAssertLessThan(
-            highForecast.retailPriceRange.upperBound - highForecast.retailPriceRange.lowerBound,
-            ownerForecast.retailPriceRange.upperBound - ownerForecast.retailPriceRange.lowerBound
-        )
-
-        var foundThreeWeekOnlySignal = false
-        for candidateTurn in 4..<game.maxTurns {
-            game.turn = candidateTurn
-            game.stores[0].employees = [high]
-            let highEvent = game.marketIntelligence(for: storeID).upcomingEvent
-            game.stores[0].employees = [low]
-            let lowEvent = game.marketIntelligence(for: storeID).upcomingEvent
-            if highEvent != nil && lowEvent == nil {
-                foundThreeWeekOnlySignal = true
-                break
-            }
-        }
-        XCTAssertTrue(foundThreeWeekOnlySignal, "高能力者は3週目に起きる大型イベントを低能力者より先に把握する")
-    }
-
     func testHighSkillServiceEmployeeIsStillLimitedByTwoWorkshopBays() {
         let game = GameEngine()
         game.resetGame()
@@ -2876,7 +2727,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertNil(owner.condition.mechanical)
         game.stores[0].employees = [StoreEmployee(
             name: "仕入名人", salesSkill: 50, procurementSkill: 95,
-            researchSkill: 50, serviceSkill: 20,
+            serviceSkill: 20,
             monthlySalary: 50, assignment: .procurement
         )]
         let procurementOnly = game.vehicleAssessment(
@@ -2888,7 +2739,7 @@ final class GameEngineTests: XCTestCase {
 
         game.stores[0].employees.append(StoreEmployee(
             name: "査定整備士", salesSkill: 40, procurementSkill: 30,
-            researchSkill: 40, serviceSkill: 90,
+            serviceSkill: 90,
             monthlySalary: 55, assignment: .service
         ))
         let skilled = game.vehicleAssessment(
@@ -3210,7 +3061,6 @@ final class GameEngineTests: XCTestCase {
         }!
         XCTAssertEqual(game.footprintPlots(startingAt: downtown, type: .small).count, 1)
         XCTAssertTrue(game.footprintPlots(startingAt: downtown, type: .roadside).isEmpty)
-        XCTAssertTrue(game.footprintPlots(startingAt: downtown, type: .service).isEmpty)
 
         let highway = game.plots.first {
             $0.district == .highway
@@ -3457,22 +3307,35 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.milestoneStatuses.first(where: { $0.id == .nationalExpansion })?.progress, 1)
     }
 
-    func testEndingEvaluationCombinesAssetsBrandAndSales() {
+    func testEndingEvaluationCombinesAssetsReputationCustomersSpecialtyAndSales() {
         let game = GameEngine()
         game.resetGame()
         XCTAssertEqual(game.endingEvaluation.rank, .d)
 
         startPlayableGame(game)
         game.companyValue = 100_000
-        game.nationalBrandStrength = 1.45
         game.stores[0].reputation = 1.25
         game.careerStatistics.totalSales = 500
 
-        XCTAssertEqual(game.endingEvaluation.rank, .s)
-        XCTAssertEqual(game.endingEvaluation.totalScore, 100)
         XCTAssertEqual(game.endingEvaluation.assetScore, 45)
-        XCTAssertEqual(game.endingEvaluation.brandScore, 30)
+        XCTAssertEqual(game.endingEvaluation.reputationScore, 10)
+        XCTAssertEqual(game.endingEvaluation.customerScore, 0)
+        XCTAssertEqual(game.endingEvaluation.specialtyScore, 0)
         XCTAssertEqual(game.endingEvaluation.salesScore, 25)
+        XCTAssertEqual(game.endingEvaluation.totalScore, 80)
+        XCTAssertEqual(game.endingEvaluation.rank, .a)
+
+        // 固定客は200組で満点。全国の認知度は点に入らない。
+        game.nationalBrandStrength = 1.45
+        game.stores[0].customers = (0..<200).map { index in
+            ServiceCustomer(
+                modelID: "hinode-familia", category: .minivan, modelYear: 2023, mileage: 30_000, quality: 0.8,
+                soldTurn: 0, inspectionTurn: 96 + index
+            )
+        }
+        XCTAssertEqual(game.endingEvaluation.customerScore, 10)
+        XCTAssertEqual(game.endingEvaluation.totalScore, 90)
+        XCTAssertEqual(game.endingEvaluation.rank, .s)
     }
 
     func testIntercityShipmentArrivesAtRegionalOffice() {
@@ -3811,7 +3674,6 @@ final class GameEngineTests: XCTestCase {
             name: "在庫整合テスト",
             salesSkill: 99,
             procurementSkill: 40,
-            researchSkill: 99,
             serviceSkill: 30,
             monthlySalary: 60,
             assignment: .sales
@@ -4199,7 +4061,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].facilities = [.customWorkshop, .serviceWorkshop]
         game.stores[0].employees = [StoreEmployee(
             name: "専門整備士", salesSkill: 60, procurementSkill: 70,
-            researchSkill: 60, serviceSkill: 90, monthlySalary: 55,
+            serviceSkill: 90, monthlySalary: 55,
             assignment: .service
         )]
         game.stores[0].marketPolicy = StoreMarketPolicy(
@@ -4220,6 +4082,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(game.stores[0].certifiedSpecialties.contains(.collector))
         XCTAssertGreaterThanOrEqual(game.specialtyCertificationTier(for: game.stores[0], productKind: .sportTuned), 1)
         XCTAssertGreaterThanOrEqual(game.specialtyCertificationTier(for: game.stores[0], productKind: .collector), 1)
+        XCTAssertGreaterThanOrEqual(game.endingEvaluation.specialtyScore, 4)
     }
 
     func testBudgetFirstCustomerCanConsiderDifferentVehicleCategories() {
@@ -4411,7 +4274,7 @@ final class GameEngineTests: XCTestCase {
         startPlayableGame(game)
         game.cash = 100_000
         game.stores[0].facilities.insert(.customWorkshop)
-        game.stores[0].employees = [StoreEmployee(name: "整備士", salesSkill: 50, procurementSkill: 65, researchSkill: 55, serviceSkill: 75, monthlySalary: 48, assignment: .service)]
+        game.stores[0].employees = [StoreEmployee(name: "整備士", salesSkill: 50, procurementSkill: 65, serviceSkill: 75, monthlySalary: 48, assignment: .service)]
         let storeID = game.stores[0].id
         let normal = InventoryBatch(modelID: "hokuto-ridge", category: .suv, count: 1, averageCost: 180, quality: 0.62, modelYear: 2024, mileage: 72_000, acquiredTurn: game.turn)
         let classic = InventoryBatch(modelID: "hokuto-trailclassic", category: .pickup, count: 1, averageCost: 500, quality: 0.50, modelYear: 1985, mileage: 128_000, acquiredTurn: game.turn)
@@ -4436,7 +4299,7 @@ final class GameEngineTests: XCTestCase {
         startPlayableGame(game)
         game.cash = 100_000
         game.stores[0].facilities.insert(.customWorkshop)
-        game.stores[0].employees = [StoreEmployee(name: "整備士", salesSkill: 50, procurementSkill: 65, researchSkill: 55, serviceSkill: 75, monthlySalary: 48, assignment: .service)]
+        game.stores[0].employees = [StoreEmployee(name: "整備士", salesSkill: 50, procurementSkill: 65, serviceSkill: 75, monthlySalary: 48, assignment: .service)]
         let storeID = game.stores[0].id
         let batch = InventoryBatch(modelID: "hokuto-ridge", category: .suv, count: 1, averageCost: 180, quality: 0.68, modelYear: 2025, mileage: 58_000, acquiredTurn: game.turn)
         game.stores[0].inventory.append(batch)
@@ -4485,7 +4348,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(outsourced.outsourcePartner, .specialist)
         XCTAssertEqual(outsourced.weeks, 6)
         game.stores[0].facilities.insert(.customWorkshop)
-        game.stores[0].employees = [StoreEmployee(name: "整備士", salesSkill: 50, procurementSkill: 65, researchSkill: 55, serviceSkill: 75, monthlySalary: 48, assignment: .service)]
+        game.stores[0].employees = [StoreEmployee(name: "整備士", salesSkill: 50, procurementSkill: 65, serviceSkill: 75, monthlySalary: 48, assignment: .service)]
         let preview = game.workshopProjectPreview(
             storeID: storeID,
             inventoryID: minivan.id,
@@ -5033,7 +4896,7 @@ final class GameEngineTests: XCTestCase {
         game.resetGame()
         startPlayableGame(game, plan: .family)
         game.stores[0].employees = [StoreEmployee(
-            name: "販売", salesSkill: 80, procurementSkill: 50, researchSkill: 50, serviceSkill: 50,
+            name: "販売", salesSkill: 80, procurementSkill: 50, serviceSkill: 50,
             monthlySalary: 40, commissionRate: 8, assignment: .sales
         )]
         game.stores[0].weeklyBuyerArrivals = 20
@@ -5102,7 +4965,7 @@ final class GameEngineTests: XCTestCase {
         startPlayableGame(game, plan: .family)
         let store = game.stores[0]
         game.stores[0].employees = [StoreEmployee(
-            name: "仕入", salesSkill: 50, procurementSkill: 80, researchSkill: 50, serviceSkill: 50,
+            name: "仕入", salesSkill: 50, procurementSkill: 80, serviceSkill: 50,
             monthlySalary: 40, commissionRate: 0, assignment: .procurement
         )]
         game.reports = (0..<12).map { _ in weeklyReport(for: store, [purchase(for: store, count: 2, paid: 100)]) }
@@ -5698,46 +5561,32 @@ final class GameEngineTests: XCTestCase {
         }.count, batches.count)
     }
 
-    func testResearchSkillRevealsUpcomingTrendWithoutMakingItCertain() {
+    func testUpcomingTrendIsSignaledFiveWeeksAheadWithoutAnExactStart() throws {
         let game = GameEngine()
         game.resetGame(simulationSeed: 19)
         startPlayableGame(game)
         let storeID = game.stores[0].id
         let district = game.plot(id: game.stores[0].plotID)!.district
         game.stores[0].employees = []
-        game.segmentTrends = [SegmentTrend(
-            kind: .outdoorBoom,
-            districts: [district],
-            categories: [.suv, .pickup, .minivan],
-            startTurn: game.turn + 6,
-            peakWeeks: 8,
-            peakMultiplier: 2.1
-        )]
+        func scheduleTrend(in weeks: Int) {
+            game.segmentTrends = [SegmentTrend(
+                kind: .outdoorBoom,
+                districts: [district],
+                categories: [.suv, .pickup, .minivan],
+                startTurn: game.turn + weeks,
+                peakWeeks: 8,
+                peakMultiplier: 2.1
+            )]
+        }
 
-        let noResearch = game.segmentOpportunityReports(storeID: storeID, district: district)
-            .first { $0.key.productKind == .outdoor && $0.key.category == .suv }
-        XCTAssertNil(noResearch?.trendSignal)
+        scheduleTrend(in: 6)
+        XCTAssertNil(game.trendSignal(for: .outdoor, storeID: storeID))
 
-        game.stores[0].employees = [StoreEmployee(
-            name: "先読み調査員",
-            salesSkill: 45,
-            procurementSkill: 55,
-            researchSkill: 90,
-            serviceSkill: 40,
-            monthlySalary: 48,
-            assignment: .research
-        )]
-        let withoutReport = game.segmentOpportunityReports(storeID: storeID, district: district)
-            .first { $0.key.productKind == .outdoor && $0.key.category == .suv }
-        XCTAssertNil(withoutReport?.trendSignal, "相場調査の報告書がなければ流行の兆しは見えない")
-
-        game.stores[0].researchReports = [researchReport(.segmentSurvey, completedTurn: game.turn, expiresTurn: game.turn + 4)]
-        let researched = game.segmentOpportunityReports(storeID: storeID, district: district)
-            .first { $0.key.productKind == .outdoor && $0.key.category == .suv }
-        let signal = try! XCTUnwrap(researched?.trendSignal)
+        scheduleTrend(in: 5)
+        let signal = try XCTUnwrap(game.trendSignal(for: .outdoor, storeID: storeID))
         XCTAssertEqual(signal.kind, .outdoorBoom)
-        XCTAssertEqual(signal.confidenceRange, 80...95)
-        XCTAssertNotEqual(signal.confidenceRange, 100...100)
+        XCTAssertEqual(signal.startRange, game.turn + 3...game.turn + 7)
+        XCTAssertNil(game.trendSignal(for: .camper, storeID: storeID), "起きていない流行は知らせない")
     }
 
     func testMarketPivotKeepsAssetsAndUsesTwoWeekRecognitionRamp() {
@@ -5749,7 +5598,6 @@ final class GameEngineTests: XCTestCase {
             name: "残留整備士",
             salesSkill: 50,
             procurementSkill: 65,
-            researchSkill: 45,
             serviceSkill: 80,
             monthlySalary: 50,
             assignment: .service
@@ -5797,7 +5645,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].facilities.insert(.customWorkshop)
         game.stores[0].employees.append(StoreEmployee(
             name: "専門整備士", salesSkill: 45, procurementSkill: 55,
-            researchSkill: 45, serviceSkill: 90,
+            serviceSkill: 90,
             monthlySalary: 55, assignment: .service
         ))
         let storeID = game.stores[0].id
@@ -5913,7 +5761,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].facilities.insert(.customWorkshop)
         game.stores[0].employees = [StoreEmployee(
             name: "グレード担当", salesSkill: 50, procurementSkill: 60,
-            researchSkill: 55, serviceSkill: 90,
+            serviceSkill: 90,
             monthlySalary: 55, assignment: .service
         )]
         let storeID = game.stores[0].id
@@ -6031,7 +5879,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].facilities = [.serviceWorkshop]
         game.stores[0].employees = [StoreEmployee(
             name: "旧車職人", salesSkill: 45, procurementSkill: 55,
-            researchSkill: 45, serviceSkill: 90,
+            serviceSkill: 90,
             monthlySalary: 58, assignment: .service
         )]
         let classic = try XCTUnwrap(VehicleCatalog.rareClassics.first)
@@ -6143,7 +5991,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].facilities.insert(.customWorkshop)
         game.stores[0].employees.append(StoreEmployee(
             name: "チューナー", salesSkill: 50, procurementSkill: 70,
-            researchSkill: 50, serviceSkill: 90,
+            serviceSkill: 90,
             monthlySalary: 58, assignment: .service
         ))
         game.stores[0].expertise.productization[.streetTuning] = 50
@@ -6184,7 +6032,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].facilities.insert(.customWorkshop)
         game.stores[0].employees = [StoreEmployee(
             name: "工房担当", salesSkill: 40, procurementSkill: 50,
-            researchSkill: 40, serviceSkill: 80,
+            serviceSkill: 80,
             monthlySalary: 50, assignment: .service
         )]
         let storeID = game.stores[0].id
@@ -6311,12 +6159,11 @@ final class GameEngineTests: XCTestCase {
         )]
         game.stores[0].employees = [StoreEmployee(
             name: "保存テスト", salesSkill: 88, appraisalSkill: 77,
-            procurementSkill: 75, marketingSkill: 70, serviceSkill: 69, marketResearchSkill: 91,
+            procurementSkill: 75, serviceSkill: 69,
             monthlySalary: 44, commissionRate: 8, assignment: .sales,
             recentCommissions: [1, 2, 3]
         )]
         game.stores[0].salesControlMode = .employee
-        game.stores[0].researchControlMode = .employee
         game.stores[0].storePurchasePolicy = StorePurchasePolicy(
             weeklyBudget: 1_200,
             spentBudget: 100,
@@ -6427,13 +6274,12 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(game.careerStatistics.completedMilestones.contains(.salesFoundation))
         XCTAssertEqual(game.priceWarChallenges.first?.response, .brandDefense)
         XCTAssertEqual(game.stores[0].salesControlMode, .employee)
-        XCTAssertEqual(game.stores[0].researchControlMode, .employee)
         XCTAssertEqual(game.stores[0].storePurchasePolicy.weeklyBudget, 1_200)
         XCTAssertEqual(game.stores[0].storePurchasePolicy.spentBudget, 100)
         XCTAssertEqual(game.stores[0].storePurchasePolicy.minimumGrossProfit, 45)
         XCTAssertEqual(game.stores[0].storePurchasePolicy.categories, [.suv])
         XCTAssertEqual(game.stores[0].employees[0].assignment, .sales)
-        XCTAssertEqual(game.stores[0].employees[0].marketResearchSkill, 91)
+        XCTAssertEqual(game.stores[0].employees[0].procurementSkill, 75)
         XCTAssertEqual(game.stores[0].employees[0].commissionRate, 8)
         XCTAssertEqual(game.stores[0].employees[0].recentCommissions, [1, 2, 3])
         XCTAssertEqual(game.procurementInstructions.first?.id, savedInstructionID)
@@ -6543,7 +6389,6 @@ final class GameEngineTests: XCTestCase {
             name: "ネット仕入",
             salesSkill: 60,
             procurementSkill: 90,
-            researchSkill: 60,
             serviceSkill: 50,
             monthlySalary: 45,
             assignment: .procurement
@@ -6575,13 +6420,13 @@ final class GameEngineTests: XCTestCase {
             StoreEmployee(
                 name: "故障車バイヤー",
                 salesSkill: 50, procurementSkill: 95,
-                researchSkill: 85, serviceSkill: 50,
+                serviceSkill: 50,
                 monthlySalary: 55, assignment: .procurement
             ),
             StoreEmployee(
                 name: "ネット査定整備士",
                 salesSkill: 40, procurementSkill: 40,
-                researchSkill: 55, serviceSkill: 95,
+                serviceSkill: 95,
                 monthlySalary: 55, assignment: .service
             )
         ]
@@ -6633,7 +6478,6 @@ final class GameEngineTests: XCTestCase {
                 name: "輸入車仕入88",
                 salesSkill: 60,
                 procurementSkill: 95,
-                researchSkill: 60,
                 serviceSkill: 50,
                 monthlySalary: 55,
                 assignment: .procurement
@@ -6756,7 +6600,6 @@ final class GameEngineTests: XCTestCase {
             name: "故障車整備",
             salesSkill: 40,
             procurementSkill: 60,
-            researchSkill: 60,
             serviceSkill: 90,
             monthlySalary: 55,
             assignment: .service
@@ -6905,7 +6748,6 @@ final class GameEngineTests: XCTestCase {
             name: "補充責任者",
             salesSkill: 50,
             procurementSkill: 99,
-            researchSkill: 99,
             serviceSkill: 80,
             monthlySalary: 70,
             assignment: .procurement
@@ -6949,7 +6791,6 @@ final class GameEngineTests: XCTestCase {
         XCTAssertFalse(fullText.contains("開始予測"))
         XCTAssertFalse(fullText.contains("確度"))
         XCTAssertFalse(fullText.contains("概況版・事後情報中心"))
-        XCTAssertFalse(fullText.contains("編集：オーナー調査"))
 
         let snapshot = issue
         XCTAssertEqual(game.newspaperIssues.first, snapshot)
@@ -6995,7 +6836,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].inventory = []
         game.stores[0].employees = [StoreEmployee(
             name: "営業担当", salesSkill: 95, procurementSkill: 40,
-            researchSkill: 60, serviceSkill: 40, monthlySalary: 50,
+            serviceSkill: 40, monthlySalary: 50,
             assignment: .sales
         )]
         game.stores[0].salesControlMode = .employee
@@ -7114,7 +6955,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].storePurchasePolicy.spentBudget = 400
         game.stores[0].employees = [StoreEmployee(
             name: "店舗買取担当", salesSkill: 40, procurementSkill: 99,
-            researchSkill: 60, serviceSkill: 90, monthlySalary: 60,
+            serviceSkill: 90, monthlySalary: 60,
             assignment: .procurement
         )]
         game.procurementInstructions = []

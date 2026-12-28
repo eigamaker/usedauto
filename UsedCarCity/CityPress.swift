@@ -7,8 +7,6 @@ extension StoreType {
         case .small: "ShopSmall"
         case .standard: "ShopStandard"
         case .roadside: "ShopRoadside"
-        case .premium: "ShopPremium"
-        case .service: "ShopService"
         }
     }
 }
@@ -282,7 +280,7 @@ private struct PressStoryView: View {
         if let trend = article.trend {
             let count = stock.filter { game.marketProductKind(for: $0) == trend.productKind }.reduce(0) { $0 + $1.count }
             return "全店の展示車で、\(trend.productKind.name)は\(count)台。"
-                + (article.systemImage == "flame.fill" ? "仕入れと自社での加工、どちらが早く店頭に並ぶか比べてみましょう。" : "まだ流行の兆しです。仕入れる前に調査してみましょう。")
+                + (article.systemImage == "flame.fill" ? "仕入れと自社での加工、どちらが早く店頭に並ぶか比べてみましょう。" : "まだ流行の兆しです。本格的に始まる前に、扱う車種と仕入れの予算を考えておきましょう。")
         }
         switch article.cover {
         case "PressFuel":
@@ -325,7 +323,6 @@ private struct PressStoryView: View {
                         }.gameCard(padding: 12)
                     }
                 }
-                if let kind = article.researchKind { research(kind) }
             }
             .padding(16)
         }
@@ -338,36 +335,6 @@ private struct PressStoryView: View {
         } message: { Text(message ?? "") }
     }
 
-    @ViewBuilder private func research(_ kind: ResearchWorkKind) -> some View {
-        let name = article.headline
-        let shops = game.researchCapableStores()
-        if let report = game.companyResearchReport(kind: kind,targetName: name) {
-            VStack(alignment: .leading,spacing: 7) {
-                Label("社内調査　精度\(report.accuracyPercent)%", systemImage: "doc.text.magnifyingglass").font(.headline)
-                ForEach(report.payload.detailLines, id: \.self) { Text($0).font(.subheadline) }
-            }.gameCard()
-        } else if let pending = game.stores.first(where: { store in
-            store.researchWorkOrders.contains { $0.kind == kind && $0.targetName == name }
-        }) {
-            Label("\(pending.name)に調査を依頼済み",systemImage: "clock.fill").font(.subheadline.bold())
-        } else if shops.isEmpty {
-            Label("店員を調査担当にすると、記事を詳しく調べられます。",systemImage: "magnifyingglass")
-                .font(.footnote).foregroundStyle(GameTheme.panelEdge)
-        } else {
-            Menu {
-                ForEach(shops) { store in
-                    Button("\(store.name)で調査") {
-                        message = game.enqueueResearchWork(storeID: store.id, kind: kind,targetName: name)
-                            ? "\(store.name)に調査を依頼しました" : "担当者と依頼状況を確認してください"
-                    }
-                }
-            } label: {
-                Label("この記事の調査を依頼",systemImage:"magnifyingglass").font(.headline)
-                    .frame(maxWidth:.infinity).padding(14).foregroundStyle(.white)
-                    .background(GameTheme.navy,in: RoundedRectangle(cornerRadius: 14))
-            }
-        }
-    }
 }
 
 private struct MarketCharts: View {

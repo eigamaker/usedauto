@@ -455,7 +455,7 @@ extension GameEngine {
         return candidateWeight / max(0.01, totalMarketWeight(in: plot.district) + candidateWeight)
     }
 
-    /// 競合がこの地区で直近4週に売った台数の推定。調査担当の能力が高いほど幅が狭まる。
+    /// 競合がこの地区で直近4週に売った台数の推定。
     func competitorFourWeekSales(_ competitor: Competitor, in kind: DistrictKind) -> ClosedRange<Int>? {
         let weeks = min(4, turn)
         guard weeks > 0 else { return nil }
@@ -465,12 +465,7 @@ extension GameEngine {
                 (turn - weeks..<turn).contains($1.turn) ? $0 + $1.competitorSales : $0
             }
         }
-        return competitorEstimateRange(value: sold * 4 / weeks, storeID: leadResearchStoreID, seed: competitor.name.count + 31)
-    }
-
-    /// 市場調査がもっとも正確な店。全社の投資判断と競合の推定に使う。
-    var leadResearchStoreID: UUID? {
-        stores.min { marketForecastErrorRate(for: $0.id) < marketForecastErrorRate(for: $1.id) }?.id
+        return competitorEstimateRange(value: sold * 4 / weeks, seed: competitor.name.count + 31)
     }
 
     // MARK: 成長投資の試算
@@ -731,7 +726,7 @@ extension GameEngine {
             weeklyVisitorsAfter: visitors + Double(max(1, progress.tier) - progress.tier),
             addedMonthlySales: addedJobs,
             stockOnlySales: 0,
-            errorRate: min(0.60, (leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25) * 2),
+            errorRate: GameTuning.MarketInformation.errorRate * 2,
             lacksSalesCapacity: planned.isShorthanded,
             netGrossByMonth: weeksToCertification == 0 ? [] : (0..<GameTuning.Specialty.paybackMonthLimit).map {
                 $0 < monthsBefore ? netBefore : netAfter
@@ -833,7 +828,7 @@ extension GameEngine {
             weeklyVisitorsAfter: 0,
             addedMonthlySales: addedJobs,
             stockOnlySales: 0,
-            errorRate: min(0.60, (leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25) * 2),
+            errorRate: GameTuning.MarketInformation.errorRate * 2,
             lacksSalesCapacity: planned.handlesInspections && average(next) { $0.outsourcedInspections } > 0.25,
             netGrossByMonth: netGains
         )
@@ -1377,7 +1372,7 @@ extension GameEngine {
                 saleOutlook($0, staff: salesStaff(at: entrant.store, in: after), ownerCapacity: after.ownerCapacityPerStore)
             }
         }
-        let weeklyError = leadResearchStoreID.map(marketForecastErrorRate(for:)) ?? 0.25
+        let weeklyError = GameTuning.MarketInformation.errorRate
         return GrowthForecast(
             investment: investment,
             weeks: weeks,

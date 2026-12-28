@@ -398,10 +398,9 @@ final class GrowthStrategyRunner {
             for role in [EmployeeAssignment.sales, .procurement] {
                 Shared.fillRole(role, count: 1, storeID: store.id, game: game)
             }
-            // ほかの型は整備の外注を自動にしている。画面の初期値では、整備も調査も社長の担当のまま。
+            // ほかの型は整備の外注を自動にしている。画面の初期値では、整備も社長の担当のまま。
             if var changed = game.stores.first(where: { $0.id == store.id }) {
                 changed.serviceControlMode = .owner
-                changed.researchControlMode = .owner
                 game.updateStore(changed)
             }
             instructBuyer(at: store.id)
@@ -473,7 +472,7 @@ final class GrowthStrategyRunner {
         switch store.type {
         case .small: next = .standard
         case .standard: next = .roadside
-        case .roadside, .premium, .service: return
+        case .roadside: return
         }
         renovate(store, to: next)
     }

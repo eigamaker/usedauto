@@ -127,11 +127,10 @@ struct CompetitorsCard: View {
                         Spacer()
                         Text(competitor.category.name).font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 5).background(.gray.opacity(0.1)).clipShape(Capsule())
                     }
-                    let researchStoreID = game.stores.first?.id
-                    let cashRange = game.competitorEstimateRange(value: competitor.cash, storeID: researchStoreID, seed: competitor.name.count)
+                    let cashRange = game.competitorEstimateRange(value: competitor.cash, seed: competitor.name.count)
                     let inventoryCount = competitor.branches.reduce(0) { $0 + $1.inventoryCount }
-                    let inventoryRange = game.competitorEstimateRange(value: inventoryCount, storeID: researchStoreID, seed: competitor.name.count + 19)
-                    Text("推定現金 \(cashRange.lowerBound.currency)〜\(cashRange.upperBound.currency)・在庫 \(inventoryRange.lowerBound)〜\(inventoryRange.upperBound)台・誤差±\(Int(game.competitorInformationErrorRate(for: researchStoreID) * 100))%")
+                    let inventoryRange = game.competitorEstimateRange(value: inventoryCount, seed: competitor.name.count + 19)
+                    Text("推定現金 \(cashRange.lowerBound.currency)〜\(cashRange.upperBound.currency)・在庫 \(inventoryRange.lowerBound)〜\(inventoryRange.upperBound)台・誤差±\(Int(GameTuning.MarketInformation.errorRate * 100))%")
                         .font(.caption2.bold()).foregroundStyle(GameTheme.navy)
                     ForEach(competitor.branches) { branch in
                         let district = game.plot(id: branch.plotID)?.district ?? .suburb
@@ -431,8 +430,12 @@ struct GameEndView: View {
             Text("総合 \(evaluation.totalScore) / 100点").font(.subheadline.bold().monospacedDigit())
             HStack {
                 MetricView(title: "資産", value: "\(evaluation.assetScore)/45")
-                MetricView(title: "ブランド", value: "\(evaluation.brandScore)/30")
                 MetricView(title: "販売実績", value: "\(evaluation.salesScore)/25")
+            }
+            HStack {
+                MetricView(title: "評判", value: "\(evaluation.reputationScore)/10")
+                MetricView(title: "固定客", value: "\(evaluation.customerScore)/10")
+                MetricView(title: "専門店", value: "\(evaluation.specialtyScore)/10")
             }
             Text("最終企業価値 \(game.companyValue.currency)")
                 .font(.subheadline).foregroundStyle(.secondary)

@@ -3,12 +3,18 @@ import Foundation
 extension GameEngine {
     var endingEvaluation: EndingEvaluation {
         let assetScore = min(45, max(0, Int(Double(companyValue) / 100_000.0 * 45.0)))
-        let nationalComponent = min(20, max(0, Int((nationalBrandStrength - 0.48) / 0.97 * 20.0)))
         let averageReputation = stores.isEmpty ? 0.65 : stores.reduce(0.0) { $0 + $1.reputation } / Double(stores.count)
-        let localComponent = min(10, max(0, Int((averageReputation - 0.65) / 0.60 * 10.0)))
-        let brandScore = nationalComponent + localComponent
+        let reputationScore = min(10, max(0, Int((averageReputation - 0.65) / 0.60 * 10.0)))
+        let customerScore = min(10, stores.reduce(0) { $0 + $1.customers.count } / GameTuning.Ending.customersPerPoint)
+        let specialtyPoints = GameTuning.Ending.specialtyPointsForTier
+        let specialtyScore = switch stores.compactMap({ activeSpecialty(of: $0)?.tier }).max() ?? 0 {
+        case 0: 0
+        case 1: specialtyPoints.first
+        case 2: specialtyPoints.second
+        default: specialtyPoints.third
+        }
         let salesScore = min(25, max(0, careerStatistics.totalSales / 20))
-        let total = min(100, assetScore + brandScore + salesScore)
+        let total = min(100, assetScore + reputationScore + customerScore + specialtyScore + salesScore)
         let rank: EndingRank
         switch total {
         case 85...: rank = .s
@@ -17,7 +23,10 @@ extension GameEngine {
         case 35...: rank = .c
         default: rank = .d
         }
-        return EndingEvaluation(rank: rank, totalScore: total, assetScore: assetScore, brandScore: brandScore, salesScore: salesScore)
+        return EndingEvaluation(
+            rank: rank, totalScore: total, assetScore: assetScore, reputationScore: reputationScore,
+            customerScore: customerScore, specialtyScore: specialtyScore, salesScore: salesScore
+        )
     }
 
     var milestoneCreditBonus: Int {

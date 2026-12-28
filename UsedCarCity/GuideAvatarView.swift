@@ -31,7 +31,7 @@ struct CharacterAvatarView: View {
     private var image: String {
         let id = seed.magnitude
         switch role {
-        case .staffSales, .staffProcurement, .staffGeneral, .staffResearch, .staffService, .staffManager:
+        case .staffSales, .staffProcurement, .staffGeneral, .staffService, .staffManager:
             return "Crew\(4 + id % 12)"
         default: return "Guest\(id % 16)"
         }
@@ -63,7 +63,6 @@ enum CharacterAvatarRole: Equatable {
     case staffManager
     case staffSales
     case staffProcurement
-    case staffResearch
     case staffService
 
     var backgroundColors: [Color] {
@@ -75,7 +74,7 @@ enum CharacterAvatarRole: Equatable {
         case .corporateCustomer: [Color(red: 0.52, green: 0.75, blue: 0.88), GameTheme.navy]
         case .seller: [Color(red: 0.91, green: 0.82, blue: 0.72), Color(red: 0.66, green: 0.52, blue: 0.43)]
         case .valueCustomer: [Color(red: 0.76, green: 0.90, blue: 0.93), GameTheme.teal]
-        case .staffGeneral, .staffManager, .staffSales, .staffProcurement, .staffResearch, .staffService:
+        case .staffGeneral, .staffManager, .staffSales, .staffProcurement, .staffService:
             [Color(red: 0.78, green: 0.84, blue: 0.94), Color(red: 0.36, green: 0.48, blue: 0.67)]
         }
     }
@@ -94,7 +93,6 @@ enum CharacterAvatarRole: Equatable {
         case .staffManager: "key.fill"
         case .staffSales: "bubble.left.and.bubble.right.fill"
         case .staffProcurement: "car.badge.gearshape"
-        case .staffResearch: "chart.line.uptrend.xyaxis"
         case .staffService: "wrench.adjustable.fill"
         }
     }
@@ -140,14 +138,12 @@ extension StoreEmployee {
         switch assignment {
         case .sales: return .staffSales
         case .procurement: return .staffProcurement
-        case .research: return .staffResearch
         case .service: return .staffService
         case .manager: return .staffManager
         case .unassigned:
             let abilities: [(CharacterAvatarRole, Int)] = [
                 (.staffSales, salesSkill),
                 (.staffProcurement, procurementSkill),
-                (.staffResearch, researchSkill),
                 (.staffService, serviceSkill)
             ]
             return abilities.max(by: { $0.1 < $1.1 })?.0 ?? .staffGeneral
