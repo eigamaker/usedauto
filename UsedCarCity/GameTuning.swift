@@ -236,8 +236,9 @@ enum GameTuning {
 
     enum Payroll {
         /// 給料の型ごとの、相場に対する月給の割合と、粗利に対する歩合の百分率。
-        static let planSalaryRate = (fixed: 1.0, balanced: 0.92, performance: 0.84)
-        static let planCommissionPercent = (fixed: 2, balanced: 4, performance: 8)
+        /// 1か月に売る粗利が約190万円を超える販売担当は月給重視型、下回る販売担当は成果型のほうが、店の費用が少ない。
+        static let planSalaryRate = (fixed: 1.1, balanced: 0.92, performance: 0.74)
+        static let planCommissionPercent = (fixed: 10, balanced: 12, performance: 14)
         /// 店長の月の手当。統率が開始点を超えた分を割って足す。
         /// 店長1人の月の費用が、一般の社員の給料を下げる前とほぼ同じになる額。
         static let managerBaseAllowance = 80

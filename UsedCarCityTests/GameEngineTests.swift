@@ -2036,10 +2036,11 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.employeeSalesCloseAdjustment(elite), 0.10, accuracy: 0.0001)
     }
 
-    func testCompensationPlansKeepSalesCommissionWithinEightPercent() {
-        XCTAssertEqual(EmployeeCompensationType.fixed.commissionRate, 2)
-        XCTAssertEqual(EmployeeCompensationType.balanced.commissionRate, 4)
-        XCTAssertEqual(EmployeeCompensationType.performance.commissionRate, 8)
+    func testCompensationPlansKeepSalesCommissionWithinTheirRange() {
+        let percent = GameTuning.Payroll.planCommissionPercent
+        XCTAssertEqual(EmployeeCompensationType.fixed.commissionRate, 10)
+        XCTAssertEqual(EmployeeCompensationType.balanced.commissionRate, 12)
+        XCTAssertEqual(EmployeeCompensationType.performance.commissionRate, 14)
         let minimumEmployee = StoreEmployee(
             name: "歩合下限", salesSkill: 50, procurementSkill: 50,
             serviceSkill: 50,
@@ -2048,10 +2049,23 @@ final class GameEngineTests: XCTestCase {
         let employee = StoreEmployee(
             name: "歩合上限", salesSkill: 70, procurementSkill: 70,
             serviceSkill: 70,
-            monthlySalary: 60, commissionRate: 20
+            monthlySalary: 60, commissionRate: 50
         )
-        XCTAssertEqual(minimumEmployee.commissionRate, 2)
-        XCTAssertEqual(employee.commissionRate, 8)
+        XCTAssertEqual(minimumEmployee.commissionRate, percent.fixed)
+        XCTAssertEqual(employee.commissionRate, percent.performance)
+    }
+
+    /// 多く売る販売担当は月給重視型、あまり売らない販売担当は成果型のほうが、店の費用が少ない。
+    func testPayPlansSuitDifferentSalesVolumes() {
+        func monthlyCost(_ plan: EmployeeCompensationType, gross: Int) -> Int {
+            let employee = StoreEmployee(
+                name: "費用の比較", salesSkill: 85, appraisalSkill: 60, procurementSkill: 60, serviceSkill: 60,
+                managementSkill: 40, compensation: plan, assignment: .sales
+            )
+            return employee.monthlySalary + employee.commission(onGrossProfit: gross)
+        }
+        XCTAssertLessThan(monthlyCost(.performance, gross: 80), monthlyCost(.fixed, gross: 80))
+        XCTAssertLessThan(monthlyCost(.fixed, gross: 400), monthlyCost(.performance, gross: 400))
     }
 
     func testEmployeeSkillsImproveSalesAndAppraisalAccuracy() {
@@ -2541,7 +2555,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(game.buyInventory(category: category, count: 4, storeID: storeID))
         let employee = StoreEmployee(
             name: "歩合テスト", salesSkill: 95, appraisalSkill: 50,
-            procurementSkill: 95, monthlySalary: 40, commissionRate: 8, assignment: .sales
+            procurementSkill: 95, monthlySalary: 40, commissionRate: 14, assignment: .sales
         )
         game.stores[0].employees = [employee]
         game.stores[0].salesControlMode = .employee
@@ -2554,8 +2568,8 @@ final class GameEngineTests: XCTestCase {
         let performance = game.stores[0].employees[0].lastWeekPerformance
         XCTAssertGreaterThan(performance.successes, 0)
         XCTAssertGreaterThan(performance.commission, 0)
-        XCTAssertLessThanOrEqual(performance.commission, max(0, performance.grossProfit) * 8 / 100)
-        XCTAssertLessThan(max(0, performance.grossProfit) * 8 / 100 - performance.commission, performance.successes)
+        XCTAssertLessThanOrEqual(performance.commission, max(0, performance.grossProfit) * 14 / 100)
+        XCTAssertLessThan(max(0, performance.grossProfit) * 14 / 100 - performance.commission, performance.successes)
         XCTAssertGreaterThanOrEqual(game.finance.personnel, game.weeklyPersonnelCost(for: game.stores[0]) + performance.commission)
     }
 
@@ -4902,7 +4916,7 @@ final class GameEngineTests: XCTestCase {
         startPlayableGame(game, plan: .family)
         game.stores[0].employees = [StoreEmployee(
             name: "販売", salesSkill: 80, procurementSkill: 50, serviceSkill: 50,
-            monthlySalary: 40, commissionRate: 8, assignment: .sales
+            monthlySalary: 40, commissionRate: 14, assignment: .sales
         )]
         game.stores[0].weeklyBuyerArrivals = 20
         func forecast(_ mode: OperationControlMode, commissionRate: Int) throws -> FourWeekForecast {
@@ -4911,16 +4925,16 @@ final class GameEngineTests: XCTestCase {
             return try XCTUnwrap(game.fourWeekForecast(for: game.stores[0].id))
         }
 
-        let paid = try forecast(.employee, commissionRate: 8)
+        let paid = try forecast(.employee, commissionRate: 14)
         let unpaid = try forecast(.employee, commissionRate: 0)
         XCTAssertEqual(paid.grossProfitHigh, unpaid.grossProfitHigh)
         let commission = unpaid.operatingProfitHigh - paid.operatingProfitHigh
         XCTAssertGreaterThan(commission, 0)
         XCTAssertEqual(unpaid.endingCashHigh - paid.endingCashHigh, commission)
         // 社長が売る分には付かないので、全部に付けた額より少ない。
-        XCTAssertLessThan(commission, paid.grossProfitHigh * 8 / 100)
+        XCTAssertLessThan(commission, paid.grossProfitHigh * 14 / 100)
 
-        XCTAssertEqual(try forecast(.owner, commissionRate: 8), try forecast(.owner, commissionRate: 0))
+        XCTAssertEqual(try forecast(.owner, commissionRate: 14), try forecast(.owner, commissionRate: 0))
     }
 
     /// 1台の粗利は、在庫の平均ではなく、自店が実際に売った車の粗利に寄せる。
@@ -6286,7 +6300,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].employees = [StoreEmployee(
             name: "保存テスト", salesSkill: 88, appraisalSkill: 77,
             procurementSkill: 75, serviceSkill: 69,
-            monthlySalary: 44, commissionRate: 8, assignment: .sales,
+            monthlySalary: 44, commissionRate: 14, assignment: .sales,
             recentCommissions: [1, 2, 3]
         )]
         game.stores[0].salesControlMode = .employee
@@ -6406,7 +6420,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.stores[0].storePurchasePolicy.categories, [.suv])
         XCTAssertEqual(game.stores[0].employees[0].assignment, .sales)
         XCTAssertEqual(game.stores[0].employees[0].procurementSkill, 75)
-        XCTAssertEqual(game.stores[0].employees[0].commissionRate, 8)
+        XCTAssertEqual(game.stores[0].employees[0].commissionRate, 14)
         XCTAssertEqual(game.stores[0].employees[0].recentCommissions, [1, 2, 3])
         XCTAssertEqual(game.procurementInstructions.first?.id, savedInstructionID)
         XCTAssertEqual(game.procurementInstructions.first?.minimumGrossProfit, 55)

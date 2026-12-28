@@ -3131,7 +3131,7 @@ enum EmployeeCompensationType: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var name: String {
         switch self {
-        case .fixed: "固定給型"
+        case .fixed: "月給重視型"
         case .balanced: "バランス型"
         case .performance: "成果型"
         }
@@ -3310,7 +3310,7 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         serviceSkill: Int,
         managementSkill: Int = 40,
         monthlySalary: Int,
-        commissionRate: Int = 2,
+        commissionRate: Int = GameTuning.Payroll.planCommissionPercent.fixed,
         assignment: EmployeeAssignment = .unassigned,
         salesExperience: Int = 0,
         procurementExperience: Int = 0,
@@ -3333,7 +3333,8 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         self.serviceExperience = serviceExperience
         self.managementExperience = managementExperience
         self.monthlySalary = monthlySalary
-        self.commissionRate = min(8, max(2, commissionRate))
+        let percent = GameTuning.Payroll.planCommissionPercent
+        self.commissionRate = min(percent.performance, max(percent.fixed, commissionRate))
         self.assignment = assignment
         self.recentCommissions = Array(recentCommissions.suffix(4))
         self.currentWeekPerformance = currentWeekPerformance
@@ -3350,7 +3351,7 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         procurementSkill: Int? = nil,
         serviceSkill: Int? = nil,
         monthlySalary: Int,
-        commissionRate: Int = 2,
+        commissionRate: Int = GameTuning.Payroll.planCommissionPercent.fixed,
         assignment: EmployeeAssignment = .unassigned,
         recentCommissions: [Int] = [],
         currentWeekPerformance: EmployeeWeeklyPerformance = EmployeeWeeklyPerformance(),
