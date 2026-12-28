@@ -2348,7 +2348,7 @@ private struct DistrictMarketSharePanel: View {
                     MetricView(title: "他地区から", value: String(format: "週%.1f人", draw.wideAreaVisitors))
                 }
                 Text(draw.displayedStock <= 30
-                     ? "展示が10台を超えると地区内の集客が伸び、30台を超えると他地区からも来店します。"
+                     ? "展示が10台を超えると地区内の集客が伸び、\(GameTuning.Visits.wideAreaStartStock)台を超えると他地区からも来店します。"
                      : "展示台数を増やすほど集客は伸びますが、伸び方はだんだん小さくなります。")
                     .font(.caption).foregroundStyle(.secondary)
             }
