@@ -10,7 +10,6 @@ struct ManagementView: View {
                 VStack(spacing: 15) {
                     CompanyScoreCard()
                     MilestonesCard()
-                    TutorialProgressCard()
                     CompetitiveBattleCard()
                     CompetitorsCard()
                     RecentReportsCard()
@@ -100,25 +99,6 @@ private struct MilestonesCard: View {
 
     private var completedCount: Int {
         game.milestoneStatuses.filter(\.isCompleted).count
-    }
-}
-
-private struct TutorialProgressCard: View {
-    @EnvironmentObject private var game: GameEngine
-    let features = ["仕入", "価格設定", "整備", "広告", "人員配置", "財務", "出店"]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "経営機能", subtitle: "最初の6週間で段階的に解放")
-            ForEach(features, id: \.self) { feature in
-                HStack {
-                    Image(systemName: game.unlockedFeatures.contains(feature) ? "checkmark.circle.fill" : "lock.circle.fill").foregroundStyle(game.unlockedFeatures.contains(feature) ? GameTheme.teal : .gray.opacity(0.5))
-                    Text(feature).font(.subheadline)
-                    Spacer()
-                    Text(game.unlockedFeatures.contains(feature) ? "利用可能" : "未解放").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .gameCard()
     }
 }
 

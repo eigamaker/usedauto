@@ -569,14 +569,6 @@ extension GameEngine {
         return shop.closeBonus(tier: specialtyCertificationTier(for: store, productKind: productKind))
     }
 
-    func storeRecognitionScore(for store: Store) -> Int {
-        let reputation = min(45, max(0, (store.reputation - 0.40) / 0.85 * 45))
-        let advertising = min(25, Double(store.advertising) / 16)
-        let reviews = min(20, Double(store.reviewCount) * Double(store.averageReviewScore ?? 50) / 100)
-        let national = min(10, max(0, (nationalBrandStrength - 0.48) / 0.97 * 10))
-        return min(100, max(0, Int((reputation + advertising + reviews + national).rounded())))
-    }
-
     func specialtyBrandAttractionMultiplier(for store: Store, key: MarketSegmentKey) -> Double {
         guard key.productKind.isNiche else { return 1 }
         let recognition = Double(specialtyBrandProfile(for: store, productKind: key.productKind).recognition) / 100

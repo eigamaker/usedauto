@@ -526,7 +526,6 @@ enum GridMapAnchorID: String, Hashable, Codable, Sendable, CaseIterable {
     case workshop
     case advertising
     case recruiting
-    case cityHall
 }
 
 /// Scenery-only ground cover. Terrain never hosts parcels or objects; the

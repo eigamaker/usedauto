@@ -116,7 +116,6 @@ extension GameEngine {
                 stores[index].causes = [ResultCause("開店準備中", -1)]
                 continue
             }
-            let previousVisualTier = stores[index].visualTier
             let district = district(for: plot)
             let demand = demandFit(store: stores[index], district: district)
             let conceptMatch = 1.0
@@ -170,10 +169,6 @@ extension GameEngine {
             stores[index].pendingCustomizationCOGS = 0
             stores[index].pendingManualNegotiations = 0
             stores[index].pendingPurchaseNegotiations = 0
-            if stores[index].visualTier > previousVisualTier {
-                recordCityEvent(CityEvent(turn: turn + 1, kind: .storeGrowth, title: "\(stores[index].name)が成長", detail: "評判と業績が向上し、店舗外観がレベル\(stores[index].visualTier)になりました", district: plot.district, plotID: plot.id))
-                notes.append("\(stores[index].name)の店舗外観が成長しました")
-            }
             totalSales += sales; revenue += storeRevenue; costOfSales += storeCOGS; personnel += staffCost; rent += storeRent; ads += weeklyAdvertising; depreciation += storeDepreciation
         }
 
@@ -235,7 +230,7 @@ extension GameEngine {
         generateAuctionListings()
         generateNetworkAuctionListings()
         generateCorporateOpportunities()
-        unlockTutorial(notes: &notes)
+        unlockFinanceDetails(notes: &notes)
         recalculateAssets()
         companyValue = max(0, cash + finance.landAssets + finance.buildingAssets + finance.inventoryAssets - debt + max(0, operatingProfit * 18))
         recordCareerProgress(year: reportYear, sales: totalSales, revenue: revenue, operatingProfit: operatingProfit)
@@ -377,14 +372,10 @@ extension GameEngine {
         return causes
     }
 
-    private func unlockTutorial(notes: inout [String]) {
-        switch turn {
-        case 0: unlockedFeatures.insert("整備"); notes.append("整備品質が解放されました")
-        case 1: unlockedFeatures.insert("広告"); notes.append("地区広告が解放されました")
-        case 2: unlockedFeatures.insert("人員配置"); notes.append("採用と人員配置が解放されました")
-        case 3: unlockedFeatures.insert("財務"); notes.append("PL・BS・CFの詳細が解放されました")
-        default: break
-        }
+    private func unlockFinanceDetails(notes: inout [String]) {
+        guard turn == 3 else { return }
+        unlockedFeatures.insert("財務")
+        notes.append("PL・BS・CFの詳細が解放されました")
     }
 
     private func recordCareerProgress(year: Int, sales: Int, revenue: Int, operatingProfit: Int) {
