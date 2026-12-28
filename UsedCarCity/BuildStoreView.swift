@@ -143,10 +143,6 @@ private struct StorePlanEditor: View {
             ChoiceCard(title: "購入", subtitle: "\(footprintDescription)合計 \(landCost(for: .purchase).currency)・土地を資産保有", icon: "building.columns.fill", selected: mode == .purchase) { mode = .purchase }
             Label("解体費 \(demolitionCost.currency) は初期投資に含まれます", systemImage: "hammer.fill")
                 .font(.subheadline.bold()).foregroundStyle(GameTheme.orange)
-            if game.storeOpeningCost > 0 {
-                Label("採用と開店の宣伝 \(game.storeOpeningCost.currency) も含まれます", systemImage: "person.badge.plus")
-                    .font(.subheadline.bold()).foregroundStyle(GameTheme.orange)
-            }
             Text(mode == .purchase ? "多額の現金を使いますが、土地を資産として保有し融資枠を広げられます。" : "初期資金を守りながら出店でき、撤退もしやすい一方、毎月の賃料が利益を圧迫します。")
                 .font(.subheadline).foregroundStyle(.secondary).gameCard()
         }

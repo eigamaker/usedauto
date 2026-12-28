@@ -88,9 +88,6 @@ extension GameEngine {
         footprint.reduce(0) { $0 + $1.structure.demolitionCost }
     }
 
-    /// 採用と開店の宣伝の費用。社長が自分で始める創業店にはかからない。
-    var storeOpeningCost: Int { stores.isEmpty ? 0 : GameTuning.StoreCosts.additionalStoreOpeningCost }
-
     func totalBuildCost(
         for footprint: [LandPlot],
         type: StoreType,
@@ -101,7 +98,7 @@ extension GameEngine {
             + type.buildCost
             + facilities.reduce(0) { $0 + $1.installationCost }
         let adjustedConstruction = Int((Double(constructionBase) * economicCostMultipliers.construction).rounded())
-        return landAcquisitionCost(for: footprint, mode: mode) + adjustedConstruction + storeOpeningCost
+        return landAcquisitionCost(for: footprint, mode: mode) + adjustedConstruction
     }
 
     @discardableResult
