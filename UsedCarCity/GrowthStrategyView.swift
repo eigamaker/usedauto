@@ -386,7 +386,7 @@ private struct OpeningStudy: View {
                 }
             }.gameCard(padding: 14)
             if let selected {
-                GrowthForecastCard(forecast: selected.forecast, stock: plan.stock)
+                GrowthForecastCard(forecast: selected.forecast, stock: plan.stock, opensStore: true)
                 Button { building = selected.plot } label: {
                     Label("この区画の出店計画へ", systemImage: "hammer.fill").frame(maxWidth: .infinity)
                 }.buttonStyle(.gamePrimary).controlSize(.large).tint(GameTheme.go)
@@ -610,6 +610,7 @@ struct GrowthForecastCard: View {
     @EnvironmentObject private var game: GameEngine
     let forecast: GrowthForecast
     let stock: Int
+    var opensStore = false
     /// 専門店の試算なら、販売に加えて持ち込み改造の内訳も見せる。
     var specialty: SpecialtyForecast? = nil
 
@@ -630,7 +631,13 @@ struct GrowthForecastCard: View {
                 MetricView(title: "仕入れ後の現金", value: (cash - forecast.addedStockCost).currency,
                            tint: cash < forecast.addedStockCost ? GameTheme.danger : GameTheme.ink)
             }
-            if cash < forecast.addedStockCost {
+            let shortage = game.staffBuyingShortage(after: forecast, opensStore: opensStore)
+            if shortage > 0, forecast.addedStock > 0 {
+                Label("社員は運転資金を残すため、あと\(shortage.currency)ないと\(stock)台をそろえる前に仕入れが止まり、下の見込みに届きません。融資を受けるか、資金がたまるまで待ちましょう。",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.bold()).foregroundStyle(GameTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if cash < forecast.addedStockCost {
                 Label("手元の現金だけでは\(stock)台をそろえられません。売りながら増やすか、融資を検討しましょう。",
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.caption.bold()).foregroundStyle(GameTheme.danger)
