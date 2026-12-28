@@ -280,12 +280,12 @@ extension GameEngine {
                 && isAvailable($0.occupant)
                 && $0.development == nil
                 && $0.structure != .vacant
-                && $0.price + StoreType.standard.buildCost <= company.cash
+                && $0.price + GameTuning.Competition.storeOpeningCost <= company.cash
         }
         guard let candidate = candidates.max(by: {
             competitorPlotScore(company: company, plot: $0) < competitorPlotScore(company: company, plot: $1)
         }), let plotIndex = plots.firstIndex(where: { $0.id == candidate.id }) else { return }
-        competitors[companyIndex].cash -= candidate.price + StoreType.standard.buildCost
+        competitors[companyIndex].cash -= candidate.price + GameTuning.Competition.storeOpeningCost
         let expandingCompany = competitors[companyIndex]
         var newBranch = initialCompetitorBranch(plotID: candidate.id, competitor: expandingCompany)
         newBranch.inventory = []
@@ -704,7 +704,7 @@ extension GameEngine {
         let entrantNumber = competitors.filter(\.isMarketEntrant).count + 1
         let startupCapital = max(
             6_000,
-            candidate.price + StoreType.standard.buildCost
+            candidate.price + GameTuning.Competition.storeOpeningCost
                 + Int(Double(key.category.purchaseCost) * segmentCapitalMultiplier(for: key.productKind))
                 + 1_200
         )
@@ -721,7 +721,7 @@ extension GameEngine {
             researchAbility: 72,
             serviceAbility: 55
         )
-        entrant.cash -= candidate.price + StoreType.standard.buildCost
+        entrant.cash -= candidate.price + GameTuning.Competition.storeOpeningCost
         entrant.isMarketEntrant = true
         entrant.segmentResponseWeeks[key] = 8
         entrant.branches = [
@@ -864,7 +864,8 @@ extension GameEngine {
         }
         let affordability = max(0.55, 1.30 - Double(plot.price) / Double(max(1, company.cash)))
         let crowding = 1 + Double(otherCompetitorStores(besides: plot.id)) * GameTuning.Competition.crowdingPerRivalStore
-        return profitabilityScore(for: plot) * categoryDemand * strategyFit * affordability / crowding
+        let profitability = profitabilityScore(for: plot, monthlyFixedCost: GameTuning.Competition.assumedMonthlyFixedCost)
+        return profitability * categoryDemand * strategyFit * affordability / crowding
     }
 
     func addCompetitorInventory(

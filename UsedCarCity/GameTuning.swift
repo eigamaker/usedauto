@@ -62,6 +62,10 @@ enum GameTuning {
     enum Competition {
         /// 競合が出店先と閉店する店を選ぶ点数。同じ地区にほかの競合が1店あるごとに、この割合だけ点数が割り引かれる。
         static let crowdingPerRivalStore = 0.35
+        /// 競合が1店を出す費用（土地代を除く）と、区画の採算を比べるときの月の固定費。
+        /// プレイヤーの標準店の費用を変えても、競合の出店の判断が変わらないように分けている。
+        static let storeOpeningCost = 5_200
+        static let assumedMonthlyFixedCost = 220
     }
 
     enum Closing {
