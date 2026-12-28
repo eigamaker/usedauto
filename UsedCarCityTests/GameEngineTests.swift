@@ -33,7 +33,8 @@ final class GameEngineTests: XCTestCase {
         var storeType: StoreType {
             switch self {
             case .family: .standard
-            case .business: .standard
+            // 工業地区に出せるのは、小型店と大型店だけ。法人営業窓口は2区画以上の店に置ける。
+            case .business: .roadside
             case .discount: .standard
             case .quality: .standard
             }
@@ -2071,12 +2072,13 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].employees = [employee]
         game.stores[0].salesControlMode = .employee
 
-        // 能力20で-12pt、99で+6pt。能力90はその間を直線で結んだ値になる。
-        let expectedAdjustment = -0.12 + 0.18 * (90.0 - 20) / 79
+        // 販売は能力20で-7pt、99で+10pt。買取の交渉は-12ptと+6pt。能力90はその間を直線で結んだ値になる。
+        let expectedAdjustment = -0.07 + 0.17 * (90.0 - 20) / 79
+        let expectedProcurementAdjustment = -0.12 + 0.18 * (90.0 - 20) / 79
         XCTAssertGreaterThan(expectedAdjustment, 0)
         XCTAssertEqual(game.employeeSalesCloseAdjustment(for: storeID), expectedAdjustment, accuracy: 0.0001)
         XCTAssertGreaterThanOrEqual(game.employeeAppraisalAccuracyBonus(employee), 10)
-        XCTAssertEqual(game.employeeProcurementCloseAdjustment(employee), expectedAdjustment, accuracy: 0.0001)
+        XCTAssertEqual(game.employeeProcurementCloseAdjustment(employee), expectedProcurementAdjustment, accuracy: 0.0001)
         XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
     }
 
@@ -6554,6 +6556,8 @@ final class GameEngineTests: XCTestCase {
             )
         ]
         game.stores[0].procurementControlMode = .employee
+        // 故障の分かっている車は、整備も社員に任せた店でだけ、社員が入札する。
+        game.stores[0].serviceControlMode = .employee
         game.purchaseCases = []
         game.auctionListings = []
         let listing = try XCTUnwrap(game.networkAuctionListings.first { listing in
@@ -6586,6 +6590,56 @@ final class GameEngineTests: XCTestCase {
             reservedInstruction.spentBudget + reservedInstruction.reservedBudget,
             reservedInstruction.totalBudget
         )
+    }
+
+    /// 整備を社長が受け持つ店では、社員は故障の分かっている車に入札しない。上のテストと同じ車で比べる。
+    func testStaffSkipKnownFaultsWhenTheOwnerServicesCars() throws {
+        let game = GameEngine()
+        game.resetGame()
+        // 出品と、社員が見つけられるかはシードで変わるので、入札が起きるシードに固定する。
+        startPlayableGame(game, simulationSeed: 1)
+        game.cash = 100_000
+        let storeID = game.stores[0].id
+        game.stores[0].employees = [
+            StoreEmployee(
+                name: "故障車バイヤー",
+                salesSkill: 50, procurementSkill: 95,
+                serviceSkill: 50,
+                monthlySalary: 55, assignment: .procurement
+            ),
+            StoreEmployee(
+                name: "ネット査定整備士",
+                salesSkill: 40, procurementSkill: 40,
+                serviceSkill: 95,
+                monthlySalary: 55, assignment: .service
+            )
+        ]
+        game.stores[0].procurementControlMode = .employee
+        game.stores[0].serviceControlMode = .owner
+        game.purchaseCases = []
+        game.auctionListings = []
+        let listing = try XCTUnwrap(game.networkAuctionListings.first { listing in
+            guard listing.reservePrice + listing.fee + listing.shippingCost < listing.marketPrice,
+                  let categoryIndex = VehicleCategory.allCases.firstIndex(of: listing.category) else { return false }
+            let seed = listing.modelYear * 17 + listing.mileage / 500 + categoryIndex * 61
+            let raw = abs((seed &* 1_664_525 &+ 1_013_904_223) % 10_000)
+            return Double(raw) / 10_000 <= 0.89
+        })
+        XCTAssertNotEqual(game.networkAuctionAssessment(for: listing, storeID: storeID).detectedFault ?? MechanicalFaultSeverity.none, .none)
+        game.networkAuctionListings = [listing]
+        let instructionID = try XCTUnwrap(game.createProcurementInstruction(
+            storeID: storeID,
+            totalBudget: 10_000,
+            minimumGrossProfit: 0,
+            categories: [listing.category],
+            modelIDs: [listing.modelID]
+        ))
+
+        game.advanceWeek()
+
+        XCTAssertFalse(game.lastReport?.procurement.contains {
+            $0.instructionID == instructionID && $0.source == .networkAuction
+        } == true)
     }
 
     func testMinimumGrossProfitRejectsImportedAuctionAboveActualRetailCeiling() throws {
