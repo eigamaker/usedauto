@@ -25,7 +25,7 @@ enum GameTuning {
         static let priceSensitivity = 1.35
 
         /// 広告なしの集客係数と、広告で増える上限。月にこの金額（万円）で上限に届く。
-        static let attractionWithoutAdvertising = 0.80
+        static let attractionWithoutAdvertising = 1.00
         static let advertisingMaximumLift = 0.80
         static let monthlyAdvertisingForMaximumLift: Double = 500
         static let liftPerFacility = 0.06

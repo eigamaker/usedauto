@@ -436,7 +436,7 @@ extension GameEngine {
         return weighted / Double(max(1, store.inventoryCount)) * store.reputation
     }
 
-    /// 月額広告0〜500で集客係数0.80〜1.60。広告投資の差が来客へ明確に表れる。
+    /// 月額広告0〜500で集客係数1.00〜1.80。広告投資の差が来客へ明確に表れる。
     func advertisingAttractionFactor(_ advertising: Int) -> Double {
         let effectiveAdvertising = Double(advertising) / economicCostMultipliers.advertising
         return GameTuning.Visits.attractionWithoutAdvertising
