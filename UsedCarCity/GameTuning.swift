@@ -331,14 +331,14 @@ enum GameTuning {
             classicRefurbishment: 0.32, refurbishment: 0.28, basicService: 0.06, repair: 0.18
         )
         static let orderRepairWork = 8
-        static let orderClassicPriceLimit = 900
+        static let orderClassicPriceLimit = 400
         /// 専門店の試算で、投資の回収を調べる月数。10年。
         static let paybackMonthLimit = 120
         static let orderMinimumMaterialCost = 20
         static let orderMinimumGross = 35
         /// 持ち込みの代金は材料費の何倍か。専門の準備度（0〜1）に応じて増える。
-        static let orderPriceMultiplier = 1.35
-        static let orderPriceMultiplierPerReadiness = 0.50
+        static let orderPriceMultiplier = 1.25
+        static let orderPriceMultiplierPerReadiness = 0.24
         /// 持ち込みの依頼が届き始める準備度と、専門の車の紹介が届き始める準備度。
         static let orderMinimumReadiness = 0.50
         static let referralMinimumReadiness = 0.50
@@ -347,6 +347,8 @@ enum GameTuning {
         static let orderWeeklyBase = 0.35
         static let orderMinimumDemandShare = 0.018
         static let orderDemandRate = 0.75
+        /// 流行で増える、持ち込みの件数と代金の倍率の上限。
+        static let orderTrendMaximum = 1.5
 
         /// 会社全体の技術のうち、それぞれの店で使える割合。
         static let companyExpertiseShare = 0.25
