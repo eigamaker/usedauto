@@ -222,6 +222,12 @@ enum GameTuning {
         static let claimCostPerSale = 2.4
     }
 
+    /// 企業価値のうち、もうける力の分。直近の週の営業利益の平均に、倍率を掛ける。
+    enum CompanyValue {
+        static let averagedWeeks = 12
+        static let weeklyProfitMultiple = 18
+    }
+
     enum Payroll {
         /// 給料の型ごとの、相場に対する月給の割合と、粗利に対する歩合の百分率。
         static let planSalaryRate = (fixed: 1.0, balanced: 0.92, performance: 0.84)

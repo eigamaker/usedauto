@@ -46,6 +46,14 @@ extension GameEngine {
         save()
     }
 
+    /// 純資産に、もうける力の分を足した額。1週だけの当たりで跳ね上がらないよう、直近の週の平均の利益で見る。
+    /// 記録が足りないうちは、ある分だけの平均。`latestProfit` は、まだ記録に入っていない今週の営業利益。
+    func assessedCompanyValue(latestProfit: Int) -> Int {
+        let recent = [latestProfit] + reports.prefix(GameTuning.CompanyValue.averagedWeeks - 1).map(\.operatingProfit)
+        let earningPower = recent.reduce(0, +) * GameTuning.CompanyValue.weeklyProfitMultiple / recent.count
+        return max(0, cash + finance.landAssets + finance.buildingAssets + finance.inventoryAssets - debt + max(0, earningPower))
+    }
+
     var borrowingLimit: Int {
         let creditMarketMultiplier = 0.65
             + (economicState.creditAvailabilityIndex - 0.55) / (1.25 - 0.55) * 0.50
