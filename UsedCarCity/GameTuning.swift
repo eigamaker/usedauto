@@ -408,6 +408,12 @@ enum GameTuning {
     }
 
     enum StaffBuying {
+        /// 仕入れに使わず手元に残す額。全店の月の支出の、何週分か。
+        static let operatingReserveWeeks = 8
+        /// 店長のいない店で、仕入れ担当が業者オークションへ出す売れ残り。この週数を過ぎた車を、4週ごとにこの台数まで。
+        static let agedStockWeeks = 12
+        static let agedStockClearanceLimit = 1
+
         /// 店頭買取の標準の方針。1週間の予算と、1台の最低の粗利。
         static let storePurchaseWeeklyBudget = 1_000
         static let storePurchaseMinimumGross = 30

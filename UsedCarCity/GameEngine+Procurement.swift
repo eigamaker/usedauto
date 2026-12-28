@@ -694,7 +694,7 @@ extension GameEngine {
                 * economicCostMultipliers.storeOverhead
             return subtotal + Int(fixed.rounded(.up)) + rent + store.advertising + monthlyPersonnelCost(for: store)
         }
-        return (monthlyOverhead + monthlyInterest(on: debt)) * 3 / 2
+        return (monthlyOverhead + monthlyInterest(on: debt)) * GameTuning.StaffBuying.operatingReserveWeeks / 4
     }
 
     var automaticProcurementFunds: Int {
@@ -808,8 +808,9 @@ extension GameEngine {
             return min(limit, thresholds[index] + 1)
         }
 
+        let avoidsFaults = avoidsFaultyVehicles(at: store)
         for listing in auctionListings where !venueBids.contains(listing.id) {
-            guard instruction.matches(category: listing.category, modelID: listing.modelID),
+            guard !avoidsFaults || listing.fault == .none, instruction.matches(category: listing.category, modelID: listing.modelID),
                   transactionWorkEffort(for: listing.category) <= maximumWorkEffort else { continue }
             let seed = listing.modelYear * 19 + listing.mileage / 500 + categoryIndex(listing.category) * 43
             guard marketRoll(seed: seed + store.plotID * 113 + turn * 307) < visibility else { continue }
@@ -857,6 +858,7 @@ extension GameEngine {
             let seed = listing.modelYear * 17 + listing.mileage / 500 + categoryIndex(listing.category) * 61
             guard marketRoll(seed: seed + store.plotID * 127 + turn * 313) < visibility else { continue }
             let assessment = networkAuctionAssessment(for: listing, storeID: storeID)
+            guard !avoidsFaults || (assessment.detectedFault ?? .none) == .none else { continue }
             let assessedCondition = assessment.condition.estimatedProfile
             let fixed = listing.fee + listing.shippingCost
             let predictedRetail = predictedSourcingRetail(
@@ -915,8 +917,10 @@ extension GameEngine {
         guard freeCapacity > 0, availableCash > 0 else { return nil }
         let visibility = procurementDiscoveryRate(for: handler)
         let reserveRate = procurementReserveRate(for: handler)
+        let avoidsFaults = avoidsFaultyVehicles(at: store)
         return purchaseCases.compactMap { item -> AutomaticProcurementCandidate? in
             guard item.storeID == store.id,
+                  !(avoidsFaults && item.faultRevealed && item.fault != .none),
                   item.lotCount <= freeCapacity,
                   transactionWorkEffort(for: item.category) <= maximumWorkEffort,
                   policy.matches(category: item.category, modelID: item.modelID) else { return nil }
@@ -1081,12 +1085,31 @@ extension GameEngine {
         }
     }
 
+    /// 店長がいれば長期在庫の処分は店長に任せる。いない店では、仕入れ担当が4週ごとに古い車から出品する。
+    private func clearAgedStockWithoutManager(for storeIndex: Int, notes: inout [String]) {
+        let store = stores[storeIndex]
+        guard turn > 0, turn.isMultiple(of: 4), store.manager == nil else { return }
+        let aged = store.inventory.filter {
+            $0.count > 0 && !$0.isInWorkshop && !$0.isReserved && !$0.isRareClassic && !$0.isProtectedFromAutomaticSales
+                && inventoryAgeWeeks(for: $0) >= GameTuning.StaffBuying.agedStockWeeks
+                && consignmentQuote(for: $0, store: store).proceeds > 0
+        }.sorted { $0.acquiredTurn < $1.acquiredTurn }
+        for unit in aged.prefix(GameTuning.StaffBuying.agedStockClearanceLimit)
+            where consignInventory(storeID: store.id, inventoryID: unit.id) {
+            notes.append("\(store.name) 仕入れ担当：\(unit.vehicleName)（保有\(inventoryAgeWeeks(for: unit))週）をAAへ出品")
+        }
+    }
+
+    /// 整備を社長が受け持つ店では、社員は故障を直せない。分かっている故障車は買わない。
+    private func avoidsFaultyVehicles(at store: Store) -> Bool { store.serviceControlMode == .owner }
+
     func resolveAutomaticProcurement(for storeIndex: Int, notes: inout [String]) {
         guard stores.indices.contains(storeIndex), stores[storeIndex].procurementControlMode == .employee else { return }
         let storeID = stores[storeIndex].id
         let handlers = stores[storeIndex].employees
             .filter { $0.assignment == .procurement }
             .sorted { $0.procurementComposite > $1.procurementComposite }
+        if !handlers.isEmpty { clearAgedStockWithoutManager(for: storeIndex, notes: &notes) }
         let activeInstructions = procurementInstructions(for: storeID).filter {
             $0.status == .active && $0.remainingBudget > 0
         }
