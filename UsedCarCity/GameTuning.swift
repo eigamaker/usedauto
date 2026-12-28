@@ -300,6 +300,8 @@ enum GameTuning {
         static let wheelchairCost = (rate: 0.40, minimum: 110)
         static let mobileSalesCost = (rate: 0.30, minimum: 90)
         static let kitchenCarCost = (rate: 0.60, minimum: 170)
+        /// 改装を前提にした車の仕入れを勧める上限。改装した車、改装中の車、同じ車種区分の改装前の車を合わせて数える。
+        static let projectStockLimit = 4
         /// 仕事ごとの工数。在庫の改造と、客の持ち込みの両方で使う。
         static let projectWork = (
             basicService: 5, refurbishment: 20, camper: 30, workCargo: 18, outdoor: 16,

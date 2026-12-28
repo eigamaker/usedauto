@@ -401,6 +401,17 @@ extension GameEngine {
         }
     }
 
+    /// 改装を前提にした車を、もう1件増やしてよいか。改装済みの車も改装前の車もたまっておらず、同じ車が売れ残っていないこと。
+    private func hasRoomForProject(_ item: PurchaseCase, at store: Store) -> Bool {
+        let related = store.inventory.filter {
+            $0.category == item.category || $0.isRareClassic || $0.productState.purpose != nil
+        }
+        return related.reduce(0) { $0 + $1.count } + item.lotCount <= GameTuning.Specialty.projectStockLimit
+            && !related.contains {
+                $0.modelID == item.modelID && inventoryAgeWeeks(for: $0) >= GameTuning.StaffBuying.similarStockAgedWeeks
+            }
+    }
+
     func storePurchaseDecision(for item: PurchaseCase) -> StorePurchaseDecision {
         guard let store = stores.first(where: { $0.id == item.storeID }),
               store.storePurchasePolicy.matches(category: item.category, modelID: item.modelID) else {
@@ -409,6 +420,7 @@ extension GameEngine {
         let expected = purchaseExpectedGrossProfit(for: item) / max(1, item.lotCount)
         let policy = store.storePurchasePolicy
         guard item.suggestedProjectKind == nil else {
+            guard hasRoomForProject(item, at: store) else { return .decline }
             return purchaseDecision(item: item, expectedAtAsking: expected, minimum: policy.minimumGrossProfit)
         }
         // 仕上げを前提としない店頭の提案では値引き余地を確保し、資金の偏りも避ける。
@@ -921,6 +933,7 @@ extension GameEngine {
         return purchaseCases.compactMap { item -> AutomaticProcurementCandidate? in
             guard item.storeID == store.id,
                   !(avoidsFaults && item.faultRevealed && item.fault != .none),
+                  item.suggestedProjectKind == nil || hasRoomForProject(item, at: store),
                   item.lotCount <= freeCapacity,
                   transactionWorkEffort(for: item.category) <= maximumWorkEffort,
                   policy.matches(category: item.category, modelID: item.modelID) else { return nil }
