@@ -4301,6 +4301,38 @@ final class GameEngineTests: XCTestCase {
         XCTAssertLessThanOrEqual(classicRefurbishment.resultingQuality, 90)
     }
 
+    func testRestorationRepairsTheFaultAndChargesForIt() {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game)
+        game.cash = 100_000
+        let storeID = game.stores[0].id
+        func classic(_ fault: MechanicalFaultSeverity) -> InventoryBatch {
+            InventoryBatch(modelID: "hokuto-trailclassic", category: .pickup, count: 1, averageCost: 500, quality: 0.50,
+                           modelYear: 1985, mileage: 128_000, acquiredTurn: game.turn, fault: fault)
+        }
+        let sound = classic(.none), broken = classic(.major)
+        game.stores[0].inventory = [sound, broken]
+        let soundPreview = try! XCTUnwrap(game.workshopProjectPreview(storeID: storeID, inventoryID: sound.id, kind: .refurbishment))
+        let brokenPreview = try! XCTUnwrap(game.workshopProjectPreview(storeID: storeID, inventoryID: broken.id, kind: .refurbishment))
+        XCTAssertEqual(soundPreview.faultRepairCost, 0)
+        XCTAssertGreaterThan(brokenPreview.faultRepairCost, 0)
+        XCTAssertEqual(brokenPreview.cost, soundPreview.cost + brokenPreview.faultRepairCost)
+        XCTAssertGreaterThan(brokenPreview.requiredWork, soundPreview.requiredWork)
+        XCTAssertGreaterThanOrEqual(brokenPreview.resultingCondition.mechanical, VehicleConditionProfile.retailTarget)
+
+        XCTAssertTrue(game.startWorkshopProject(storeID: storeID, inventoryID: broken.id, kind: .refurbishment))
+        let started = try! XCTUnwrap(game.stores[0].inventory.first { $0.id == broken.id })
+        XCTAssertEqual(started.valueAddedInvestment, soundPreview.cost, "修理費は車の価値に足さない")
+        var notes: [String] = []
+        for _ in 0..<brokenPreview.estimatedWeeks { game.progressWorkshopProjects(notes: &notes) }
+        let finished = try! XCTUnwrap(game.stores[0].inventory.first { $0.id == broken.id })
+        XCTAssertNil(finished.workshopProject)
+        XCTAssertEqual(finished.productState, .refurbished)
+        XCTAssertEqual(finished.fault, .none)
+        XCTAssertTrue(finished.faultRevealed)
+    }
+
     func testCustomProjectChargesCashBlocksSaleAndCompletesAfterSeveralWeeks() {
         let game = GameEngine()
         game.resetGame()

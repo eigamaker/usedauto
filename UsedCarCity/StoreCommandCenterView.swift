@@ -494,6 +494,13 @@ private struct PurchaseCasesPanel: View {
                             Text("買い取ると、現金と工房の枠があれば自動で始めます。")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                            if project == .refurbishment, assessment.detectedFault != MechanicalFaultSeverity.none {
+                                Text(assessment.detectedFault == nil
+                                     ? "故障も一緒に直します。故障が見つかると、修理費が加わります。"
+                                     : "故障も一緒に直します。修理費は仕上げ費用に入っています。")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         if let detectedFault = assessment.detectedFault {
                             Label(

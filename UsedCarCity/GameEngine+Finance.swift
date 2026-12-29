@@ -169,7 +169,8 @@ extension GameEngine {
         mileage: Int,
         quality: Double,
         arrivalTurn: Int?,
-        dispositionPlan: InventoryDispositionPlan
+        dispositionPlan: InventoryDispositionPlan,
+        fault: MechanicalFaultSeverity = .none
     ) {
         guard let store = stores.first(where: { $0.id == storeID }) else { return }
         // 改造するつもりの車は、工房の見積もりと同じ費用と売値で見込む。
@@ -177,7 +178,7 @@ extension GameEngine {
             workshopProjectPreview(
                 for: InventoryBatch(
                     modelID: modelID, category: category, count: 1, averageCost: unitCost, quality: quality,
-                    modelYear: modelYear, mileage: mileage, acquiredTurn: turn
+                    modelYear: modelYear, mileage: mileage, acquiredTurn: turn, fault: fault
                 ),
                 in: store, kind: $0, grade: dispositionPlan.plannedGrade
             )

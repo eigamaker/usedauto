@@ -156,6 +156,10 @@ struct InventoryCustomizationSheet: View {
                         MetricView(title: "納期", value: "\(preview.estimatedWeeks)週")
                         MetricView(title: "販売目安", value: preview.projectedSalePrice.currency, tint: GameTheme.teal)
                     }
+                    if preview.faultRepairCost > 0, car.faultRevealed {
+                        Text("故障も一緒に直します。施工費のうち\(preview.faultRepairCost.currency)が修理の分です。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     HStack {
                         Text("外装")
                         Text("\(car.condition.exterior) → \(preview.resultingCondition.exterior)")
