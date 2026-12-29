@@ -111,8 +111,10 @@ enum GuideGoal {
     case salesStaffHired
 }
 
-/// 順番に関係なく、その場面が来た時に出すレッスンの条件。
+/// その場面が来るまで出さないレッスンの条件。
 enum GuideTrigger {
+    /// 整備か修理のいる車がある。
+    case carNeedsService
     /// 売れ残りの目安の週数を過ぎた車がある。
     case agedStock
     /// 社長の工数が余る週が続いた。
@@ -191,7 +193,7 @@ struct GuideLesson: Identifiable {
 
 // MARK: - カリキュラム
 
-/// 1〜8回は最初の1か月で順番に、9〜12回はその場面が来た時に案内します。
+/// 1〜8回は最初の1か月で順番に（7回は整備のいる車がある時）、9〜12回はその場面が来た時に案内します。
 enum GuideCurriculum {
     static let all: [GuideLesson] = [
         GuideLesson(
@@ -269,7 +271,7 @@ enum GuideCurriculum {
             chapter: .weekly,
             title: "次の車を仕入れる",
             speech: [
-                "売れた分の車を補いましょう。仕入れ方は2つです。",
+                "売る車を切らさないように、次の車を仕入れましょう。仕入れ方は2つです。",
                 "業者オークションは、上限の額を決めて入札します。車を選べますが、手数料がかかり、落札した車が届くのは翌週です。",
                 "店頭の買取は、売りに来たお客様と値段を交渉します。買えた車は、すぐ在庫になります。"
             ],
@@ -287,11 +289,12 @@ enum GuideCurriculum {
                 "車の状態は、外装、内装、機関の3つの点数で見ます。お客様が期待するのは80から90。仕上がりの目安は85です。",
                 "故障した車は売れにくいので、先に直します。整備の担当がいなくても、外注で直せます。整備中の車は売れません。"
             ],
-            objective: "「在庫・整備」で車を選び、1台を整備に出してください。",
-            tip: "整備のいる車がなければ、スキップしてかまいません。",
+            objective: "「在庫・整備」で状態の悪い車を選び、「基本整備」か「故障修理」に出してください。",
+            tip: "改造は、専門店をめざす時に使います。今は選ばなくてかまいません。",
             expression: .think,
             action: .openStore(panel: .inventory),
-            isEssential: false
+            isEssential: false,
+            trigger: .carNeedsService
         ),
         GuideLesson(
             id: .monthlyProfit,

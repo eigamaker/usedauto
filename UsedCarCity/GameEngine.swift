@@ -89,6 +89,8 @@ final class GameEngine: ObservableObject {
     @Published var tutorialPlotID: Int?
     /// ガイド（浜岡ナオ）のレッスン進行。案内は助言のみで、操作を禁止しません。
     @Published var guide = GuideProgress.dismissed
+    /// 直前に終えた案内。画面の中で「次は地図で」と知らせるためだけに使い、保存しません。
+    var lastFinishedGuideLesson: GuideLessonID?
     /// ガイドから店舗画面の特定タブへ誘導するためのリクエスト。
     @Published var guideStorePanelRequest: GuideStorePanel?
     @Published var unlockedFeatures: Set<String> = ["仕入", "価格設定", "出店"]
@@ -685,6 +687,7 @@ final class GameEngine: ObservableObject {
 
     /// 選んだモードで案内を最初から始めます。開店など、状態から分かる達成済みの回は飛ばします。
     func beginGuide(mode: GuideMode) {
+        lastFinishedGuideLesson = nil
         guide = GuideProgress(mode: mode)
         save()
     }
@@ -728,6 +731,7 @@ final class GameEngine: ObservableObject {
 
     private func completeCurrentGuideLesson() {
         guard let id = guide.currentLessonID else { return }
+        lastFinishedGuideLesson = id
         guide.completedLessons.insert(id)
         guide.currentLessonID = nil
         save()
@@ -761,16 +765,25 @@ final class GameEngine: ObservableObject {
         }
     }
 
-    /// 順番のあるレッスンを先に終え、その後は場面が来たものから出します。
+    /// 並び順に、いま出せるものを選びます。場面が来ていない回は後に回します。
     private var nextGuideLessonID: GuideLessonID? {
         let remaining = guide.lessons.filter { !guide.completedLessons.contains($0.id) }
-        let next = remaining.first { $0.trigger == nil }
-            ?? remaining.first { lesson in lesson.trigger.map { isGuideTriggered($0) } == true }
-        return next?.id
+        return remaining.first { lesson in
+            guard let trigger = lesson.trigger else { return true }
+            return isGuideTriggered(trigger)
+        }?.id
     }
 
     private func isGuideTriggered(_ trigger: GuideTrigger) -> Bool {
         switch trigger {
+        case .carNeedsService:
+            return stores.contains { store in
+                store.inventory.contains { car in
+                    [WorkshopProjectKind.basicService, .repair].contains {
+                        workshopProjectPreview(storeID: store.id, inventoryID: car.id, kind: $0) != nil
+                    }
+                }
+            }
         case .agedStock:
             return stores.contains { hasAgedStock($0) }
         case .idleOwner:

@@ -115,7 +115,7 @@ private struct GameHeader: View {
                     .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1).padding(1.5))
             )
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(game.year)年\(game.month)月第\(game.weekOfMonth)週")
+            .accessibilityLabel("\(String(game.year))年\(game.month)月第\(game.weekOfMonth)週")
 
             Spacer(minLength: 4)
 
@@ -215,7 +215,7 @@ struct AdvanceWeekButton: View {
         .accessibilityLabel("1週間進める")
         .accessibilityHint("現在の方針で1週間進みます")
         .confirmationDialog("現在の方針で1週間進めますか？", isPresented: $confirmAdvance, titleVisibility: .visible) {
-            Button("\(game.year)年\(game.month)月 第\(game.weekOfMonth)週を実行") { game.advanceWeek() }
+            Button("\(String(game.year))年\(game.month)月 第\(game.weekOfMonth)週を実行") { game.advanceWeek() }
             Button("キャンセル", role: .cancel) {}
         } message: {
             Text("仕入・価格・広告など、現在の設定を使って販売結果を計算します。")
@@ -254,7 +254,7 @@ private struct GameSettingsView: View {
                 GuideSettingsSection()
 
                 Section("現在のゲーム") {
-                    LabeledContent("日時", value: "\(game.year)年\(game.month)月 第\(game.weekOfMonth)週")
+                    LabeledContent("日時", value: "\(String(game.year))年\(game.month)月 第\(game.weekOfMonth)週")
                     LabeledContent("経過", value: "\(game.turn)週間")
                     LabeledContent("現金", value: game.cash.currency)
                     Button {
@@ -291,6 +291,7 @@ private struct GameSettingsView: View {
                     dismiss()
                     game.startNewGame()
                     game.beginGuide(mode: mode)
+                    if mode != .off { GuideDisplayDefaults.showCard() }
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {

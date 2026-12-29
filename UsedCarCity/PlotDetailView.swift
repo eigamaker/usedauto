@@ -11,7 +11,7 @@ struct PlotDetailView: View {
             ScrollView {
                 if let plot = game.plot(id: plotID) {
                     VStack(spacing: 16) {
-                        GuideInlineCard(showing: [.foundStore])
+                        GuideInlineCard(showing: [.foundStore], isCompact: true)
                         switch plot.occupant {
                         case .player:
                             if let store = game.store(at: plot.id) {

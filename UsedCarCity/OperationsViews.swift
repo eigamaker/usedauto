@@ -190,7 +190,7 @@ struct InventoryCustomizationSheet: View {
                 Button {
                     let started = game.startWorkshopProject(storeID: storeID, inventoryID: inventoryID,
                                                             kind: kind, grade: preview.grade, fulfillment: preview.fulfillmentMode)
-                    if started { game.recordGuide(.service) }
+                    if started, [.basicService, .repair].contains(kind) { game.recordGuide(.service) }
                     message = started ? "\(kind.name)を\(preview.fulfillmentMode.name)で開始しました。" : "現金、設備、担当者、車両状態をご確認ください。"
                 } label: {
                     Text("\(preview.cost.currency)で\(kind.name)を開始").font(.headline).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)

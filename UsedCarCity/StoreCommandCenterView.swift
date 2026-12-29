@@ -33,7 +33,7 @@ enum StorePanel: String, Hashable {
     case sales = "店頭販売"
     case purchases = "車の買取"
     case inventory = "在庫・整備"
-    case auction = "オークション"
+    case auction = "仕入れ"
     case team = "店員"
     case market = "市場"
     case finance = "経営"

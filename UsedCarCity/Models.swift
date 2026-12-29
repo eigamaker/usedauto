@@ -864,7 +864,7 @@ enum StoreType: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var name: String {
         switch self {
-        case .small: "小型販売店"
+        case .small: "小型店"
         case .standard: "標準店"
         case .roadside: "大型ロードサイド店"
         }

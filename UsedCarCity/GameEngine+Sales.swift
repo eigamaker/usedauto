@@ -204,6 +204,16 @@ extension GameEngine {
         }
     }
 
+    /// いま店頭にある車が今の売値で売れた場合の、1台の粗利の平均。粗利が残らなければ nil。
+    var expectedGrossProfitPerCar: Int? {
+        let profits = stores.flatMap { store in
+            store.inventory.compactMap { manualSaleQuote(storeID: store.id, inventoryID: $0.id)?.grossProfit }
+        }
+        guard !profits.isEmpty else { return nil }
+        let average = profits.reduce(0, +) / profits.count
+        return average > 0 ? average : nil
+    }
+
     func saleQuote(for batch: InventoryBatch, store: Store, district: DistrictKind) -> (price: Int, grossProfit: Int) {
         let baseVehicleMarketValue = vehicleRetailValue(
             modelID: batch.modelID,

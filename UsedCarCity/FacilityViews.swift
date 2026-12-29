@@ -31,7 +31,7 @@ struct AuctionSheet: View {
                 }.padding(15)
             }
             .background(GameTheme.cream)
-            .navigationTitle("オークション")
+            .navigationTitle("仕入れ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
         }
