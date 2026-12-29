@@ -81,7 +81,7 @@ private struct StorePlanEditor: View {
                 }
                 VStack(spacing: 6) {
                     if shortfall > 0, !completed {
-                        Label("資金が \(shortfall.currency) 足りません。下の「新規調達」で借入を増やしてください", systemImage: "exclamationmark.triangle.fill")
+                        Label("資金が \(shortfall.currency) 足りません。「資金計画」の「新規調達」で借入を増やしてください", systemImage: "exclamationmark.triangle.fill")
                             .font(.caption.weight(.heavy))
                             .foregroundStyle(GameTheme.danger)
                             .fixedSize(horizontal: false, vertical: true)

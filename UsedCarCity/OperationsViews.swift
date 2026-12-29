@@ -156,6 +156,13 @@ struct InventoryCustomizationSheet: View {
                         MetricView(title: "納期", value: "\(preview.estimatedWeeks)週")
                         MetricView(title: "販売目安", value: preview.projectedSalePrice.currency, tint: GameTheme.teal)
                     }
+                    if let current = game.manualSaleQuote(storeID: storeID, inventoryID: car.id)?.price {
+                        let gain = preview.projectedSalePrice - current
+                        Text("今の販売目安は\(current.currency)。売値の差は\(gain.currency)で、施工費を引くと\((gain - preview.cost).currency)です。")
+                            .font(.caption.bold())
+                            .foregroundStyle(gain < preview.cost ? GameTheme.danger : GameTheme.teal)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     HStack {
                         Text("外装")
                         Text("\(car.condition.exterior) → \(preview.resultingCondition.exterior)")
