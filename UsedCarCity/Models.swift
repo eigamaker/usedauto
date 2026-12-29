@@ -4263,6 +4263,9 @@ enum WeeklyReportCategory: String, CaseIterable, Identifiable {
     }
 
     static func category(for note: String) -> WeeklyReportCategory {
+        // 「移動販売車専門店」の「販売」に反応しないよう、専門店の認定を先に見分ける。
+        if note.contains("として認定") { return .management }
+
         let procurementTerms = ["仕入", "店舗買取", "入庫", "落札", "入札", "業者間", "AA", "ネット市場", "下取り車"]
         if procurementTerms.contains(where: note.contains) { return .procurement }
 
@@ -4871,6 +4874,12 @@ struct SpecialtyForecast: Hashable {
     let lostMonthlyGross: Int
     /// 認定までの目安。2年以内に届かない見込みならnil。
     let weeksToCertification: Int?
+
+    /// 認定済みで、投資も人も在庫も増やさない計画。今の姿と同じなので、投資としての収支は出ない。
+    var isInPlace: Bool {
+        weeksToCertification == 0 && growth.investment == 0 && growth.addedStock == 0
+            && growth.monthlyCostIncrease == 0 && abs(growth.addedMonthlyGross) < 0.5
+    }
 }
 
 /// 固定客を育てたときの試算。販売台数には、車検・点検と買い替えの件数を含める。

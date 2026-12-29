@@ -419,7 +419,7 @@ private struct NetworkStoreCard: View {
                 HStack(alignment: .top) {
                     MetricView(title: "店員", value: "\(store.staff)人",
                                detail: store.vacancies.isEmpty ? nil : "欠員 \(store.vacancies.map(\.name).joined(separator: "・"))")
-                    MetricView(title: "社員運用", value: "\(modes.filter { $0 == .employee }.count)/4業務")
+                    MetricView(title: "社員運用", value: "\(modes.filter { $0 == .employee }.count)/\(modes.count)業務")
                     MetricView(title: "12週以上の在庫", value: "\(agedStock)台", tint: agedStock > 0 ? GameTheme.danger : GameTheme.ink)
                 }
             }
