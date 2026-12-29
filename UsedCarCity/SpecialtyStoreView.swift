@@ -13,6 +13,7 @@ struct SpecialtyPlan: Hashable {
     @MainActor mutating func select(_ store: Store) {
         storeID = store.id
         shop = nil
+        stock = 3
         technicians = max(1, store.technicianCount)
     }
 
@@ -20,12 +21,19 @@ struct SpecialtyPlan: Hashable {
     @MainActor mutating func forecasts(in game: GameEngine) -> [SpecialtyShop: SpecialtyForecast] {
         guard let store = game.stores.first(where: { $0.id == storeID }) else { return [:] }
         technicians = max(technicians, store.technicianCount)
+        // 認定済みの店は、今の姿から始める。並べている改装車の台数も合わせる。
+        if shop == nil, let current = game.activeSpecialty(of: store)?.shop {
+            shop = current
+            let displayed = store.inventory.reduce(0) {
+                current.productKinds.contains(game.marketProductKind(for: $1)) && !$1.isInWorkshop && !$1.isReserved ? $0 + $1.count : $0
+            }
+            stock = min(10, max(1, displayed))
+        }
         let found = Dictionary(uniqueKeysWithValues: SpecialtyShop.allCases.compactMap { shop in
             game.specialtyForecast(storeID: store.id, shop: shop, stock: stock, technicians: technicians).map { (shop, $0) }
         })
         if shop.flatMap({ found[$0] }) == nil {
-            let current = game.activeSpecialty(of: store)?.shop
-                ?? SpecialtyShop(purpose: (store.pendingMarketPolicy ?? store.marketPolicy).targetPurpose)
+            let current = SpecialtyShop(purpose: (store.pendingMarketPolicy ?? store.marketPolicy).targetPurpose)
             shop = current.flatMap { found[$0] == nil ? nil : $0 }
                 ?? found.max {
                     ($0.value.weeksToCertification == nil ? 0 : 1, $0.value.growth.expected.monthlyGain)
@@ -65,9 +73,13 @@ struct SpecialtyStudy: View {
         let store = game.stores.first { $0.id == plan.storeID }
         let forecast = plan.shop.flatMap { forecasts[$0] }
         ReportPaper {
-            DetailCover(art: "DetailGarage", caption: store.map { "\($0.name)を\(plan.shop?.name ?? "専門店")へ" } ?? "専門店の候補") {
+            DetailCover(art: "DetailGarage", caption: store.map { forecast?.weeksToCertification == 0 ? "\($0.name)は\(plan.shop?.name ?? "専門店")" : "\($0.name)を\(plan.shop?.name ?? "専門店")へ" } ?? "専門店の候補") {
                 DetailScore("初期投資", forecast?.growth.investment.currency ?? "—")
-                DetailScore("認定後の月収支", forecast?.growth.expected.monthlyGain.signedCurrency ?? "—", highlight: true)
+                if let forecast, forecast.isInPlace {
+                    DetailScore("持ち込み改造", String(format: "月%.1f件", forecast.afterCertification.monthlyOrders), highlight: true)
+                } else {
+                    DetailScore("認定後の月収支", forecast?.growth.expected.monthlyGain.signedCurrency ?? "—", highlight: true)
+                }
                 DetailScore("認定まで", forecast?.certificationText ?? "—")
             }
             if game.stores.count > 1 {
@@ -136,16 +148,20 @@ struct SpecialtyStudy: View {
                 Image(systemName: shop.icon).foregroundStyle(GameTheme.hudTop).frame(width: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(shop.name).font(.subheadline.weight(.heavy))
-                    Text(forecast.map { "改装1件の粗利 \($0.orderGross.currency)・認定まで\($0.certificationText)" }
+                    Text(forecast.map { "改装1件の粗利 \($0.orderGross.currency)\n\($0.weeksToCertification == 0 ? "認定済み" : "認定まで\($0.certificationText)")" }
                          ?? "\(shop.facility.name)は、標準店以上の広さが必要です")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
-                if forecast != nil {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("認定後の月収支").font(.caption2).foregroundStyle(.secondary)
-                        Text(gain.signedCurrency).font(.subheadline.weight(.heavy).monospacedDigit())
-                            .foregroundStyle(gain < 0 ? GameTheme.danger : profitInk)
+                if let forecast {
+                    if forecast.isInPlace {
+                        Text("実行中").font(.subheadline.weight(.heavy)).foregroundStyle(GameTheme.teal)
+                    } else {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("認定後の月収支").font(.caption2).foregroundStyle(.secondary)
+                            Text(gain.signedCurrency).font(.subheadline.weight(.heavy).monospacedDigit())
+                                .foregroundStyle(gain < 0 ? GameTheme.danger : profitInk)
+                        }
                     }
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(selected ? GameTheme.teal : .gray)
@@ -159,11 +175,11 @@ struct SpecialtyStudy: View {
     }
 
     private func advice(_ progress: SpecialtyProgress, store: Store) -> String {
-        if progress.isPaused { return "認定は受けていますが、条件が欠けて効果が止まっています。下の印のない条件をそろえると再開します。" }
+        if progress.isPaused { return "認定は受けていますが、条件が欠けて効果が止まっています。下の点線の丸が付いた条件をそろえると再開します。" }
         if progress.isCertified {
             return progress.tier < 3
                 ? "認定Lv.\(progress.tier)です。知名度が\(progress.tier == 1 ? 60 : 80)に届くと次の段階へ進み、指名客と持ち込みがさらに増えます。"
-                : "最高の認定Lv.3です。設備と整備担当を保てば、遠方からの指名客が続きます。"
+                : "最高の認定Lv.3です。方針と設備、整備担当を保てば、遠方からの指名客が続きます。"
         }
         switch progress.next?.kind {
         case .policy:
@@ -257,7 +273,7 @@ struct SpecialtyProgressCard: View {
                         Text("\(progress.recognition)/100").font(.subheadline.weight(.heavy).monospacedDigit())
                     }
                     ProgressView(value: Double(progress.recognition), total: 100).tint(GameTheme.teal)
-                    Text("60でLv.2、80でLv.3になります").font(.caption).foregroundStyle(.secondary)
+                    Text(progress.tier == 3 ? "80以上を保つと、Lv.3が続きます" : "60でLv.2、80でLv.3になります").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -361,7 +377,7 @@ struct SpecialtyProgressCard: View {
 
     private func value(_ item: SpecialtyRequirement) -> String {
         switch item.kind {
-        case .policy: item.isMet ? "設定済み" : game.isPreparing(shop, at: store) ? "次の週から" : "未設定"
+        case .policy: item.isMet ? "設定済み" : game.isPreparing(shop, at: store) ? "次の週から" : "合っていません"
         case .facility: item.isMet ? "設置済み" : shop.facility.installationCost.currency
         case .projects: "\(item.current)/\(item.target)件"
         case .sales, .classicStock: "\(item.current)/\(item.target)台"

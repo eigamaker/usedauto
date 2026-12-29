@@ -449,6 +449,9 @@ private struct PurchaseCasesPanel: View {
                             if item.origin == .specialtyReferral {
                                 CapsuleLabel(text: "指名買取", color: .purple, icon: "scope")
                             }
+                            if VehicleCatalog.entry(id: item.modelID)?.isRareClassic == true {
+                                CapsuleLabel(text: "希少旧車", color: GameTheme.orange)
+                            }
                         }
                         if item.lotCount > 1 {
                             Label("法人放出 \(item.lotCount)台一括・希望額と査定額、販売価格、修繕費は1台あたり", systemImage: "building.2.fill")
@@ -463,11 +466,11 @@ private struct PurchaseCasesPanel: View {
                                 PurchaseMetric(title: "機関", value: mechanicalText)
                                 PurchaseMetric(title: "販売予想", value: saleForecastText)
                                 if let preview = game.purchaseProjectPreview(for: item) {
-                                    PurchaseMetric(title: preview.outsourced ? "改造費（外注）" : "改造費（自社）", value: preview.cost.currency)
+                                    PurchaseMetric(title: preview.outsourced ? "仕上げ費用（外注）" : "仕上げ費用（自社）", value: preview.cost.currency)
                                 } else {
                                     PurchaseMetric(title: "推定修繕費", value: repairText)
                                 }
-                                PurchaseMetric(title: item.suggestedProjectKind == nil ? "推定粗利（計）" : "改造後粗利（計）",
+                                PurchaseMetric(title: item.suggestedProjectKind == nil ? "推定粗利（計）" : "仕上げ後の粗利（計）",
                                                value: grossProfit.currency, tint: grossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
                             }
                         } label: {
@@ -488,7 +491,7 @@ private struct PurchaseCasesPanel: View {
                                     .font(.caption2.bold().monospacedDigit())
                                     .foregroundStyle(item.asIsExpectedGrossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
                             }
-                            Text("取得後、現金と工房枠があれば推奨改造へ自動投入します。")
+                            Text("買い取ると、現金と工房の枠があれば自動で始めます。")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -539,14 +542,28 @@ private struct PurchaseCasesPanel: View {
         .alert("買取結果", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK") { message = nil } } message: { Text(message ?? "") }
     }
 
+    /// 加工中の車と、その加工。
+    private func projects(at storeID: UUID) -> [UUID: WorkshopProjectKind] {
+        let inventory = game.stores.first { $0.id == storeID }?.inventory ?? []
+        return Dictionary(uniqueKeysWithValues: inventory.compactMap { unit in unit.workshopProject.map { (unit.id, $0.kind) } })
+    }
+
     private func submitOffer(_ item: PurchaseCase, percent: Int) {
+        let before = projects(at: item.storeID)
         let outcome = game.negotiatePurchaseCase(item.id, offerPercent: percent)
         if case .unavailable = outcome {} else { game.recordGuide(.buying) }
         switch outcome {
         case let .purchased(price):
-            message = item.revealedIssue == nil
-                ? "\(item.lotCount)台を合計\(price.currency)で買取成立しました。現状のまま在庫へ追加しました。"
-                : "\(item.lotCount)台を合計\(price.currency)で買取成立しました。\(item.revealedIssue?.name ?? "問題歴")を告知する在庫として追加しました。"
+            // 一括の買取でも見落とさないよう、買う前になかった加工を探す。
+            let started = projects(at: item.storeID).first { before[$0.key] == nil }?.value
+            var lines = ["\(item.lotCount)台を合計\(price.currency)で買取成立しました。"]
+            if let issue = item.revealedIssue {
+                lines.append("\(issue.name)を告知する在庫として追加しました。")
+            } else if started == nil {
+                lines.append("現状のまま在庫へ追加しました。")
+            }
+            if let started { lines.append("\(started.name)を始めました。") }
+            message = lines.joined()
         case let .rejected(walkedAway):
             message = walkedAway
                 ? "提示を断られ、売主は帰りました。"
@@ -594,7 +611,7 @@ private struct PurchaseOfferPicker: View {
                             }
                             Spacer(minLength: 0)
                             VStack(alignment: .trailing, spacing: 3) {
-                                Text("粗利").font(.caption2.bold())
+                                Text(item.suggestedProjectKind == nil ? "粗利" : "仕上げ後の粗利").font(.caption2.bold())
                                 Text(profit.currency).font(.caption.bold())
                             }
                             .foregroundStyle(profit < 0 ? GameTheme.danger : GameTheme.hudTop)
@@ -1158,6 +1175,9 @@ struct StockDetail: View {
                         if batch.productState != .stock {
                             let gradeName = batch.productGrade.map { " ・ " + $0.name(for: game.marketProductKind(for: batch)) } ?? ""
                             Text(batch.productState.name + gradeName).foregroundStyle(GameTheme.teal)
+                        }
+                        if let planned = batch.dispositionPlan.plannedProject, !batch.isInWorkshop, batch.productState != planned.productState {
+                            Text("加工予定：\(batch.dispositionPlan.name)").foregroundStyle(.purple)
                         }
                         if let issue = batch.disclosedIssue { Text("告知：\(issue.name)").foregroundStyle(GameTheme.danger) }
                         if batch.isReserved { Text("法人案件に予約中").foregroundStyle(GameTheme.orange) }

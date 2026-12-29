@@ -368,8 +368,11 @@ struct StoreNetworkView: View {
                 DisclosureGroup("\(store.name)（\(movable.reduce(0) { $0 + $1.count })台）") {
                     ForEach(movable) { unit in
                         HStack {
-                            Text(unit.vehicleName).font(.caption.bold())
-                            Text("保有\(game.inventoryAgeWeeks(for: unit))週").font(.caption).foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(unit.vehicleName).font(.caption.bold())
+                                Text((["保有\(game.inventoryAgeWeeks(for: unit))週"] + conditions(of: unit)).joined(separator: "・"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                             Spacer(minLength: 4)
                             Menu("移す") {
                                 ForEach(operating.filter { $0.id != store.id }) { destination in
@@ -384,6 +387,15 @@ struct StoreNetworkView: View {
     }
 
     private func name(_ id: UUID) -> String { game.stores.first { $0.id == id }?.name ?? "" }
+
+    /// 同じ車名の車を見分ける手がかり。
+    private func conditions(of unit: InventoryBatch) -> [String] {
+        [
+            unit.faultRevealed && unit.fault != .none ? unit.fault.name : nil,
+            unit.dispositionPlan.plannedProject.flatMap { $0.productState == unit.productState ? nil : "加工予定" },
+            unit.disclosedIssue == nil ? nil : "告知あり"
+        ].compactMap { $0 }
+    }
 
     private func move(_ unit: UUID, from source: UUID, to destination: UUID) {
         message = game.transferInventory(inventoryID: unit, from: source, to: destination)
@@ -419,7 +431,7 @@ private struct NetworkStoreCard: View {
                 HStack(alignment: .top) {
                     MetricView(title: "店員", value: "\(store.staff)人",
                                detail: store.vacancies.isEmpty ? nil : "欠員 \(store.vacancies.map(\.name).joined(separator: "・"))")
-                    MetricView(title: "社員運用", value: "\(modes.filter { $0 == .employee }.count)/4業務")
+                    MetricView(title: "社員運用", value: "\(modes.filter { $0 == .employee }.count)/\(modes.count)業務")
                     MetricView(title: "12週以上の在庫", value: "\(agedStock)台", tint: agedStock > 0 ? GameTheme.danger : GameTheme.ink)
                 }
             }

@@ -111,7 +111,8 @@ struct GrowthStrategyView: View {
                 .init(title: "大型化", forecast: growing, detail: expansion.type.flatMap { type in
                     game.stores.first { $0.id == expansion.storeID }.map { "\($0.name)\n\(type.name)" }
                 }),
-                .init(title: "専門店", forecast: specialtyForecast?.growth, detail: specialty.shop.flatMap { shop in
+                .init(title: "専門店", forecast: specialtyForecast.flatMap { $0.isInPlace ? nil : $0.growth },
+                      status: specialtyForecast?.isInPlace == true ? "今の体制で\n実行中" : nil, detail: specialty.shop.flatMap { shop in
                     game.stores.first { $0.id == specialty.storeID }.map { "\($0.name)\n\(shop.name)" }
                 }, unit: "件"),
                 .init(title: "固定客", forecast: afterServiceForecast.flatMap { $0.isInPlace ? nil : $0.growth },
@@ -617,8 +618,21 @@ struct GrowthForecastCard: View {
     private var unit: String { specialty == nil ? "台" : "件" }
 
     var body: some View {
+        if let specialty, specialty.isInPlace {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle(title: "今の体制の見通し", subtitle: "今の方針と人員、在庫を続けた1か月の姿です")
+                SpecialtyStageTable(forecast: specialty)
+                Text("件数は、地区の需要と店の体制から計算しています。整備担当か改装車を増やすと、増えた分の収支を試算できます。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.gameCard(padding: 14)
+        } else {
+            investmentCard
+        }
+    }
+
+    private var investmentCard: some View {
         let cash = game.cash - forecast.investment
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "投資の見通し", subtitle: specialty == nil
                          ? "工期\(forecast.weeks)週間。\(stock)台の計画で、ふだんは\(forecast.expectedStock)台並ぶ見込みです"
                          : "下の表は認定を受けた後の姿です。改装車\(stock)台の計画で、ふだんは\(forecast.expectedStock)台並ぶ見込みです")
@@ -689,12 +703,14 @@ private struct SpecialtyStageTable: View {
                 GridRow {
                     Text("").frame(maxWidth: .infinity).gridColumnAlignment(.leading)
                     if !isCertified { Text("認定まで") }
-                    Text("認定後")
+                    Text(forecast.isInPlace ? "今の見込み" : "認定後")
                 }.font(.caption.bold()).foregroundStyle(GameTheme.panelEdge)
                 row("持ち込み改造", isCertified) { Text(String(format: "月%.1f件", $0.monthlyOrders)) }
                 row("改装車の販売", isCertified) { Text(String(format: "月%.1f台", $0.monthlySales)) }
-                row("月の収支", isCertified) {
-                    Text($0.monthlyGain.signedCurrency).foregroundStyle($0.monthlyGain < 0 ? GameTheme.danger : profitInk)
+                if !forecast.isInPlace {
+                    row("月の収支", isCertified) {
+                        Text($0.monthlyGain.signedCurrency).foregroundStyle($0.monthlyGain < 0 ? GameTheme.danger : profitInk)
+                    }
                 }
             }
             Text("粗利は、持ち込み1件が\(forecast.orderGross.currency)、改装車1台が\(forecast.saleGross.currency)の見込みです。"
@@ -750,9 +766,12 @@ struct ScenarioTable: View {
 
 extension GrowthForecast {
     /// 毎月の費用の内訳。歩合とクレーム費は、予想どおりに売れたときの額。
-    var costBreakdown: String {
+    var costBreakdown: String { costBreakdown(premises: "家賃と維持費") }
+
+    /// 固定客の試算のように、維持費の中身が違う計画では、名前を変えて見せる。
+    func costBreakdown(premises: String) -> String {
         let items: [(name: String, amount: Int)] = [
-            ("家賃と維持費", premisesCost), ("給与", payroll), ("広告", advertising), ("利息", interest),
+            (premises, premisesCost), ("給与", payroll), ("広告", advertising), ("利息", interest),
             ("売れ残りの損", consignmentLoss), ("歩合", Int(commission.rounded())), ("クレーム費", Int(claims.rounded()))
         ]
         let shown = items.filter { $0.amount != 0 }

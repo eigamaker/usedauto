@@ -159,7 +159,7 @@ struct MarketNewspaperView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("閉じる") { dismiss() }
+                    Button("閉じる") { dismiss() }.foregroundStyle(.white)
                 }
             }
             .navigationDestination(item: $story) { article in

@@ -6766,6 +6766,9 @@ final class GameEngineTests: XCTestCase {
             WeeklyReportCategory.category(for: "資金危機1/2週"),
             .management
         )
+        for shop in SpecialtyShop.allCases {
+            XCTAssertEqual(WeeklyReportCategory.category(for: "中央店が\(shop.name)として認定されました"), .management)
+        }
     }
 
     func testFaultyInboundWaitsUntilServiceAutomationIsEnabled() {
