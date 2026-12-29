@@ -192,7 +192,7 @@ private struct AfterServiceForecastCard: View {
                     MetricView(title: "月にかかる費用", value: growth.monthlyCostIncrease.signedCurrency)
                     MetricView(title: "必要な固定客", value: neededCustomers, detail: "増える費用をまかなう数")
                 }
-                Text(growth.costBreakdown).font(.caption).foregroundStyle(.secondary)
+                Text(growth.costBreakdown(premises: "整備工場と車検の案内")).font(.caption).foregroundStyle(.secondary)
                 Divider()
             }
             HStack(alignment: .top) {

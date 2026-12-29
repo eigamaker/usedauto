@@ -20,12 +20,19 @@ struct SpecialtyPlan: Hashable {
     @MainActor mutating func forecasts(in game: GameEngine) -> [SpecialtyShop: SpecialtyForecast] {
         guard let store = game.stores.first(where: { $0.id == storeID }) else { return [:] }
         technicians = max(technicians, store.technicianCount)
+        // 認定済みの店は、今の姿から始める。並べている改装車の台数も合わせる。
+        if shop == nil, let current = game.activeSpecialty(of: store)?.shop {
+            shop = current
+            let displayed = store.inventory.reduce(0) {
+                current.productKinds.contains(game.marketProductKind(for: $1)) && !$1.isInWorkshop && !$1.isReserved ? $0 + $1.count : $0
+            }
+            stock = min(10, max(1, displayed))
+        }
         let found = Dictionary(uniqueKeysWithValues: SpecialtyShop.allCases.compactMap { shop in
             game.specialtyForecast(storeID: store.id, shop: shop, stock: stock, technicians: technicians).map { (shop, $0) }
         })
         if shop.flatMap({ found[$0] }) == nil {
-            let current = game.activeSpecialty(of: store)?.shop
-                ?? SpecialtyShop(purpose: (store.pendingMarketPolicy ?? store.marketPolicy).targetPurpose)
+            let current = SpecialtyShop(purpose: (store.pendingMarketPolicy ?? store.marketPolicy).targetPurpose)
             shop = current.flatMap { found[$0] == nil ? nil : $0 }
                 ?? found.max {
                     ($0.value.weeksToCertification == nil ? 0 : 1, $0.value.growth.expected.monthlyGain)
@@ -65,7 +72,7 @@ struct SpecialtyStudy: View {
         let store = game.stores.first { $0.id == plan.storeID }
         let forecast = plan.shop.flatMap { forecasts[$0] }
         ReportPaper {
-            DetailCover(art: "DetailGarage", caption: store.map { "\($0.name)を\(plan.shop?.name ?? "専門店")へ" } ?? "専門店の候補") {
+            DetailCover(art: "DetailGarage", caption: store.map { forecast?.weeksToCertification == 0 ? "\($0.name)は\(plan.shop?.name ?? "専門店")" : "\($0.name)を\(plan.shop?.name ?? "専門店")へ" } ?? "専門店の候補") {
                 DetailScore("初期投資", forecast?.growth.investment.currency ?? "—")
                 if let forecast, forecast.isInPlace {
                     DetailScore("持ち込み改造", String(format: "月%.1f件", forecast.afterCertification.monthlyOrders), highlight: true)
@@ -140,7 +147,7 @@ struct SpecialtyStudy: View {
                 Image(systemName: shop.icon).foregroundStyle(GameTheme.hudTop).frame(width: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(shop.name).font(.subheadline.weight(.heavy))
-                    Text(forecast.map { "改装1件の粗利 \($0.orderGross.currency)・\($0.weeksToCertification == 0 ? "認定済み" : "認定まで\($0.certificationText)")" }
+                    Text(forecast.map { "改装1件の粗利 \($0.orderGross.currency)\n\($0.weeksToCertification == 0 ? "認定済み" : "認定まで\($0.certificationText)")" }
                          ?? "\(shop.facility.name)は、標準店以上の広さが必要です")
                         .font(.caption).foregroundStyle(.secondary)
                 }

@@ -498,7 +498,7 @@ private struct PurchaseCasesPanel: View {
                                     .font(.caption2.bold().monospacedDigit())
                                     .foregroundStyle(item.asIsExpectedGrossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
                             }
-                            Text("買い取ると、現金と工房の枠があれば、\(project.name)を自動で始めます。")
+                            Text("買い取ると、現金と工房の枠があれば自動で始めます。")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }

@@ -765,9 +765,12 @@ struct ScenarioTable: View {
 
 extension GrowthForecast {
     /// 毎月の費用の内訳。歩合とクレーム費は、予想どおりに売れたときの額。
-    var costBreakdown: String {
+    var costBreakdown: String { costBreakdown(premises: "家賃と維持費") }
+
+    /// 固定客の試算のように、維持費の中身が違う計画では、名前を変えて見せる。
+    func costBreakdown(premises: String) -> String {
         let items: [(name: String, amount: Int)] = [
-            ("家賃と維持費", premisesCost), ("給与", payroll), ("広告", advertising), ("利息", interest),
+            (premises, premisesCost), ("給与", payroll), ("広告", advertising), ("利息", interest),
             ("売れ残りの損", consignmentLoss), ("歩合", Int(commission.rounded())), ("クレーム費", Int(claims.rounded()))
         ]
         let shown = items.filter { $0.amount != 0 }
