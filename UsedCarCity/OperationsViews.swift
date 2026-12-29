@@ -163,6 +163,10 @@ struct InventoryCustomizationSheet: View {
                             .foregroundStyle(gain < preview.cost ? GameTheme.danger : GameTheme.teal)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if preview.faultRepairCost > 0, car.faultRevealed {
+                        Text("故障も一緒に直します。施工費のうち\(preview.faultRepairCost.currency)が修理の分です。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     HStack {
                         Text("外装")
                         Text("\(car.condition.exterior) → \(preview.resultingCondition.exterior)")

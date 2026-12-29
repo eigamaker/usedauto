@@ -326,7 +326,8 @@ extension GameEngine {
         ).finalCost
     }
 
-    /// 推奨改造をしたときの試算。仕入れた後に工房で見る数字と同じになる。
+    /// 推奨改造をしたときの試算。査定で見つけた故障の修理費は入れ、まだ分からない故障は入れない。
+    /// 仕入れた後の工房の数字とは、見つかっていなかった故障の分だけ違うことがある。
     func purchaseProjectPreview(for item: PurchaseCase) -> WorkshopProjectPreview? {
         guard let project = item.suggestedProjectKind,
               var store = stores.first(where: { $0.id == item.storeID }) else { return nil }
@@ -336,7 +337,7 @@ extension GameEngine {
             modelID: item.modelID, category: item.category, count: 1, averageCost: item.askingPrice,
             modelYear: item.modelYear, mileage: item.mileage, acquiredTurn: turn,
             vehicleIssue: item.revealedIssue.map { VehicleIssueRecord(kind: $0, status: .disclosed) },
-            condition: item.condition, fault: item.fault, faultRevealed: item.faultRevealed
+            condition: item.condition, fault: purchaseAssessment(for: item).detectedFault ?? .none, faultRevealed: item.faultRevealed
         )
         return workshopProjectPreview(for: vehicle, in: store, kind: project)
     }
@@ -510,7 +511,8 @@ extension GameEngine {
             modelYear: item.modelYear, mileage: item.mileage,
             quality: item.condition.quality,
             arrivalTurn: nil,
-            dispositionPlan: item.suggestedProjectKind.map { .customization(kind: $0, grade: nil) } ?? .retail
+            dispositionPlan: item.suggestedProjectKind.map { .customization(kind: $0, grade: nil) } ?? .retail,
+            fault: item.fault
         )
         simulationTransactionHandler?(SimulationVehicleTransaction(
             turn: turn,
@@ -1018,7 +1020,7 @@ extension GameEngine {
                 category: item.category, count: item.lotCount, unitCost: preview.price,
                 cashImpact: total, modelYear: item.modelYear, mileage: item.mileage,
                 quality: item.condition.quality, arrivalTurn: nil,
-                dispositionPlan: dispositionPlan
+                dispositionPlan: dispositionPlan, fault: item.fault
             )
             if let suggested = item.suggestedProjectKind,
                let inventoryID = stores[storeIndex].inventory.last?.id {

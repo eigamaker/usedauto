@@ -2167,6 +2167,8 @@ struct WorkshopProjectPreview: Hashable {
     let kind: WorkshopProjectKind
     let grade: SpecialtyProductGrade?
     let cost: Int
+    /// 費用のうち、リストアと一緒に直す故障の修理の分。
+    let faultRepairCost: Int
     let outsourceBaselineCost: Int
     let staffDiscount: Int
     let facilityDiscount: Int
