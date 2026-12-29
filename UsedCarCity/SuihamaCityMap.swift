@@ -349,12 +349,7 @@ enum SuihamaCityMap {
             parcels: content.parcels,
             objects: content.objects,
             anchors: [
-                .auction: GridCoordinate(column: 43, row: 84),
-                .bank: GridCoordinate(column: 43, row: 54),
-                .realEstate: GridCoordinate(column: 43, row: 12),
-                .workshop: GridCoordinate(column: 66, row: 70),
-                .advertising: GridCoordinate(column: 57, row: 40),
-                .recruiting: GridCoordinate(column: 76, row: 21)
+                .auction: GridCoordinate(column: 43, row: 84)
             ],
             terrain: makeTerrain(roadClasses: roadClasses, parcels: content.parcels)
         )

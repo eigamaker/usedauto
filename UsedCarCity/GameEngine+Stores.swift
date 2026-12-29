@@ -247,16 +247,6 @@ extension GameEngine {
         return true
     }
 
-    @discardableResult
-    func increaseAdvertisingBudget(for storeID: UUID, by amount: Int) -> Bool {
-        guard amount > 0,
-              let index = stores.firstIndex(where: { $0.id == storeID }),
-              stores[index].advertising < 500 else { return false }
-        stores[index].advertising = min(500, stores[index].advertising + amount)
-        save()
-        return true
-    }
-
     /// 改装の費用と可否。画面の表示と着工時の請求は、どちらもこの見積もりを使う。
     func renovationQuote(for storeID: UUID, to newType: StoreType) -> RenovationQuote? {
         guard let store = stores.first(where: { $0.id == storeID }),

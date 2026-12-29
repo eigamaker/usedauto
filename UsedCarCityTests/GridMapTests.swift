@@ -15,16 +15,10 @@ final class GridMapTests: XCTestCase {
         XCTAssertEqual(MapFocusRequest(district: .industrial).target, .district(.industrial))
     }
 
-    func testFacilitiesUseNamedGridAnchorsSeparateFromStoreParcels() throws {
-        let map = CityMapDefinition.suihama
-        let coordinates = try MapFacility.allCases.map { facility in
-            try XCTUnwrap(map.coordinate(for: facility.gridAnchorID))
-        }
-        XCTAssertEqual(Set(coordinates).count, MapFacility.allCases.count)
-        for coordinate in coordinates {
-            XCTAssertTrue(map.size.contains(coordinate))
-            XCTAssertNil(map.parcel(at: coordinate))
-        }
+    func testAuctionMarkerUsesANamedAnchorSeparateFromStoreParcels() throws {
+        let coordinate = try XCTUnwrap(map.coordinate(for: .auction))
+        XCTAssertTrue(map.size.contains(coordinate))
+        XCTAssertNil(map.parcel(at: coordinate))
     }
 
     func testGridAndWorldCoordinatesRoundTripWithoutDrift() {
@@ -240,10 +234,10 @@ final class GridMapTests: XCTestCase {
     func testMapValidatorRejectsAnAnchorOutsideTheGrid() {
         var anchors = map.anchors
         let invalid = GridCoordinate(column: map.size.columns, row: map.size.rows)
-        anchors[.bank] = invalid
+        anchors[.auction] = invalid
         XCTAssertTrue(
             GridMapValidator.validate(replacingMap(anchors: anchors))
-                .contains(.anchorOutsideMap(.bank, invalid))
+                .contains(.anchorOutsideMap(.auction, invalid))
         )
     }
 

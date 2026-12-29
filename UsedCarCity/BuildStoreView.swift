@@ -69,16 +69,18 @@ private struct StorePlanEditor: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        GuideInlineCard(showing: [.planStore])
+                        GuideInlineCard(showing: [.foundStore], isCompact: true)
                         acquisitionSection
                         storeTypeSection
                         facilitiesSection
                         financingSection
                     }
                     .padding(18)
+                    // 契約した後は、費用を計算し直した画面を見せません。
+                    .opacity(completed ? 0 : 1)
                 }
                 VStack(spacing: 6) {
-                    if shortfall > 0 {
+                    if shortfall > 0, !completed {
                         Label("資金が \(shortfall.currency) 足りません。下の「新規調達」で借入を増やしてください", systemImage: "exclamationmark.triangle.fill")
                             .font(.caption.weight(.heavy))
                             .foregroundStyle(GameTheme.danger)
@@ -87,7 +89,7 @@ private struct StorePlanEditor: View {
                     Button {
                         completeBuild()
                     } label: {
-                        Label("契約して出店（\(total.currency)）", systemImage: "checkmark.seal.fill")
+                        Label(completed ? "契約しました" : "契約して出店（\(total.currency)）", systemImage: "checkmark.seal.fill")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.gamePrimary)
@@ -179,10 +181,10 @@ private struct StorePlanEditor: View {
     private var facilitiesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(
-                title: "店舗施設",
+                title: "設備",
                 subtitle: type.requiredGridCells == 1
                     ? "1区画では整備工場を追加できます"
-                    : "施設を1つ追加できます"
+                    : "設備を1つ追加できます"
             )
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(compatibleFacilities) { facility in

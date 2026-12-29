@@ -521,11 +521,6 @@ struct GridParcel: Identifiable, Hashable, Codable, Sendable {
 
 enum GridMapAnchorID: String, Hashable, Codable, Sendable, CaseIterable {
     case auction
-    case bank
-    case realEstate
-    case workshop
-    case advertising
-    case recruiting
 }
 
 /// Scenery-only ground cover. Terrain never hosts parcels or objects; the

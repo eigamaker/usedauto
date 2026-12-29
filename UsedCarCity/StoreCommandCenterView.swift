@@ -33,7 +33,7 @@ enum StorePanel: String, Hashable {
     case sales = "店頭販売"
     case purchases = "車の買取"
     case inventory = "在庫・整備"
-    case auction = "オークション"
+    case auction = "仕入れ"
     case team = "店員"
     case market = "市場"
     case finance = "経営"
@@ -61,7 +61,7 @@ struct StoreCommandCenterView: View {
            let plot = game.plot(id: store.plotID) {
             VStack(spacing: 14) {
                 StoreSceneHeader(store: store, plot: plot) { panel = .details }
-                GuideInlineCard(showing: [.stockInventory, .sellCar, .hireStaff, .delegateWork])
+                GuideInlineCard(showing: [.firstCars, .negotiate, .buying, .service, .agedStock, .advertising, .staffing])
                 if store.isOperational {
                     if game.canSelectFoundingInventory(storeID: storeID) {
                         FoundingInventoryTutorialPanel(store: store, plot: plot)
@@ -111,7 +111,7 @@ struct StoreCommandCenterView: View {
                 shortcut("店員", "person.3.fill") { panel = .team }
                 shortcut("市場", "chart.pie.fill") { panel = .market }
                 shortcut("経営", "chart.line.uptrend.xyaxis") { panel = .finance }
-                shortcut("設定", "slider.horizontal.3") { showSettings = true }
+                shortcut("設備", "wrench.and.screwdriver.fill") { showSettings = true }
             }
             .gameCard(padding: 7)
         }
@@ -168,9 +168,7 @@ struct StoreCommandCenterView: View {
         let next: (String, String, StorePanel)
         if game.ownerRemainingWorkEffort == 0 {
             next = ("今週の工数を使い切りました", "店員に任せる業務を選べます", .finance)
-        } else if game.automaticProcurementFunds == 0 && store.inventory.contains(where: {
-            !$0.isInWorkshop && !$0.isReserved && game.inventoryAgeWeeks(for: $0) >= 8
-        }) {
+        } else if game.automaticProcurementFunds == 0 && game.hasAgedStock(store) {
             next = ("仕入れの前に現金を確保しましょう", "長期在庫の値引きとAA出品を比べる", .inventory)
         } else if buyers > 0 && game.canSellManually(storeID: storeID)
                     && game.buyerLeads(for: storeID).contains(where: { lead in
@@ -189,7 +187,7 @@ struct StoreCommandCenterView: View {
         } else if store.lastProfit < 0 {
             next = ("前週は赤字でした", "販売価格と広告予算を見直す", .finance)
         } else {
-            next = ("お店の様子を確認しましょう", "営業成績とクチコミを見る", .details)
+            next = ("お店の様子を確認しましょう", "営業成績と口コミを見る", .details)
         }
         return Button { panel = next.2 } label: {
             HStack(spacing: 11) {
@@ -213,9 +211,11 @@ struct StoreCommandCenterView: View {
         guard let request = game.guideStorePanelRequest else { return }
         if game.stores.first(where: { $0.id == storeID })?.isOperational == true {
             switch request {
-            case .store: panel = game.currentGuideLesson?.id == .sellCar ? .sales : nil
+            case .store: panel = nil
+            case .sales: panel = .sales
+            case .auction: panel = .auction
+            case .inventory: panel = .inventory
             case .team: panel = .team
-            case .market: panel = .market
             case .finance: panel = .finance
             }
         }
@@ -230,7 +230,6 @@ struct StoreWorkspace: View {
     let storeID: UUID
     let page: StorePanel
     @State private var showSettings = false
-    @State private var actionMessage: String?
 
     var body: some View {
         Group {
@@ -242,23 +241,26 @@ struct StoreWorkspace: View {
                         VStack(spacing: 13) {
                             switch page {
                             case .sales:
-                                GuideInlineCard(showing: [.sellCar])
+                                GuideInlineCard(showing: [.negotiate])
                                 ManualSalesPanel(store: store)
                             case .purchases:
+                                GuideInlineCard(showing: [.buying])
                                 PurchaseCasesPanel(storeID: storeID)
                             case .inventory:
+                                GuideInlineCard(showing: [.service, .agedStock])
                                 CustomerOrdersCard(storeID: storeID)
                                 UpcomingInspectionsNote(store: store)
                                 StoreInventoryPanel(store: store)
                             case .auction:
+                                GuideInlineCard(showing: [.buying])
                                 AuctionContent(storeID: storeID)
                             case .team:
-                                GuideInlineCard(showing: [.hireStaff])
+                                GuideInlineCard(showing: [.staffing])
                                 StoreTeamPanel(store: store, update: game.updateStore)
                             case .market:
-                                MarketPanel(store: store, plot: plot, campaign: runCampaign)
+                                MarketPanel(store: store, plot: plot)
                             case .finance:
-                                GuideInlineCard(showing: [.delegateWork])
+                                GuideInlineCard(showing: [.advertising])
                                 StoreFinancePanel(store: store, update: game.updateStore, openSettings: { showSettings = true })
                             case .details:
                                 StoreDetailCard(store: store)
@@ -286,15 +288,6 @@ struct StoreWorkspace: View {
         .navigationBarTitleDisplayMode(.inline)
         .background(GameTheme.cream)
         .sheet(isPresented: $showSettings) { StoreSettingsView(storeID: storeID) }
-        .alert("アクション結果", isPresented: Binding(get: { actionMessage != nil }, set: { if !$0 { actionMessage = nil } })) {
-            Button("OK") { actionMessage = nil }
-        } message: { Text(actionMessage ?? "") }
-    }
-
-    private func runCampaign(amount: Int, message: String) {
-        guard game.increaseAdvertisingBudget(for: storeID, by: amount),
-              let updated = game.stores.first(where: { $0.id == storeID }) else { return }
-        actionMessage = "\(message)。広告予算は月\(updated.advertising.currency)です。"
     }
 }
 
@@ -397,7 +390,7 @@ private struct StoreConstructionPanel: View {
                 MetricView(title: "完成まで", value: "\(remaining)週間", tint: GameTheme.orange)
                 MetricView(title: "店舗タイプ", value: store.type.name, tint: GameTheme.teal)
             }
-            Label("開店前に設備と人員を確認できます。価格・広告方針はオーナーが直接設定できます。", systemImage: "info.circle.fill")
+            Label("開店前に設備と人員を確認できます。価格と広告は、開店後に「経営」で決めます。", systemImage: "info.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Button(action: openSettings) {
@@ -547,7 +540,9 @@ private struct PurchaseCasesPanel: View {
     }
 
     private func submitOffer(_ item: PurchaseCase, percent: Int) {
-        switch game.negotiatePurchaseCase(item.id, offerPercent: percent) {
+        let outcome = game.negotiatePurchaseCase(item.id, offerPercent: percent)
+        if case .unavailable = outcome {} else { game.recordGuide(.buying) }
+        switch outcome {
         case let .purchased(price):
             message = item.revealedIssue == nil
                 ? "\(item.lotCount)台を合計\(price.currency)で買取成立しました。現状のまま在庫へ追加しました。"
@@ -677,7 +672,7 @@ private struct ManualSalesPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "本日のお客様")
             if leads.isEmpty {
-                Label("今週のお客様への対応はありません。次週の来店には広告や評判、立地、在庫構成が影響します。", systemImage: "person.crop.circle.badge.questionmark")
+                Label("今週のお客様への対応はありません。次週の来店には広告や口コミ、立地、在庫構成が影響します。", systemImage: "person.crop.circle.badge.questionmark")
                     .font(.subheadline).gameCard()
             } else {
                 if store.inventoryCount == 0 {
@@ -719,6 +714,7 @@ private struct ManualSalesPanel: View {
             message = acceptTradeIn ? "下取り差額の支払い資金、営業枠、または在庫を確認してください。" : "今週の営業枠に達したか、お客様または在庫がありません。"
             return
         }
+        game.recordGuide(.negotiate)
         if result.succeeded {
             if result.tradeInAcquired {
                 let settlement = result.customerCashSettlement >= 0
@@ -1146,7 +1142,7 @@ struct StockDetail: View {
                             ProposalMetric(title: "仕入れ価格", value: batch.averageCost.currency)
                             ProposalMetric(title: "販売目安", value: game.manualSaleQuote(storeID: storeID, inventoryID: batch.id)?.price.currency ?? "—")
                         }
-                        if !batch.isReserved && !batch.isInWorkshop && game.inventoryAgeWeeks(for: batch) >= 8 {
+                        if !batch.isReserved && !batch.isInWorkshop && game.inventoryAgeWeeks(for: batch) >= GameTuning.Guide.agedStockWeeks {
                             let quote = game.consignmentQuote(for: batch, store: store)
                             let retail = game.manualSaleQuote(storeID: storeID, inventoryID: batch.id)?.price ?? 0
                             Label("在庫の入れ替えを検討", systemImage: "clock.arrow.circlepath")
@@ -1183,6 +1179,11 @@ struct StockDetail: View {
             }
         }
         .navigationTitle("車両詳細")
+        .onDisappear {
+            guard let batch = game.stores.first(where: { $0.id == storeID })?.inventory.first(where: { $0.id == inventoryID }),
+                  game.inventoryAgeWeeks(for: batch) >= GameTuning.Guide.agedStockWeeks else { return }
+            game.recordGuide(.agedStock)
+        }
         .storeNavigationBar()
         .background(GameTheme.cream)
         .sheet(item: $selectedJob) { job in
@@ -1340,7 +1341,7 @@ private struct StoreOverviewPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                SectionTitle(title: "お客様レビュー")
+                SectionTitle(title: "口コミ")
                 Spacer()
                 Text(store.reviewRatingText).font(.system(size: 32, weight: .black, design: .rounded)).foregroundStyle(GameTheme.orange)
             }
@@ -1349,7 +1350,7 @@ private struct StoreOverviewPanel: View {
                     Image(systemName: Double(star) <= (store.reviewRating ?? 0) ? "star.fill" : "star")
                         .foregroundStyle(store.reviewCount == 0 ? .secondary : GameTheme.orange)
                 }
-                Text(store.reviewCount == 0 ? "レビューはまだありません" : "\(store.reviewCount)件の来店客評価")
+                Text(store.reviewCount == 0 ? "口コミはまだありません" : "\(store.reviewCount)件の来店客評価")
                     .font(.caption).foregroundStyle(.secondary).padding(.leading, 5)
             }
             HStack {
@@ -1936,6 +1937,11 @@ private struct ProcurementInstructionEditor: View {
         game.availableVehicleCatalog.filter { modelIDs.contains($0.id) }
     }
 
+    /// 社員専用ネットAAは、仕入担当がいる店にだけ出す。
+    private var usesNetworkAuction: Bool {
+        game.stores.first { $0.id == storeID }?.employees.contains { $0.assignment == .procurement } == true
+    }
+
     private var minimumBudget: Int {
         let committed = (instruction?.spentBudget ?? 0) + (instruction?.reservedBudget ?? 0)
         return Int(ceil(Double(committed) / 100.0)) * 100
@@ -1997,7 +2003,7 @@ private struct ProcurementInstructionEditor: View {
                             }
                         }
                     }
-                    Text("車種を選ばない場合は、選択したカテゴリの全車種が対象です。通常AAと社員専用ネットAAの両方を探索します。")
+                    Text("車種を選ばない場合は、選択したカテゴリの全車種が対象です。\(usesNetworkAuction ? "通常AAと社員専用ネットAAの両方を探索します。" : "")")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
@@ -2131,7 +2137,6 @@ private enum MarketSection: String, CaseIterable, Identifiable {
 private struct MarketPanel: View {
     let store: Store
     let plot: LandPlot
-    let campaign: (Int, String) -> Void
     @State private var section: MarketSection = CommandLine.arguments.contains("-demo-catalog") ? .vehicles : .district
 
     var body: some View {
@@ -2147,7 +2152,7 @@ private struct MarketPanel: View {
             case .district:
                 DistrictSpecialtyPanel(store: store, district: plot.district)
                 DistrictMarketSharePanel(store: store, plot: plot)
-                MarketConditionsPanel(store: store, plot: plot, campaign: campaign)
+                MarketConditionsPanel(store: store, plot: plot)
             case .procurement:
                 ProcurementPanel(store: store, plot: plot)
             case .vehicles:
@@ -2361,7 +2366,6 @@ private struct MarketConditionsPanel: View {
     @EnvironmentObject private var game: GameEngine
     let store: Store
     let plot: LandPlot
-    let campaign: (Int, String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -2378,25 +2382,6 @@ private struct MarketConditionsPanel: View {
             }
 
             Divider()
-            Text("販促").font(.subheadline.bold())
-            HStack(spacing: 10) {
-                CampaignCard(
-                    title: "地域SNS広告",
-                    detail: "+60万円/月",
-                    icon: "wifi",
-                    color: .blue
-                ) {
-                    campaign(60, "地域SNS広告を開始しました")
-                }
-                CampaignCard(
-                    title: "ロードサイド看板",
-                    detail: "+100万円/月",
-                    icon: "signpost.right.fill",
-                    color: GameTheme.orange
-                ) {
-                    campaign(100, "幹線道路に大型看板を設置しました")
-                }
-            }
             if let sale = store.inventorySaleCampaign {
                 Label(
                     "\(sale.tier.name)在庫セール・残り\(sale.remainingWeeks)週"
@@ -2492,23 +2477,22 @@ private struct ProcurementPanel: View {
             }
             ProcurementInstructionPanel(store: store, showCreate: $showProcurementInstructionEditor)
 
-            VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(
-                    title: "共有法人案件",
-                    subtitle: "法人放出は複数台一括。応募には法人窓口が必要です"
-                )
-                if !store.facilities.contains(.corporateDesk) {
-                    Label("応募には法人窓口が必要です", systemImage: "building.2.fill")
-                        .font(.caption2).foregroundStyle(.secondary)
-                } else if game.corporateOpportunities.filter({ !$0.resolved }).isEmpty {
-                    Text("現在募集中の案件はありません").font(.caption2).foregroundStyle(.secondary)
-                } else {
-                    ForEach(game.corporateOpportunities.filter { !$0.resolved }) { opportunity in
-                        CorporateOpportunityRow(opportunity: opportunity, store: store)
+            if store.facilities.contains(.corporateDesk) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionTitle(
+                        title: "共有法人案件",
+                        subtitle: "法人放出は複数台一括です"
+                    )
+                    if game.corporateOpportunities.filter({ !$0.resolved }).isEmpty {
+                        Text("現在募集中の案件はありません").font(.caption2).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(game.corporateOpportunities.filter { !$0.resolved }) { opportunity in
+                            CorporateOpportunityRow(opportunity: opportunity, store: store)
+                        }
                     }
                 }
+                .gameCard()
             }
-            .gameCard()
         }
         .sheet(isPresented: $showStorePurchasePolicyEditor) {
             StorePurchasePolicyEditor(storeID: store.id)
@@ -2726,23 +2710,6 @@ private struct ShareSlice: Identifiable {
     let color: Color
 }
 
-private struct CampaignCard: View {
-    let title: String
-    let detail: String
-    let icon: String
-    let color: Color
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: icon).font(.title2).foregroundStyle(color)
-                Text(title).font(.caption.bold()).multilineTextAlignment(.center)
-                Text(detail).font(.caption2).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, minHeight: 102).background(color.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 13))
-        }.buttonStyle(.plain)
-    }
-}
-
 private struct StoreFinancePanel: View {
     @EnvironmentObject private var game: GameEngine
     let store: Store
@@ -2789,11 +2756,15 @@ private struct StoreFinancePanel: View {
                     .font(.caption2).foregroundStyle(.secondary)
                 Divider()
                 PolicySlider(value: Double(store.advertising), range: 0...500, step: 20, tint: GameTheme.orange,
-                             commit: { binding(\.advertising).wrappedValue = Int($0) }) { budget in
+                             commit: { budget in
+                                 guard Int(budget) != store.advertising else { return }
+                                 binding(\.advertising).wrappedValue = Int(budget)
+                                 game.recordGuide(.advertising)
+                             }) { budget in
                     Text("広告予算  \(Int(budget).currency)/月").font(.subheadline.bold())
                 }
                 .id("budget-\(store.id)")
-                Text("広告で販売客と買取客を呼び込みます。")
+                Text("広告で販売客と買取客を呼び込みます。工数が余っている週に増やすと効きます。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Divider()
@@ -2821,7 +2792,7 @@ private struct StoreFinancePanel: View {
                 HStack {
                     MetricView(title: "店舗", value: store.type.name)
                     MetricView(title: "区画", value: "\(store.plotIDs.count)区画")
-                    MetricView(title: "施設", value: "\(store.facilities.count)")
+                    MetricView(title: "設備", value: "\(store.facilities.count)")
                 }
                 if let facilityStatus {
                     Label(facilityStatus.text, systemImage: facilityStatus.icon)
@@ -2829,7 +2800,7 @@ private struct StoreFinancePanel: View {
                         .foregroundStyle(facilityStatus.color)
                 }
                 if store.facilities.isEmpty {
-                    Text("設置施設なし")
+                    Text("追加した設備はありません")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {

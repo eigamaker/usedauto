@@ -28,10 +28,18 @@ struct ManagementDesk: View {
         return parts.joined(separator: " ・ ")
     }
 
+    private var goalSummary: String {
+        guard let next = game.milestoneStatuses.first(where: { !$0.isCompleted }) else { return "すべて達成しました" }
+        return "次は\(next.id.title)（\(next.progressText)）"
+    }
+
     var body: some View {
         let active = selection ?? (game.reports.isEmpty && !game.stores.isEmpty ? .plan : .performance)
         VStack(spacing: 15) {
             CompanyCover()
+            NavigationLink { GoalsPage() } label: {
+                DeskLink(art: "MonthCelebrate", title: "目標", subtitle: goalSummary)
+            }.buttonStyle(.gamePress)
             HStack(spacing: 7) {
                 ForEach(DeskPage.allCases) { page in
                     let selected = active == page
@@ -56,7 +64,7 @@ struct ManagementDesk: View {
             switch active {
             case .performance:
                 if game.stores.isEmpty && game.reports.isEmpty {
-                    FoundingComparison()
+                    BeforeOpeningNote()
                 } else {
                     BusinessHistory()
                 }
@@ -70,7 +78,7 @@ struct ManagementDesk: View {
                 InventoryAnalysis()
             case .stores:
                 if game.stores.isEmpty {
-                    FoundingComparison()
+                    BeforeOpeningNote()
                 } else {
                     GrowthStrategyLink()
                     StoreComparison()
@@ -81,11 +89,6 @@ struct ManagementDesk: View {
                         }.navigationTitle("競合分析")
                     } label: {
                         DeskLink(art: "PressRival", title: "競合分析", subtitle: "ライバルの出店・価格戦争・人材獲得")
-                    }.buttonStyle(.gamePress)
-                    NavigationLink {
-                        ReportPaper { BrandDashboardCard() }.navigationTitle("ブランド・知名度")
-                    } label: {
-                        DeskLink(art: "PressSale", title: "ブランド・知名度", subtitle: "口コミと専門店の認知度")
                     }.buttonStyle(.gamePress)
                     NavigationLink {
                         StoreNetworkView()
@@ -102,7 +105,7 @@ struct ManagementDesk: View {
                         DeskLink(art: "DetailCash", title: "財務と資金繰り", subtitle: "資産と借入・返済")
                     }.buttonStyle(.gamePress)
                 } else if game.stores.isEmpty {
-                    FoundingComparison()
+                    BeforeOpeningNote()
                 } else {
                     IllustratedNote(art: "ShopBuilding", title: "開店準備中", notes: ["開店すると4週間の利益を試算できます。"])
                 }
@@ -182,44 +185,11 @@ struct DeskLink: View {
     }
 }
 
-private struct FoundingComparison: View {
-    @EnvironmentObject private var game: GameEngine
-    @State private var selected: LandPlot?
-    @State private var purchase = false
-
+/// 土地は地図で選ぶ。経営の画面には候補の一覧を重ねて置かない。
+private struct BeforeOpeningNote: View {
     var body: some View {
-        let candidates = game.foundingSelection.candidates
-        let values = candidates.map { purchase ? $0.price : $0.monthlyRent }
-        let peak = max(1, values.max() ?? 1)
-        VStack(alignment: .leading, spacing: 13) {
-            SectionTitle(title: "創業候補を比べる", subtitle: "各地区の候補地1区画あたりの金額")
-            Picker("比較する金額", selection: $purchase) {
-                Text("月額賃料").tag(false)
-                Text("物件価格").tag(true)
-            }.pickerStyle(.segmented)
-            ForEach(candidates.indices, id: \.self) { index in
-                let plot = candidates[index]
-                Button {
-                    game.selectFoundingPlot(plot.id)
-                    selected = plot
-                } label: {
-                    HStack {
-                        Text(plot.district.shortName).frame(width: 66, alignment: .leading)
-                        GeometryReader { proxy in
-                            Capsule().fill(plot.district.color)
-                                .frame(width: proxy.size.width * CGFloat(values[index]) / CGFloat(peak))
-                        }.frame(height: 11)
-                        Text(values[index].currency).monospacedDigit().frame(width: 98, alignment: .trailing)
-                        Image(systemName: "chevron.right").font(.caption.bold())
-                    }
-                    .frame(minHeight: 33).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.65)
-                    .contentShape(Rectangle())
-                }.buttonStyle(.gamePress)
-            }
-            Text("候補を選ぶと物件を確認できます。解体費と建築費は出店計画で確認しましょう。")
-                .font(.caption).foregroundStyle(.secondary)
-        }.gameCard(padding: 14)
-        .sheet(item: $selected) { plot in PlotDetailView(plotID: plot.id) }
+        IllustratedNote(art: "DetailEstate", title: "まだ店がありません",
+                        notes: ["地図の「創業候補」の札から区画を選ぶと、店を開けます。"])
     }
 }
 
@@ -432,7 +402,7 @@ private struct InventoryAnalysis: View {
             }.pickerStyle(.menu).tint(GameTheme.navy)
         }
         if stores.isEmpty {
-            FoundingComparison()
+            BeforeOpeningNote()
         } else {
             StockAging(stores: stores, turn: game.turn).id(storeID)
             if let store = stores.first(where: \.isOperational), stores.allSatisfy({ $0.inventoryCount == 0 }) {

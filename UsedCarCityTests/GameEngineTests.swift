@@ -2854,17 +2854,6 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(game.cityEvents.contains { $0.kind == .staffPoaching && !$0.isPositive })
     }
 
-    func testOwnerCanIncreaseAdvertising() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        let storeID = game.stores[0].id
-        let advertising = game.stores[0].advertising
-
-        XCTAssertTrue(game.increaseAdvertisingBudget(for: storeID, by: 40))
-        XCTAssertEqual(game.stores[0].advertising, advertising + 40)
-    }
-
     func testStaffSalaryIsFullyRecordedAcrossFourWeeks() {
         let game = GameEngine()
         game.resetGame()
@@ -6276,7 +6265,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].advertising = 500
         let factor = game.advertisingEffect(for: game.stores[0])
         game.advanceWeek()
-        let weekly = try XCTUnwrap(game.stores[0].causes.first { $0.title == "広告と認知度" })
+        let weekly = try XCTUnwrap(game.stores[0].causes.first { $0.title == "広告" })
         XCTAssertEqual(weekly.effect, (factor - 1) * 5, accuracy: 0.05)
     }
 

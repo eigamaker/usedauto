@@ -10,7 +10,7 @@
 - **短いテストは、1回で全部通った回がまだない。** 最後に全部を動かしたのは 2026-12-27、段階3の実装がそろった形（`d5fa562`）で、307件のうち成功297、失敗1、スキップ9（長期の検証）。失敗した1件は毎週の記録（`WeeklyRecordTests`）で、段階3の3本目で費用の端数を直したため、期待値が古くなっていた。差をすべて説明できることを確かめてから期待値を作り直し、そのテストは通った。全部の回し直しはしていない。段階3の5本目では、足したテストと見通し・試算のテスト、毎週の記録のテストの計17件だけを動かし、すべて通った。毎週の記録の期待値は変えていない。
 - **長期のバランスは、4回の検証が済んでいる。** どれも10シード×10年×6つの型。1回目（`Reports/2026-12-26-growth-baseline`）はゲームの数値を直す前の、比べる元になる記録。2回目（`Reports/2026-12-27-growth-stage3`）は、見込みと結果の計算をそろえた後の記録。3回目（`Reports/2026-12-28-growth-stage3-final`）は、4週間の見通しを直した後の確認で、ゲームの進み方は2回目と完全に同じ。4回目（`Reports/2026-12-28-growth-stage4`）は、段階4で値を変えた後の確認。
 - **計算は、画面なしで Mac 上でもビルドできる。** 方法は7章。
-- **保存データの互換性は持たない。** 保存する型を変えたら `GameEngine.saveKey` を上げる。今は `UsedCarCity.save.v63`。
+- **保存データの互換性は持たない。** 保存する型を変えたら `GameEngine.saveKey` を上げる。今は `UsedCarCity.save.v64`。
 - **`xcodegen generate` を実行しない。** `project.yml` の `DEVELOPMENT_TEAM` が空なので、Xcode で設定した開発チームが消える。
 - リポジトリは公開されている（https://github.com/eigamaker/usedauto ）。個人情報や鍵を入れない。
 
@@ -98,8 +98,8 @@ SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使って�
 
 | ファイル | 行数 | 役割 |
 |---|---:|---|
-| `GameEngine.swift` | 1,131 | ゲームの状態、保存、新規開始、デモの準備、ガイドの進行、マップの初期配置、共通で使う参照（地区の需要、来店客の人数、乱数）。1つの `ObservableObject` |
-| `GameEngine+Week.swift` | 433 | 週の進行（`advanceWeek`）、週と月の成績の表示順、節目の目標 |
+| `GameEngine.swift` | 1,137 | ゲームの状態、保存、新規開始、デモの準備、ガイドの進行、マップの初期配置、共通で使う参照（地区の需要、来店客の人数、乱数）。1つの `ObservableObject` |
+| `GameEngine+Week.swift` | 434 | 週の進行（`advanceWeek`）、週と月の成績の表示順、節目の目標 |
 | `GameEngine+Sales.swift` | 2,406 | 来店客と、その見込み、商談、成約率、下取り、口コミ、クレーム、在庫セール、持ち込み改造の注文 |
 | `GameEngine+Procurement.swift` | 1,420 | 店頭の買取、査定、仕入れの指示、社員による自動の仕入れ |
 | `GameEngine+Auctions.swift` | 1,590 | 会場とネットのオークションの出品、入札、落札、委託の出品 |
@@ -114,15 +114,15 @@ SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使って�
 | `GameEngine+Pricing.swift` | 516 | 車の相場と値付け（卸値、小売値、需要の係数、専門店の値段の上限、改造の価値） |
 | `GameEngine+Economy.swift` | 669 | 景気、流行、地価、地区の変化 |
 | `GameEngine+Finance.swift` | 298 | 決算、資産、借入と返済、最終評価 |
-| `GameTuning.swift` | 438 | バランスを決める数値。来店、成約率、粗利と値付け、給料と歩合、店の費用、専門店と改造、固定客、社員の仕入れと、投資の試算の目安。数値を変えるときは、まずここを見る |
-| `Models.swift` | 4,916 | 型と定数、車種データ |
-| `StoreCommandCenterView.swift` | 2,874 | 店の画面（販売、買取、在庫・整備、オークション、店員、市場、経営、店舗詳細） |
-| `GridCitySceneView.swift` | 2,628 | 街の3D表示、道路、交通、水面 |
+| `GameTuning.swift` | 492 | バランスを決める数値。来店、成約率、粗利と値付け、給料と歩合、店の費用、専門店と改造、固定客、社員の仕入れと、投資の試算の目安。数値を変えるときは、まずここを見る |
+| `Models.swift` | 4,908 | 型と定数、車種データ |
+| `StoreCommandCenterView.swift` | 2,845 | 店の画面（販売、買取、在庫・整備、オークション、店員、市場、経営、店舗詳細） |
+| `GridCitySceneView.swift` | 2,602 | 街の3D表示、道路、交通、水面 |
 | `CityBuildingAssets.swift` / `CityLandscape.swift` / `CityGroundArt.swift` | 2,261 / 735 / 389 | 建物の読み込み、景観、地面 |
 | `GridMapModels.swift` / `SuihamaCityMap.swift` / `CityAssetCatalog.swift` | 1,438 / 758 / 430 | マップの型、街のデータ、建物の一覧 |
 | `ManagementDesk.swift` / `BusinessAnalysis.swift` / `ResultViews.swift` | 823 / 526 / 673 | 経営分析、グラフ、週・月の成績 |
 | `VehicleArtwork.swift` | 934 | 車のイラストをコードで描く |
-| `TutorialGuide.swift` / `GuideViews.swift` | 460 / 806 | 案内役「浜岡ナオ」のガイド |
+| `TutorialGuide.swift` / `GuideViews.swift` | 423 / 853 | 案内役「浜岡ナオ」のガイド |
 | `Theme.swift` | 458 | 色、ボタン、カードなどの共通デザイン |
 
 計算を変えるときに、対で直す場所：
@@ -137,7 +137,6 @@ SwiftUI + SceneKit、Swift 6、iOS 17以上。外部ライブラリは使って�
 
 古い文書（内容をそのまま信じない）：
 
-- `TUTORIAL_IMPROVEMENTS.md`：チュートリアルに足したい説明の案。`TutorialGuide.swift` には未反映。
 - `TEST_REPORT_2026-07-28.md`：7月時点のテスト結果。今のコードの合否を示すものではない。
 
 画像と3D素材：
@@ -204,7 +203,7 @@ swift build --build-tests
 | `-demo-managers` | 3店舗と店長 |
 | `-demo-specialty` | 認定直前のアウトドア店 |
 | `-demo-customers` | 固定客のいる店 |
-| `-demo-auction` / `-demo-workshop` / `-demo-national` / `-demo-ending` | オークション / 工房 / 全国 / 結末 |
+| `-demo-auction` / `-demo-national` / `-demo-ending` | オークション / 全国 / 結末 |
 
 - 後半の4つの店舗用の引数（construction、managers、specialty、customers）は、`-demo-map` や `-demo-hq` と組み合わせる。
 - `-demo-*` を付けると毎回会社を作り直す。続きを遊ぶときは引数なしで起動する。
@@ -258,6 +257,13 @@ Codex の作業フォルダ（`6cf6`）にも未コミットの変更はなく�
 - 長期検証の記録：地区ごとの競合の店数、来店の内訳、改装の車の台数、社員が買った故障車の数を足した。ゲームの値を読むだけで、進み方は変えない。
 
 毎週の記録の期待値（`WeeklyRecordTests.savedRecord`）は、段階4の値で作り直した。保存する型は変えていない。
+
+段階5（画面の仕上げ）のうち、入口の整理とチュートリアルは次の形にした。数値のバランスは変えていない。保存する型はガイドの進み具合だけを変えた（v64）。
+
+- 入口：地図の「施設」メニューをなくし、下のボタンを「店舗」「仕入れ」「経営」「ニュース」にした。広告費、店員、整備の目標、価格の設定は、店舗の画面の1か所だけで行う。評判の表示は「口コミ」にそろえた。
+- 隠した機能：全国事業は企業価値4.5億円に届くまで、ネットオークションは仕入担当がいるまで、共有の法人案件は法人窓口を置くまで、客層と車種の絞り込みは専門店の認定を取るまで見せない。
+- 目標：「経営」の「目標」に、残りの週、いま終えた場合の評価、倒産の条件、5つの節目をまとめた。
+- チュートリアル：全12回。1〜8回は最初の1か月で順番に出し（7回目の整備は、整備のいる車がある時だけ）、9〜12回（売れ残り、集客、人に任せる、成長戦略）は場面が来た時だけ出す。文章と順番は `TutorialGuide.swift`、出す条件の数字は `GameTuning.Guide`。画面を見た、入札したなどの達成は、画面側から `recordGuide` で伝える。案内中の回だけが進む。
 
 **そのまま使えるもの**：街のデータ、建物と画像の素材、車の描画、共通デザイン、車種データ、ゲームのルールと数値、`AGENTS.md`。
 
