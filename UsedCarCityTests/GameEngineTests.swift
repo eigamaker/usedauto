@@ -4319,9 +4319,11 @@ final class GameEngineTests: XCTestCase {
         XCTAssertGreaterThan(brokenPreview.faultRepairCost, 0)
         XCTAssertEqual(brokenPreview.cost, soundPreview.cost + brokenPreview.faultRepairCost)
         XCTAssertGreaterThan(brokenPreview.requiredWork, soundPreview.requiredWork)
-        XCTAssertEqual(brokenPreview.projectedSalePrice, soundPreview.projectedSalePrice, "修理費は売値に上乗せしない")
+        XCTAssertGreaterThanOrEqual(brokenPreview.resultingCondition.mechanical, VehicleConditionProfile.retailTarget)
 
         XCTAssertTrue(game.startWorkshopProject(storeID: storeID, inventoryID: broken.id, kind: .refurbishment))
+        let started = try! XCTUnwrap(game.stores[0].inventory.first { $0.id == broken.id })
+        XCTAssertEqual(started.valueAddedInvestment, soundPreview.cost, "修理費は車の価値に足さない")
         var notes: [String] = []
         for _ in 0..<brokenPreview.estimatedWeeks { game.progressWorkshopProjects(notes: &notes) }
         let finished = try! XCTUnwrap(game.stores[0].inventory.first { $0.id == broken.id })

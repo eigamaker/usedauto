@@ -175,11 +175,14 @@ extension GameEngine {
             gradeCostMultiplier = 1
         }
         baseCost = max(1, Int((Double(baseCost) * gradeCostMultiplier * economicCostMultipliers.repair).rounded()))
-        // リストアは故障も直す。修理の分は、仕上げの段階によらず同じ費用と工数を足す。
+        // リストアは故障も直し、機関を故障修理と同じ状態まで戻す。修理の分は、仕上げの段階によらず同じ費用と工数を足す。
         let repairsFault = kind == .refurbishment && batch.fault != .none
         let baseCostWithoutFault = baseCost
         if repairsFault {
-            baseCost += Int((Double(faultRepairBaseCost(category: batch.category, fault: batch.fault)) * economicCostMultipliers.repair).rounded())
+            let mechanicalDeficit = max(0, VehicleConditionProfile.retailTarget - batch.condition.mechanical)
+            let mechanicalCost = Int(ceil(Double(batch.category.purchaseCost * mechanicalDeficit * 2) / 300))
+            let repairCost = faultRepairBaseCost(category: batch.category, fault: batch.fault) + mechanicalCost
+            baseCost += Int((Double(repairCost) * economicCostMultipliers.repair).rounded())
             requiredWork += repairWork(for: batch.fault)
         }
         let outsourceBaselineCost = Int((Double(baseCost) * partner.costMultiplier).rounded())
@@ -207,7 +210,10 @@ extension GameEngine {
             resultingCondition = VehicleConditionProfile(
                 exterior: min(qualityCap, batch.condition.exterior + requestedGain),
                 interior: min(qualityCap, batch.condition.interior + requestedGain),
-                mechanical: min(qualityCap, batch.condition.mechanical + requestedGain)
+                mechanical: min(qualityCap, max(
+                    batch.condition.mechanical + requestedGain,
+                    repairsFault ? VehicleConditionProfile.retailTarget : 0
+                ))
             )
         }
         let resultingQuality = resultingCondition.score
