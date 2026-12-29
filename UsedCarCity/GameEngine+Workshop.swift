@@ -112,12 +112,7 @@ extension GameEngine {
             requestedGain = max(0, retailQuote.targetCondition.score - batch.condition.score)
             targetState = .serviced
         case .repair:
-            requiredWork = switch batch.fault {
-            case .none: 0
-            case .minor: GameTuning.Specialty.repairWork.minor
-            case .major: GameTuning.Specialty.repairWork.major
-            case .immobile: GameTuning.Specialty.repairWork.immobile
-            }
+            requiredWork = repairWork(for: batch.fault)
             baseCost = max(1, retailQuote.baseCost)
             requestedGain = max(0, retailQuote.targetCondition.score - batch.condition.score)
             targetState = .repaired
@@ -180,6 +175,13 @@ extension GameEngine {
             gradeCostMultiplier = 1
         }
         baseCost = max(1, Int((Double(baseCost) * gradeCostMultiplier * economicCostMultipliers.repair).rounded()))
+        // リストアは故障も直す。修理の分は、仕上げの段階によらず同じ費用と工数を足す。
+        let repairsFault = kind == .refurbishment && batch.fault != .none
+        let baseCostWithoutFault = baseCost
+        if repairsFault {
+            baseCost += Int((Double(faultRepairBaseCost(category: batch.category, fault: batch.fault)) * economicCostMultipliers.repair).rounded())
+            requiredWork += repairWork(for: batch.fault)
+        }
         let outsourceBaselineCost = Int((Double(baseCost) * partner.costMultiplier).rounded())
         let staffDiscount = outsourced || serviceEmployees.isEmpty
             ? 0
@@ -187,6 +189,9 @@ extension GameEngine {
         let facilityDiscount = outsourced || !hasCompatibleBay ? 0 : GameTuning.Specialty.workshopDiscountPercent
         let finalCostRate = max(GameTuning.Specialty.inHouseMinimumCostPercent, 100 - staffDiscount - facilityDiscount)
         let cost = max(1, Int((Double(outsourceBaselineCost) * Double(finalCostRate) / 100).rounded()))
+        let faultRepairCost = repairsFault
+            ? cost - max(1, Int(((Double(baseCostWithoutFault) * partner.costMultiplier).rounded() * Double(finalCostRate) / 100).rounded()))
+            : 0
         let bestSkill = serviceEmployees.map(\.serviceSkill).max() ?? 35
         let inHouseCap = min(model.isRareClassic ? 92 : 96, (model.isRareClassic ? 82 : 85) + bestSkill / 8)
         let qualityCap = outsourced ? (model.isRareClassic ? 86 : 90) : inHouseCap
@@ -209,7 +214,8 @@ extension GameEngine {
         var projected = batch
         projected.condition = resultingCondition
         projected.averageCost += cost
-        projected.valueAddedInvestment += cost
+        // 故障の修理は元の状態に戻すだけなので、車の価値には足さない。
+        projected.valueAddedInvestment += cost - faultRepairCost
         projected.productState = targetState
         projected.productGrade = resolvedGrade
         projected.workshopProject = nil
@@ -281,6 +287,7 @@ extension GameEngine {
             kind: kind,
             grade: resolvedGrade,
             cost: cost,
+            faultRepairCost: faultRepairCost,
             outsourceBaselineCost: outsourceBaselineCost,
             staffDiscount: staffDiscount,
             facilityDiscount: facilityDiscount,
@@ -345,7 +352,7 @@ extension GameEngine {
         cash -= preview.cost
         finance.operatingCF -= preview.cost
         stores[storeIndex].inventory[batchIndex].averageCost += preview.cost
-        stores[storeIndex].inventory[batchIndex].valueAddedInvestment += preview.cost
+        stores[storeIndex].inventory[batchIndex].valueAddedInvestment += preview.cost - preview.faultRepairCost
         stores[storeIndex].inventory[batchIndex].workshopProject = VehicleWorkshopProject(
             kind: kind,
             targetGrade: preview.grade,
@@ -740,7 +747,7 @@ extension GameEngine {
                     stores[storeIndex].inventory[batchIndex].productState = completedState
                 }
                 stores[storeIndex].inventory[batchIndex].productGrade = project.targetGrade
-                if project.kind == .repair {
+                if [.repair, .refurbishment].contains(project.kind) {
                     stores[storeIndex].inventory[batchIndex].fault = .none
                     stores[storeIndex].inventory[batchIndex].faultRevealed = true
                 }
@@ -840,6 +847,19 @@ extension GameEngine {
         save()
     }
 
+    private func repairWork(for fault: MechanicalFaultSeverity) -> Int {
+        switch fault {
+        case .none: 0
+        case .minor: GameTuning.Specialty.repairWork.minor
+        case .major: GameTuning.Specialty.repairWork.major
+        case .immobile: GameTuning.Specialty.repairWork.immobile
+        }
+    }
+
+    private func faultRepairBaseCost(category: VehicleCategory, fault: MechanicalFaultSeverity) -> Int {
+        fault == .none ? 0 : max(24, category.purchaseCost * max(2, fault.requiredWork) / 15)
+    }
+
     func restorationQuote(
         category: VehicleCategory,
         fault: MechanicalFaultSeverity,
@@ -854,9 +874,7 @@ extension GameEngine {
         let conditionCost = weightedDeficit == 0
             ? 0
             : max(6, Int(ceil(Double(category.purchaseCost * weightedDeficit) / 300.0)))
-        let faultCost = fault == .none
-            ? 0
-            : max(24, category.purchaseCost * max(2, fault.requiredWork) / 15)
+        let faultCost = faultRepairBaseCost(category: category, fault: fault)
         let baseCost = conditionCost + faultCost
         guard baseCost > 0 else {
             return VehicleRestorationQuote(
