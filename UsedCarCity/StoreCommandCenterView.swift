@@ -1143,6 +1143,8 @@ struct StockDetail: View {
     let inventoryID: UUID
     @State private var selectedJob: WorkshopProjectKind?
     @State private var showResult = false
+    @State private var confirmConsignment = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
@@ -1177,6 +1179,22 @@ struct StockDetail: View {
                             }
                             Text("店頭の見積もりは表示価格が基準です。AAは手数料込みで、流札の可能性があります。")
                                 .font(.caption).foregroundStyle(.secondary)
+                            Button { confirmConsignment = true } label: {
+                                Label("業者オークションへ1台出品", systemImage: "arrow.up.forward.square").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.gameSecondary).tint(.indigo)
+                            .disabled(!store.isOperational)
+                            .confirmationDialog("この車を業者オークションへ出品しますか？", isPresented: $confirmConsignment, titleVisibility: .visible) {
+                                Button("手取り約\(quote.proceeds.currency)で出品") {
+                                    if game.consignInventory(storeID: storeID, inventoryID: batch.id) {
+                                        game.recordGuide(.agedStock)
+                                        dismiss()
+                                    }
+                                }
+                                Button("キャンセル", role: .cancel) {}
+                            } message: {
+                                Text("結果は次の週に分かります。売れなかった車は店に戻ります。")
+                            }
                         }
                         if batch.isRareClassic { Text("希少旧車").foregroundStyle(GameTheme.orange) }
                         if batch.productState != .stock {
