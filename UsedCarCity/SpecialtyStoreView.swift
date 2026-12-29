@@ -13,6 +13,7 @@ struct SpecialtyPlan: Hashable {
     @MainActor mutating func select(_ store: Store) {
         storeID = store.id
         shop = nil
+        stock = 3
         technicians = max(1, store.technicianCount)
     }
 
