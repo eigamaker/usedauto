@@ -764,8 +764,6 @@ extension GameEngine {
                 registerSegmentUnmet(segmentKey(for: lead))
             }
         }
-        // 成約・不成約にかかわらず「商談を体験した」時点でレッスンは達成です。
-        guide.acknowledgedLessons.insert(.sellCar)
         save()
         return SaleNegotiationResult(
             succeeded: succeeded,

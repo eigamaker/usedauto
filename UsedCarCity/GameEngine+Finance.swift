@@ -36,7 +36,7 @@ extension GameEngine {
     func borrow(_ amount: Int) {
         guard amount > 0, debt + amount <= borrowingLimit else { return }
         debt += amount; cash += amount; finance.financingCF += amount
-        if cash >= -2_000 { financialDistressWeeks = 0 }
+        if cash >= -GameTuning.StoreCosts.bankruptcyOverdraft { financialDistressWeeks = 0 }
         save()
     }
 

@@ -215,6 +215,7 @@ extension GameEngine {
         updateSegmentTrends(at: turn + 1, notes: &notes)
         simulateCompetitors(notes: &notes)
         turn += 1
+        if stores.contains(where: \.isOperational) { guide.recordOwnerWeek(remainingEffort: ownerRemainingWorkEffort) }
         ownerWorkEffortUsed = 0
         announceNewModels(notes: &notes)
         weekOfMonth += 1
@@ -237,7 +238,7 @@ extension GameEngine {
         let achievedMilestones = evaluateMilestones(notes: &notes)
         cashChange += cash - cashBeforeMilestones
         companyValue = assessedCompanyValue(latestProfit: operatingProfit)
-        if cash < -2_000 {
+        if cash < -GameTuning.StoreCosts.bankruptcyOverdraft {
             financialDistressWeeks += 1
             notes.append("資金危機\(financialDistressWeeks)/2週。融資余力\(max(0, borrowingLimit - debt).currency)、在庫売却、店舗固定費を確認してください")
             if financialDistressWeeks == 1 {
@@ -365,7 +366,7 @@ extension GameEngine {
     private func makeCauses(demand: Double, concept: Double, conceptName: String, marketing: Double, competition: Double, inventory: Int) -> [ResultCause] {
         var causes = [ResultCause(demand >= 1 ? "地区需要との相性" : "需要とのミスマッチ", (demand - 1) * 4.2)]
         causes.append(ResultCause("\(conceptName)と立地", (concept - 1) * 4.8))
-        causes.append(ResultCause("広告と認知度", (marketing - 1) * 5))
+        causes.append(ResultCause("広告", (marketing - 1) * 5))
         causes.append(ResultCause("競合店舗の影響", (competition - 1) * 4.5))
         if inventory < 6 { causes.append(ResultCause("在庫不足", -1.4)) }
         return causes

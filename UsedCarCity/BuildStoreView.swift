@@ -69,7 +69,7 @@ private struct StorePlanEditor: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        GuideInlineCard(showing: [.planStore])
+                        GuideInlineCard(showing: [.foundStore])
                         acquisitionSection
                         storeTypeSection
                         facilitiesSection
@@ -179,10 +179,10 @@ private struct StorePlanEditor: View {
     private var facilitiesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(
-                title: "店舗施設",
+                title: "設備",
                 subtitle: type.requiredGridCells == 1
                     ? "1区画では整備工場を追加できます"
-                    : "施設を1つ追加できます"
+                    : "設備を1つ追加できます"
             )
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(compatibleFacilities) { facility in

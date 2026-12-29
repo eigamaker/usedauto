@@ -12,7 +12,7 @@ struct RootView: View {
             } else if CommandLine.arguments.contains("-demo-ending") {
                 GameEndView()
             } else if CommandLine.arguments.contains("-demo-goals") {
-                ManagementView()
+                GoalsView()
             } else if CommandLine.arguments.contains("-demo-national") {
                 NationalExpansionView()
             } else if CommandLine.arguments.contains("-demo-hq") {
@@ -161,7 +161,7 @@ struct AdvanceWeekButton: View {
 
     /// ガイドが「1週間進める」を案内している最中だけ、ボタンを目立たせます。
     private var highlightsAdvance: Bool {
-        game.currentGuideLesson?.id == .advanceWeek || game.tutorialStep == .runFirstMonth
+        game.currentGuideLesson?.id == .weeklyReport || game.tutorialStep == .runFirstMonth
     }
 
     var body: some View {

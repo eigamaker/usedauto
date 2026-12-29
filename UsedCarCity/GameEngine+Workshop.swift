@@ -444,16 +444,6 @@ extension GameEngine {
         )
     }
 
-    func specialtyBrandProfiles(for store: Store) -> [SpecialtyBrandProfile] {
-        [.sportTuned, .welfare, .mobileSales, .kitchenCar, .camper, .outdoor, .collector, .workCargo, .refurbished]
-            .map { specialtyBrandProfile(for: store, productKind: $0) }
-            .sorted {
-                $0.recognition == $1.recognition
-                    ? $0.productKind.rawValue < $1.productKind.rawValue
-                    : $0.recognition > $1.recognition
-            }
-    }
-
     // MARK: 専門店の認定
 
     private func specialtyExpertise(for store: Store, projects: [WorkshopProjectKind]) -> Double {

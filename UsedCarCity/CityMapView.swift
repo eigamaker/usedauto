@@ -27,17 +27,19 @@ struct CityMapView: View {
     @State private var layer: MapLayer = CommandLine.arguments.contains("-demo-competition") ? .competition : (CommandLine.arguments.contains("-demo-vehicle-demand") ? .vehicleDemand : .normal)
     @State private var demandCategory: VehicleCategory = .kei
     @State private var selectedPlot: LandPlot?
-    @State private var selectedFacility: MapFacility?
+    @State private var showAuction = false
     @State private var focusRequest: MapFocusRequest?
     @State private var showSearch = false
     @State private var showNationalMap = false
     @State private var showCompanyDashboard = false
     @State private var showMarketNewspaper = false
-    @State private var didOpenDemoFacility = false
+    @State private var didOpenDemoAuction = false
+    @State private var showGoals = false
+    @State private var showGrowthStrategy = false
     @State private var showGuideProfitLoss = false
 
     private var suspendMap: Bool {
-        scenePhase != .active || selectedPlot != nil || selectedFacility != nil ||
+        scenePhase != .active || selectedPlot != nil || showAuction || showGoals || showGrowthStrategy ||
         showSearch || showNationalMap || showCompanyDashboard || showMarketNewspaper ||
         showGuideProfitLoss || settingsPresented || game.weeklyPresentationStage != nil || game.gameOver
     }
@@ -51,7 +53,7 @@ struct CityMapView: View {
                         layer: layer,
                         demandCategory: demandCategory,
                         selectedPlot: $selectedPlot,
-                        selectedFacility: $selectedFacility,
+                        showAuction: $showAuction,
                         focusRequest: focusRequest,
                         controlFrames: controlFrames,
                         isExpanded: isExpanded,
@@ -64,7 +66,7 @@ struct CityMapView: View {
                             MapCityPlaque()
                             Spacer(minLength: 0)
                             Button { showSearch = true } label: {
-                                GameIconTile(title: "マップ検索", icon: "magnifyingglass", size: 38, showsTitle: false)
+                                GameIconTile(title: "地区を探す", icon: "magnifyingglass", size: 38, showsTitle: false)
                             }
                             .buttonStyle(.gamePress)
                             Menu {
@@ -124,7 +126,7 @@ struct CityMapView: View {
                                     focusRequest = MapFocusRequest(plotID: plot.id)
                                     selectedPlot = plot
                                 },
-                                openFacility: { selectedFacility = $0 },
+                                openAuction: { showAuction = true },
                                 openCompany: { showCompanyDashboard = true },
                                 openNewspaper: { showMarketNewspaper = true },
                                 openNational: { showNationalMap = true }
@@ -148,18 +150,20 @@ struct CityMapView: View {
                     .presentationDetents(game.store(at: plot.id) == nil ? [.medium, .large] : [.large])
                     .presentationDragIndicator(.visible)
             }
-            .sheet(item: $selectedFacility) { facility in
-                FacilityHubSheet(facility: facility) { plot in
-                    focusRequest = MapFocusRequest(plotID: plot.id)
-                    selectedPlot = plot
-                }
-                .presentationDetents([.height(270), .large])
-                .presentationDragIndicator(.visible)
+            .sheet(isPresented: $showAuction) {
+                AuctionSheet()
+                    .presentationDetents([.height(270), .large])
+                    .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showSearch) {
-                MapSearchView { facility in selectedFacility = facility; showSearch = false } focusDistrict: { kind in
+                MapSearchView { kind in
                     focusRequest = MapFocusRequest(district: kind); showSearch = false
                 }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showGoals) {
+                GoalsView()
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showCompanyDashboard) {
                 CompanyDashboardView()
@@ -175,29 +179,39 @@ struct CityMapView: View {
                 NationalExpansionView()
             }
             .sheet(isPresented: $showGuideProfitLoss) {
-                GuideProfitLossLessonView()
+                GuideProfitLossLessonView(month: game.monthlyReports.first)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
-            .onAppear(perform: openDemoFacilityIfNeeded)
+            .sheet(isPresented: $showGrowthStrategy) {
+                NavigationStack {
+                    GrowthStrategyView()
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showGrowthStrategy = false } }
+                        }
+                }
+            }
+            // 新しい回が始まったら、畳んでいたカードを開いて知らせます。
+            .onChange(of: game.guide.currentLessonID) { _, lesson in
+                if lesson != nil { UserDefaults.standard.set(false, forKey: GuideDisplayDefaults.minimizedKey) }
+            }
+            .onAppear(perform: openDemoAuctionIfNeeded)
         }
     }
 
     /// ガイドカードの誘導ボタンから、該当画面へ移動します。
     private func handleGuideAction(_ action: GuideAction) {
         switch action {
+        case .openGoals:
+            showGoals = true
         case .focusRecommendedPlot:
             guard let plot = game.recommendedFoundingPlot else { return }
             focusRequest = MapFocusRequest(plotID: plot.id)
             // 候補は画面中央に来るので、案内カードは畳んで地図を見せます。
             UserDefaults.standard.set(true, forKey: GuideDisplayDefaults.minimizedKey)
-        case .openChosenPlot:
-            let target = game.tutorialPlotID.flatMap { game.plot(id: $0) } ?? game.recommendedFoundingPlot
-            guard let target else { return }
-            focusRequest = MapFocusRequest(plotID: target.id)
-            selectedPlot = target
         case .openStore(let panel):
-            guard let store = game.stores.first, let plot = game.plot(id: store.plotID) else { return }
+            let aged = game.currentGuideLesson?.id == .agedStock ? game.stores.first { game.hasAgedStock($0) } : nil
+            guard let store = aged ?? game.stores.first, let plot = game.plot(id: store.plotID) else { return }
             game.requestGuideStorePanel(panel)
             focusRequest = MapFocusRequest(plotID: plot.id)
             selectedPlot = plot
@@ -206,23 +220,16 @@ struct CityMapView: View {
             game.presentLatestWeeklyReport()
         case .openProfitLossLesson:
             showGuideProfitLoss = true
+        case .openGrowthStrategy:
+            showGrowthStrategy = true
         }
     }
 
-    private func openDemoFacilityIfNeeded() {
-        guard !didOpenDemoFacility else { return }
-        let facility: MapFacility? = if CommandLine.arguments.contains("-demo-auction") {
-            .auction
-        } else if CommandLine.arguments.contains("-demo-workshop") {
-            .workshop
-        } else {
-            nil
-        }
-        guard let facility else { return }
-        selectedFacility = facility
-        didOpenDemoFacility = true
+    private func openDemoAuctionIfNeeded() {
+        guard !didOpenDemoAuction, CommandLine.arguments.contains("-demo-auction") else { return }
+        showAuction = true
+        didOpenDemoAuction = true
     }
-
 }
 
 /// マップ左上の都市名プレート。自社と競合の店舗数を常に示します。
@@ -326,7 +333,7 @@ private struct MapLayerBanner: View {
 private struct MapDock: View {
     @EnvironmentObject private var game: GameEngine
     let openStore: (Store) -> Void
-    let openFacility: (MapFacility) -> Void
+    let openAuction: () -> Void
     let openCompany: () -> Void
     let openNewspaper: () -> Void
     let openNational: () -> Void
@@ -363,22 +370,11 @@ private struct MapDock: View {
                 }
             }
             slot {
-                Button { openFacility(.auction) } label: {
-                    tile("仕入れ", MapFacility.auction.icon, Color(red: 0.48, green: 0.36, blue: 0.86))
+                Button(action: openAuction) {
+                    tile("仕入れ", "car.2.fill", Color(red: 0.48, green: 0.36, blue: 0.86))
                 }
                 .buttonStyle(.gamePress)
                 .accessibilityLabel("オークション会場")
-            }
-            slot {
-                Menu {
-                    ForEach(MapFacility.allCases.filter { $0 != .auction }) { facility in
-                        Button { openFacility(facility) } label: {
-                            Label(facility.shortName, systemImage: facility.icon)
-                        }
-                    }
-                } label: {
-                    tile("施設", "building.columns.fill", Color(red: 0.20, green: 0.52, blue: 0.86))
-                }
             }
             slot {
                 Button(action: openCompany) {
@@ -393,11 +389,13 @@ private struct MapDock: View {
                 }
                 .buttonStyle(.gamePress)
             }
-            slot {
-                Button(action: openNational) {
-                    tile("全国", "globe.asia.australia.fill", Color(red: 0.26, green: 0.66, blue: 0.30))
+            if game.canExpandNationally {
+                slot {
+                    Button(action: openNational) {
+                        tile("全国", "globe.asia.australia.fill", Color(red: 0.26, green: 0.66, blue: 0.30))
+                    }
+                    .buttonStyle(.gamePress)
                 }
-                .buttonStyle(.gamePress)
             }
         }
         .padding(.horizontal, 6)
@@ -430,23 +428,17 @@ private struct MapDock: View {
 
 private struct MapSearchView: View {
     @Environment(\.dismiss) private var dismiss
-    let selectFacility: (MapFacility) -> Void
     let focusDistrict: (DistrictKind) -> Void
     @State private var query = ""
     var body: some View {
         NavigationStack {
             List {
-                Section("経営施設") {
-                    ForEach(MapFacility.allCases.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { facility in
-                        Button { selectFacility(facility) } label: { Label(facility.name, systemImage: facility.icon).foregroundStyle(GameTheme.ink) }
-                    }
-                }
                 Section("地区") {
                     ForEach(DistrictKind.allCases.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { kind in
                         Button { focusDistrict(kind) } label: { Label(kind.name, systemImage: kind.symbol).foregroundStyle(GameTheme.ink) }
                     }
                 }
-            }.searchable(text: $query, prompt: "施設・地区を検索").navigationTitle("マップ検索").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            }.searchable(text: $query, prompt: "地区を検索").navigationTitle("地区を探す").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
         }
     }
 }

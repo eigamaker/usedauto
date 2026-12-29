@@ -1,50 +1,59 @@
 import SwiftUI
 
-struct ManagementView: View {
+/// 会社の目標と、いまの到達点。経営の画面とガイドから開く。
+struct GoalsPage: View {
     @EnvironmentObject private var game: GameEngine
-    @State private var showReset = false
+
+    var body: some View {
+        ReportPaper {
+            CompanyScoreCard()
+            MilestonesCard()
+        }
+        .navigationTitle("目標")
+        .onAppear { game.recordGuide(.goals) }
+    }
+}
+
+struct GoalsView: View {
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 15) {
-                    CompanyScoreCard()
-                    MilestonesCard()
-                    CompetitiveBattleCard()
-                    CompetitorsCard()
-                    RecentReportsCard()
-                    Button(role: .destructive) { showReset = true } label: { Label("最初からやり直す", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity) }.buttonStyle(.gameSecondary)
+            GoalsPage()
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
                 }
-                .padding(14)
-            }
-            .background(GameTheme.cream)
-            .navigationTitle("経営本部")
-            .navigationBarTitleDisplayMode(.inline)
-            .confirmationDialog("現在のゲームを終了しますか？", isPresented: $showReset) {
-                Button("最初からやり直す", role: .destructive) { game.resetGame() }
-                Button("キャンセル", role: .cancel) {}
-            }
         }
     }
 }
 
 private struct CompanyScoreCard: View {
     @EnvironmentObject private var game: GameEngine
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) { Text("翠浜ユーズドカー").font(.title3.bold()); Text("経営 \(game.turn + 1)週目").font(.caption).foregroundStyle(.secondary) }
-                Spacer()
-                CapsuleLabel(text: "\(game.endingEvaluation.rank.rawValue)ランク", color: GameTheme.teal, icon: "trophy.fill")
+        let evaluation = game.endingEvaluation
+        VStack(alignment: .leading, spacing: 11) {
+            SectionTitle(title: "10年で会社を大きくする", subtitle: "\(game.maxTurns)週の終わりに、会社のランクが決まります")
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("いま終えた場合").font(.caption).foregroundStyle(.secondary)
+                    Text("\(evaluation.rank.rawValue)ランク・\(evaluation.totalScore)点")
+                        .font(.title2.weight(.black)).foregroundStyle(GameTheme.teal)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("企業価値").font(.caption).foregroundStyle(.secondary)
+                    Text(game.companyValue.currency).font(.headline.weight(.heavy).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
-            Text(game.companyValue.currency).font(.system(size: 32, weight: .black, design: .rounded)).foregroundStyle(GameTheme.ink)
-            Text("現在の企業価値").font(.caption).foregroundStyle(.secondary)
             ProgressView(value: game.progress).tint(GameTheme.teal)
-            HStack {
-                Text("創業").font(.caption)
-                Spacer()
-                Text("現時点 \(game.endingEvaluation.totalScore)点・\(game.endingEvaluation.rank.title)").font(.caption)
-            }
+            Text("\(game.turn)週が終わり、残り\(max(0, game.maxTurns - game.turn))週です。")
+                .font(.caption.bold()).foregroundStyle(GameTheme.navy)
+            Label("現金が−\(GameTuning.StoreCosts.bankruptcyOverdraft.currency)を下回る週が2週続くと、10年を待たずに倒産します。",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.caption.bold()).foregroundStyle(GameTheme.danger)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .gameCard()
     }
@@ -57,7 +66,7 @@ private struct MilestonesCard: View {
         VStack(alignment: .leading, spacing: 13) {
             SectionTitle(
                 title: "経営目標",
-                subtitle: "達成すると報奨や新しい経営機会を獲得"
+                subtitle: "上から順にめざすのがおすすめです"
             )
             HStack(spacing: 18) {
                 Label("達成 \(completedCount)/\(game.milestoneStatuses.count)", systemImage: "checkmark.seal.fill")
@@ -433,7 +442,7 @@ struct GameEndView: View {
                 MetricView(title: "販売実績", value: "\(evaluation.salesScore)/25")
             }
             HStack {
-                MetricView(title: "評判", value: "\(evaluation.reputationScore)/10")
+                MetricView(title: "口コミ", value: "\(evaluation.reputationScore)/10")
                 MetricView(title: "固定客", value: "\(evaluation.customerScore)/10")
                 MetricView(title: "専門店", value: "\(evaluation.specialtyScore)/10")
             }

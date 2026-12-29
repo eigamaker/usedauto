@@ -3776,14 +3776,14 @@ struct Store: Identifiable, Codable, Hashable {
 
     var reviewManagementAdvice: String {
         guard !customerReviews.isEmpty else {
-            return "まだ来店客の評価はありません。最初の接客・査定・価格提示が店舗の評判を作ります"
+            return "まだ来店客の評価はありません。最初の接客・査定・価格提示が店の口コミを作ります"
         }
         let salesPrice = reviewScore(for: .salesPrice)
         let vehicle = reviewScore(for: .vehicle)
         let purchase = reviewScore(for: .purchaseOffer)
         let service = reviewScore(for: .service)
         if let purchase, purchase >= 85, lastProfit < 0 {
-            return "高額買取で買取客の評判は高い一方、利益を圧迫しています。査定・整備体制と買取上限を見直しましょう"
+            return "高額買取で買取客の口コミは良い一方、利益を圧迫しています。査定・整備体制と買取上限を見直しましょう"
         }
         if let salesPrice, salesPrice < 60 {
             return "販売価格への低評価が客足を下げています。価格指数・値引き方針・付加価値のバランスを見直しましょう"
@@ -4019,7 +4019,7 @@ enum PriceWarResponse: String, Codable, CaseIterable, Identifiable, Hashable {
     var detail: String {
         switch self {
         case .counterSale: "期間中は売価を4%下げ、成約率と集客を回復"
-        case .brandDefense: "広告と保証訴求で価格を維持し、評判を上げる"
+        case .brandDefense: "広告と保証訴求で価格を維持し、口コミを上げる"
         }
     }
     var icon: String {
@@ -4368,15 +4368,6 @@ struct SpecialtyBrandProfile: Identifiable, Hashable {
 
     var id: MarketProductKind { productKind }
 
-    var tierName: String {
-        switch recognition {
-        case 80...: "全国指名ブランド"
-        case 60...: "地域トップブランド"
-        case 40...: "専門店として定着"
-        case 20...: "地域で認知"
-        default: "ブランド育成中"
-        }
-    }
 }
 
 /// 認定を受けられる専門店。狙う客・改装の種類・扱う商品をひとまとめにする。
@@ -4539,9 +4530,9 @@ enum BusinessMilestoneID: String, Codable, CaseIterable, Identifiable, Hashable 
         switch self {
         case .salesFoundation: "地域表彰・報奨金250万円"
         case .annualSales100: "銀行の融資上限+1億円"
-        case .districtLeader: "店舗評判と全国認知が上昇"
+        case .districtLeader: "その地区の店の口コミが上昇"
         case .nationalExpansion: "全国事業マップを解放"
-        case .lifetimeSales500: "殿堂表彰・ブランド力上昇"
+        case .lifetimeSales500: "殿堂表彰・全店の口コミが上昇"
         }
     }
     var icon: String {

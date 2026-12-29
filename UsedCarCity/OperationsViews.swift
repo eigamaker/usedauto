@@ -190,6 +190,7 @@ struct InventoryCustomizationSheet: View {
                 Button {
                     let started = game.startWorkshopProject(storeID: storeID, inventoryID: inventoryID,
                                                             kind: kind, grade: preview.grade, fulfillment: preview.fulfillmentMode)
+                    if started { game.recordGuide(.service) }
                     message = started ? "\(kind.name)を\(preview.fulfillmentMode.name)で開始しました。" : "現金、設備、担当者、車両状態をご確認ください。"
                 } label: {
                     Text("\(preview.cost.currency)で\(kind.name)を開始").font(.headline).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
@@ -208,6 +209,13 @@ struct StoreSettingsView: View {
     @State private var draft: Store?
     @State private var confirmClose = false
     @State private var renovationMessage: String?
+
+    /// 客層や車種の絞り込みは、専門店の方針に変えた店だけに出す。ふつうの店が絞ると来店が減る。
+    private var narrowsCustomers: Bool {
+        guard let store = game.stores.first(where: { $0.id == storeID }) else { return false }
+        return !store.certifiedSpecialties.isEmpty
+            || (store.pendingMarketPolicy ?? store.marketPolicy) != StoreMarketPolicy()
+    }
 
     var body: some View {
         NavigationStack {
@@ -232,70 +240,66 @@ struct StoreSettingsView: View {
                                 .background(GameTheme.orange.opacity(0.16))
                                 .clipShape(RoundedRectangle(cornerRadius: 13))
                         }
-                        VStack(alignment: .leading, spacing: 13) {
-                            SectionTitle(title: "店舗方針", subtitle: "保存した変更は次週の来店配分から反映されます")
-                            if store.wrappedValue.pendingMarketPolicy != nil {
-                                Label("次週反映予定の方針があります", systemImage: "clock.arrow.circlepath")
-                                    .font(.caption).foregroundStyle(GameTheme.orange)
-                            }
-                            let pricePercent = Int(((store.wrappedValue.priceIndex - 1) * 100).rounded())
-                            Text(pricePercent == 0 ? "価格指示  相場" : "価格指示  \(pricePercent > 0 ? "＋" : "−")\(abs(pricePercent))%")
-                                .font(.subheadline.bold())
-                            Slider(value: store.priceIndex, in: 0.90...1.10, step: 0.01).tint(GameTheme.teal)
-                            HStack {
-                                Text("−10%").font(.caption).foregroundStyle(.secondary)
-                                Spacer()
-                                Text("相場").font(.caption.bold()).foregroundStyle(GameTheme.teal)
-                                Spacer()
-                                Text("＋10%").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Picker("狙う用途", selection: store.marketPolicy.targetPurpose) {
-                                ForEach(CustomerPurpose.allCases) { Text($0.name).tag($0) }
-                            }.pickerStyle(.menu)
-                            Text("重点車種（最大3車種）").font(.caption.bold())
-                            ForEach(VehicleCategory.allCases) { category in
-                                Button {
-                                    if store.wrappedValue.marketPolicy.priorityCategories.contains(category) {
-                                        store.wrappedValue.marketPolicy.priorityCategories.remove(category)
-                                    } else if store.wrappedValue.marketPolicy.priorityCategories.count < 3 {
-                                        store.wrappedValue.marketPolicy.priorityCategories.insert(category)
-                                    }
-                                } label: {
-                                    Label(category.name, systemImage: store.wrappedValue.marketPolicy.priorityCategories.contains(category) ? "checkmark.circle.fill" : "circle")
+                        if narrowsCustomers {
+                            VStack(alignment: .leading, spacing: 13) {
+                                SectionTitle(title: "専門店の方針", subtitle: "保存した変更は次週の来店配分から反映されます")
+                                if store.wrappedValue.pendingMarketPolicy != nil {
+                                    Label("次週反映予定の方針があります", systemImage: "clock.arrow.circlepath")
+                                        .font(.caption).foregroundStyle(GameTheme.orange)
                                 }
-                                .buttonStyle(.plain)
-                            }
-                            Text("産地ラベル").font(.caption.bold())
-                            HStack(spacing: 12) {
-                                ForEach(VehicleOrigin.allCases) { origin in
+                                Picker("狙う用途", selection: store.marketPolicy.targetPurpose) {
+                                    ForEach(CustomerPurpose.allCases) { Text($0.name).tag($0) }
+                                }.pickerStyle(.menu)
+                                Text("重点車種（最大3車種）").font(.caption.bold())
+                                ForEach(VehicleCategory.allCases) { category in
                                     Button {
-                                        if store.wrappedValue.marketPolicy.priorityOrigins.contains(origin) {
-                                            store.wrappedValue.marketPolicy.priorityOrigins.remove(origin)
-                                        } else {
-                                            store.wrappedValue.marketPolicy.priorityOrigins.insert(origin)
+                                        if store.wrappedValue.marketPolicy.priorityCategories.contains(category) {
+                                            store.wrappedValue.marketPolicy.priorityCategories.remove(category)
+                                        } else if store.wrappedValue.marketPolicy.priorityCategories.count < 3 {
+                                            store.wrappedValue.marketPolicy.priorityCategories.insert(category)
                                         }
                                     } label: {
-                                        Label(origin.name, systemImage: store.wrappedValue.marketPolicy.priorityOrigins.contains(origin) ? "checkmark.circle.fill" : "circle")
+                                        Label(category.name, systemImage: store.wrappedValue.marketPolicy.priorityCategories.contains(category) ? "checkmark.circle.fill" : "circle")
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                Text("産地ラベル").font(.caption.bold())
+                                HStack(spacing: 12) {
+                                    ForEach(VehicleOrigin.allCases) { origin in
+                                        Button {
+                                            if store.wrappedValue.marketPolicy.priorityOrigins.contains(origin) {
+                                                store.wrappedValue.marketPolicy.priorityOrigins.remove(origin)
+                                            } else {
+                                                store.wrappedValue.marketPolicy.priorityOrigins.insert(origin)
+                                            }
+                                        } label: {
+                                            Label(origin.name, systemImage: store.wrappedValue.marketPolicy.priorityOrigins.contains(origin) ? "checkmark.circle.fill" : "circle")
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                Text("受け入れる車両状態").font(.caption.bold())
+                                ForEach(VehicleConditionBand.allCases) { condition in
+                                    Button {
+                                        guard condition != .normal else { return }
+                                        if store.wrappedValue.marketPolicy.acceptedConditions.contains(condition) {
+                                            store.wrappedValue.marketPolicy.acceptedConditions.remove(condition)
+                                        } else {
+                                            store.wrappedValue.marketPolicy.acceptedConditions.insert(condition)
+                                        }
+                                    } label: {
+                                        Label(condition.name, systemImage: store.wrappedValue.marketPolicy.acceptedConditions.contains(condition) ? "checkmark.circle.fill" : "circle")
                                     }
                                     .buttonStyle(.plain)
                                 }
                             }
-                            Text("受け入れる車両状態").font(.caption.bold())
-                            ForEach(VehicleConditionBand.allCases) { condition in
-                                Button {
-                                    guard condition != .normal else { return }
-                                    if store.wrappedValue.marketPolicy.acceptedConditions.contains(condition) {
-                                        store.wrappedValue.marketPolicy.acceptedConditions.remove(condition)
-                                    } else {
-                                        store.wrappedValue.marketPolicy.acceptedConditions.insert(condition)
-                                    }
-                                } label: {
-                                    Label(condition.name, systemImage: store.wrappedValue.marketPolicy.acceptedConditions.contains(condition) ? "checkmark.circle.fill" : "circle")
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            if !store.wrappedValue.facilities.isEmpty {
-                                Divider()
+                            .gameCard()
+                        }
+                        VStack(alignment: .leading, spacing: 13) {
+                            SectionTitle(title: "設備")
+                            if store.wrappedValue.facilities.isEmpty {
+                                Text("追加した設備はありません").font(.caption).foregroundStyle(.secondary)
+                            } else {
                                 ForEach(store.wrappedValue.facilities.sorted(by: { $0.name < $1.name })) { facility in
                                     Label("\(facility.name)・月\(facility.monthlyCost.currency)", systemImage: facility.icon)
                                         .font(.caption.bold()).foregroundStyle(GameTheme.teal)
@@ -306,7 +310,7 @@ struct StoreSettingsView: View {
                             }
                             if !installable.isEmpty {
                                 Divider()
-                                Text("施設を追加（業態と独立）").font(.caption.bold())
+                                Text("設備を追加").font(.caption.bold())
                                 ForEach(installable) { facility in
                                     HStack {
                                         Label("\(facility.name)・\(facility.installationCost.currency)", systemImage: facility.icon)
@@ -322,56 +326,6 @@ struct StoreSettingsView: View {
                                     }
                                 }
                             }
-                        }
-                        .gameCard()
-                        if game.stores.count > 1 {
-                            Button(role: .destructive) { confirmClose = true } label: {
-                                Label("この店舗を撤退・売却する", systemImage: "rectangle.portrait.and.arrow.right")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.gameSecondary)
-                        }
-                        VStack(alignment: .leading, spacing: 13) {
-                            SectionTitle(title: "広告と整備能力", subtitle: "整備担当の工数と設備ベイは独立した制約です")
-                            Text("広告予算  \(store.wrappedValue.advertising.currency)/月").font(.subheadline.bold())
-                            Slider(value: Binding(get: { Double(store.wrappedValue.advertising) }, set: { store.wrappedValue.advertising = Int($0) }), in: 0...500, step: 20).tint(GameTheme.orange)
-                            Text("設定額だけを費用計上し、社員運用中もこの上限に沿って集客します。")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Divider()
-                            Stepper(
-                                "商品化目標品質  \(store.wrappedValue.automaticServiceTargetQuality)",
-                                value: store.automaticServiceTargetQuality,
-                                in: 70...95,
-                                step: 5
-                            )
-                            Picker("ベイ満杯時", selection: store.workshopOverflowPolicy) {
-                                ForEach(WorkshopOverflowPolicy.allCases) { Text($0.name).tag($0) }
-                            }
-                            .pickerStyle(.menu)
-                            HStack {
-                                MetricView(title: "週次工数", value: "\(store.wrappedValue.weeklyWorkshopLabor)")
-                                MetricView(
-                                    title: "ベイ",
-                                    value: "整備\(store.wrappedValue.serviceBays)／カスタム\(store.wrappedValue.customizationBays)"
-                                )
-                                MetricView(title: "進行中", value: "\(store.wrappedValue.inventory.filter { $0.isInWorkshop }.count)台")
-                            }
-                        }
-                        .gameCard()
-                        VStack(alignment: .leading, spacing: 13) {
-                            SectionTitle(title: "店員配置", subtitle: "個人ごとの能力と給与で運営")
-                            HStack {
-                                MetricView(title: "店員", value: "\(store.wrappedValue.staff)名")
-                                MetricView(title: "月額給与", value: store.wrappedValue.employeeMonthlyPayroll.currency)
-                                MetricView(
-                                    title: "担当枠",
-                                    value: "軽10〜20／他5〜10件"
-                                )
-                                MetricView(title: "固定客", value: "\(store.wrappedValue.customers.count)組")
-                            }
-                            Text("採用・担当配置・4能力研修・自動化設定は店舗画面の「店員」で行います。販売・店舗買取・AA入札は軽／コンパクト1工数、その他2工数です。仕入担当は店舗買取と2種類のAAで工数を共有します。")
-                                .font(.caption).foregroundStyle(.secondary)
                         }
                         .gameCard()
                         let upgrades = store.wrappedValue.isOperational && !store.wrappedValue.isRenovating
@@ -414,12 +368,19 @@ struct StoreSettingsView: View {
                                 }
                             }.gameCard()
                         }
+                        if game.stores.count > 1 {
+                            Button(role: .destructive) { confirmClose = true } label: {
+                                Label("この店舗を撤退・売却する", systemImage: "rectangle.portrait.and.arrow.right")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.gameSecondary)
+                        }
                     }
                     .padding(15)
                 }
             }
             .background(GameTheme.cream)
-            .navigationTitle("店舗・運営方針")
+            .navigationTitle("店舗・設備")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("キャンセル") { dismiss() } }

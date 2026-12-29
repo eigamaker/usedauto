@@ -11,7 +11,7 @@ struct PlotDetailView: View {
             ScrollView {
                 if let plot = game.plot(id: plotID) {
                     VStack(spacing: 16) {
-                        GuideInlineCard(showing: [.chooseLocation, .planStore])
+                        GuideInlineCard(showing: [.foundStore])
                         switch plot.occupant {
                         case .player:
                             if let store = game.store(at: plot.id) {
@@ -234,7 +234,7 @@ private struct CompetitorDetailCard: View {
                 MetricView(title: "最近の動き", value: priceWar == nil ? "価格維持" : "価格攻勢", detail: priceWar.map { "残り\($0.remainingWeeks(at: game.turn))週間" })
             }
             if let acquisitionOffer {
-                Label("弱体化により買収交渉が可能：\(acquisitionOffer.cost.currency)。経営本部で実行できます", systemImage: "building.2.crop.circle.fill")
+                Label("弱体化により買収交渉が可能：\(acquisitionOffer.cost.currency)。「経営」の競合分析で実行できます", systemImage: "building.2.crop.circle.fill")
                     .font(.caption.bold()).foregroundStyle(.purple)
             }
         }
@@ -257,7 +257,7 @@ struct StoreDetailCard: View {
             }
             HStack {
                 MetricView(title: "在庫", value: "\(store.inventoryCount) / \(store.type.capacity)台")
-                MetricView(title: "来店客レビュー", value: store.reviewRatingText, detail: "\(store.reviewCount)件")
+                MetricView(title: "口コミ", value: store.reviewRatingText, detail: "\(store.reviewCount)件")
                 MetricView(title: "店員", value: "\(store.staff)名")
             }
             if !store.causes.isEmpty {
