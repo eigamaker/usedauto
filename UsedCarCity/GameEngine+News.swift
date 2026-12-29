@@ -600,7 +600,7 @@ extension GameEngine {
             if profile.vehicleScore >= 80 { return "車両品質への評価が高まっています" }
             if profile.serviceScore < 60 { return "接客や納車後対応への不満が見られます" }
             return "価格と品質の釣り合いはおおむね好評です"
-        } ?? "評判はおおむね安定しています"
+        } ?? "口コミはおおむね安定しています"
         return NewspaperArticle(
             section: "競合レポート",
             headline: "\(competitor.name)、\(direction)",

@@ -169,8 +169,10 @@ struct BidExposure: View {
                 ProgressView(value: Double(reserved), total: Double(max(game.cash, reserved)))
                     .tint(free < 0 ? GameTheme.danger : GameTheme.orange)
                     .accessibilityLabel("手元資金に対する入札額")
-                Text("会場 \(venue.currency) ・ ネット \(online.currency)")
-                    .font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
+                if online > 0 {
+                    Text("会場 \(venue.currency) ・ ネット \(online.currency)")
+                        .font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
+                }
             }
             if free < 0 {
                 Label("現金が\(abs(free).currency)不足します。入札上限と融資余力を確認しましょう。", systemImage: "exclamationmark.triangle.fill")

@@ -8,7 +8,7 @@ struct GridCityMapSurface: View {
     let layer: MapLayer
     let demandCategory: VehicleCategory
     @Binding var selectedPlot: LandPlot?
-    @Binding var selectedFacility: MapFacility?
+    @Binding var showAuction: Bool
     let focusRequest: MapFocusRequest?
     let controlFrames: [CGRect]
     let isExpanded: Bool
@@ -37,7 +37,7 @@ struct GridCityMapSurface: View {
                 controlFrames: controlFrames,
                 onZoomStepChanged: { zoomStep = $0 },
                 onSelectPlot: select,
-                onSelectFacility: { selectedFacility = $0 }
+                onSelectAuction: { showAuction = true }
             )
             .ignoresSafeArea()
 
@@ -180,13 +180,13 @@ private struct GridSceneRepresentable: UIViewRepresentable {
     let controlFrames: [CGRect]
     let onZoomStepChanged: (Int) -> Void
     let onSelectPlot: (Int) -> Void
-    let onSelectFacility: (MapFacility) -> Void
+    let onSelectAuction: () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             onZoomStepChanged: onZoomStepChanged,
             onSelectPlot: onSelectPlot,
-            onSelectFacility: onSelectFacility
+            onSelectAuction: onSelectAuction
         )
     }
 
@@ -213,7 +213,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
     func updateUIView(_ sceneView: SCNView, context: Context) {
         context.coordinator.onZoomStepChanged = onZoomStepChanged
         context.coordinator.onSelectPlot = onSelectPlot
-        context.coordinator.onSelectFacility = onSelectFacility
+        context.coordinator.onSelectAuction = onSelectAuction
         guard let controller = context.coordinator.controller else { return }
         controller.setSuspended(suspended, selectedPlotID: selectedPlotID)
         // Coalesce model changes behind a sheet. The first visible update
@@ -258,7 +258,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         var controller: GridCitySceneController?
         var onZoomStepChanged: (Int) -> Void
         var onSelectPlot: (Int) -> Void
-        var onSelectFacility: (MapFacility) -> Void
+        var onSelectAuction: () -> Void
         var lastCameraCommandID: UUID?
         var lastFocusRequestID: UUID?
         private var pinchStartFactor: CGFloat = 1
@@ -292,11 +292,11 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         init(
             onZoomStepChanged: @escaping (Int) -> Void,
             onSelectPlot: @escaping (Int) -> Void,
-            onSelectFacility: @escaping (MapFacility) -> Void
+            onSelectAuction: @escaping () -> Void
         ) {
             self.onZoomStepChanged = onZoomStepChanged
             self.onSelectPlot = onSelectPlot
-            self.onSelectFacility = onSelectFacility
+            self.onSelectAuction = onSelectAuction
         }
 
         func installGestures(on view: SCNView) {
@@ -335,7 +335,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
                   let selection = controller?.selection(at: gesture.location(in: view)) else { return }
             switch selection {
             case .plot(let plotID): onSelectPlot(plotID)
-            case .facility(let facility): onSelectFacility(facility)
+            case .auction: onSelectAuction()
             }
         }
 
@@ -383,7 +383,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
 @MainActor
 private enum GridSceneSelection {
     case plot(Int)
-    case facility(MapFacility)
+    case auction
 }
 
 @MainActor
@@ -405,14 +405,14 @@ private final class GridCitySceneController {
         didSet { labelMode = nil }
     }
     private var interactionPlotIDs: [ObjectIdentifier: Int] = [:]
-    private var interactionFacilities: [ObjectIdentifier: MapFacility] = [:]
+    private var auctionTargets: Set<ObjectIdentifier> = []
     private static let selectionMask = 1 << 5
     private var visibleLabels: [SCNNode] = []
     private var isSuspended = false
     private lazy var contentBounds = map.cameraContentBounds
     private lazy var parcelsByID = Dictionary(uniqueKeysWithValues: map.parcels.map { ($0.id, $0) })
     private lazy var occupiedCells = Set(map.parcels.flatMap { $0.rect.cells })
-    private var facilityNodes: [MapFacility: SCNNode] = [:]
+    private var auctionMarkerNode: SCNNode?
     private var assetLODNodes: [ObjectIdentifier: (near: SCNNode, props: SCNNode)] = [:]
     private var appliedAssetLODVisibility: CityAssetLODVisibility?
 
@@ -559,7 +559,7 @@ private final class GridCitySceneController {
             guard let plane = label.geometry as? SCNPlane else { continue }
             let target: GridSceneSelection
             if let id = interactionPlotIDs[ObjectIdentifier(label)] { target = .plot(id) }
-            else if let facility = interactionFacilities[ObjectIdentifier(label)] { target = .facility(facility) }
+            else if auctionTargets.contains(ObjectIdentifier(label)) { target = .auction }
             else { continue }
             let center = view.projectPoint(label.presentation.worldPosition)
             let factor = pointsPerUnit * CGFloat(label.scale.x)
@@ -586,9 +586,7 @@ private final class GridCitySceneController {
         for hit in hits {
             var node: SCNNode? = hit.node
             while let current = node {
-                if let facility = interactionFacilities[ObjectIdentifier(current)] {
-                    return .facility(facility)
-                }
+                if auctionTargets.contains(ObjectIdentifier(current)) { return .auction }
                 if let plotID = interactionPlotIDs[ObjectIdentifier(current)] {
                     return .plot(plotID)
                 }
@@ -695,7 +693,7 @@ private final class GridCitySceneController {
         CityLandscape().buildOutskirts(of: map, in: scene.rootNode)
         buildMovingTraffic()
         buildCloudShadows()
-        buildFacilityMarkers()
+        buildAuctionMarker()
         buildDistrictLabels()
         buildGridNode()
         buildLighting()
@@ -1720,51 +1718,48 @@ private final class GridCitySceneController {
         scene.rootNode.addChildNode(node)
     }
 
-    private func buildFacilityMarkers() {
-        for facility in MapFacility.allCases {
-            let coordinate = facilityGridCoordinate(facility)
-            let center = map.metrics.worldCenter(of: coordinate, mapSize: map.size)
-            let root = SCNNode()
-            root.position = SCNVector3(center.x, GridSceneElevation.pavementSurface, center.z)
-            root.name = "facility:\(facility.rawValue)"
-            interactionFacilities[ObjectIdentifier(root)] = facility
+    /// The auction marker sits on a named anchor of the authored map, not on
+    /// a renderer-owned coordinate or an occupied parcel.
+    private func buildAuctionMarker() {
+        guard let coordinate = map.coordinate(for: .auction) else { return }
+        let color = UIColor(red: 0.34, green: 0.27, blue: 0.72, alpha: 1)
+        let center = map.metrics.worldCenter(of: coordinate, mapSize: map.size)
+        let root = SCNNode()
+        root.position = SCNVector3(center.x, GridSceneElevation.pavementSurface, center.z)
+        root.name = "facility:auction"
+        auctionTargets.insert(ObjectIdentifier(root))
 
-            let plinthGeometry = SCNCylinder(radius: 3.4, height: 0.8)
-            plinthGeometry.radialSegmentCount = 14
-            plinthGeometry.firstMaterial = material(color: UIColor(white: 0.90, alpha: 1))
-            let plinth = SCNNode(geometry: plinthGeometry)
-            plinth.position.y = 0.4
-            root.addChildNode(plinth)
+        let plinthGeometry = SCNCylinder(radius: 3.4, height: 0.8)
+        plinthGeometry.radialSegmentCount = 14
+        plinthGeometry.firstMaterial = material(color: UIColor(white: 0.90, alpha: 1))
+        let plinth = SCNNode(geometry: plinthGeometry)
+        plinth.position.y = 0.4
+        root.addChildNode(plinth)
 
-            let poleGeometry = SCNCylinder(radius: 0.7, height: 12)
-            poleGeometry.radialSegmentCount = 8
-            poleGeometry.firstMaterial = material(color: UIColor(white: 0.96, alpha: 1))
-            let pole = SCNNode(geometry: poleGeometry)
-            pole.position.y = 6.4
-            root.addChildNode(pole)
+        let poleGeometry = SCNCylinder(radius: 0.7, height: 12)
+        poleGeometry.radialSegmentCount = 8
+        poleGeometry.firstMaterial = material(color: UIColor(white: 0.96, alpha: 1))
+        let pole = SCNNode(geometry: poleGeometry)
+        pole.position.y = 6.4
+        root.addChildNode(pole)
 
-            let badgeGeometry = SCNBox(width: 7.6, height: 7.6, length: 7.6, chamferRadius: 1.8)
-            let badgeMaterial = material(color: facilityColor(facility))
-            badgeMaterial.emission.contents = facilityColor(facility).withAlphaComponent(0.22)
-            badgeGeometry.firstMaterial = badgeMaterial
-            let badge = SCNNode(geometry: badgeGeometry)
-            badge.position.y = 14.5
-            root.addChildNode(badge)
+        let badgeGeometry = SCNBox(width: 7.6, height: 7.6, length: 7.6, chamferRadius: 1.8)
+        let badgeMaterial = material(color: color)
+        badgeMaterial.emission.contents = color.withAlphaComponent(0.22)
+        badgeGeometry.firstMaterial = badgeMaterial
+        let badge = SCNNode(geometry: badgeGeometry)
+        badge.position.y = 14.5
+        root.addChildNode(badge)
 
-            let label = makeSemanticMapLabel(
-                text: facility == .auction ? "オークション会場" : facility.name,
-                iconName: facility.icon,
-                color: facilityColor(facility)
-            )
-            if facility == .auction { label.renderingOrder = 150 }
-            label.position.y = 25
-            interactionFacilities[ObjectIdentifier(label)] = facility
-            root.addChildNode(label)
+        let label = makeSemanticMapLabel(text: "オークション会場", iconName: "car.2.fill", color: color)
+        label.renderingOrder = 150
+        label.position.y = 25
+        auctionTargets.insert(ObjectIdentifier(label))
+        root.addChildNode(label)
 
-            for part in [plinth, pole, badge] { part.categoryBitMask |= Self.selectionMask }
-            facilityNodes[facility] = root
-            scene.rootNode.addChildNode(root)
-        }
+        for part in [plinth, pole, badge] { part.categoryBitMask |= Self.selectionMask }
+        auctionMarkerNode = root
+        scene.rootNode.addChildNode(root)
     }
 
     private func buildGridNode() {
@@ -2166,10 +2161,7 @@ private final class GridCitySceneController {
             }
         }
         for root in foundingMarkerNodes.values { include(root) }
-        for (facility, root) in facilityNodes {
-            root.isHidden = wide && !facility.isPrimary
-            include(root, visible: !root.isHidden)
-        }
+        if let auctionMarkerNode { include(auctionMarkerNode) }
         for root in competitorLabelNodes.values {
             include(root, visible: !wide || isCompetitionLayer, priority: isCompetitionLayer ? 155 : 110)
         }
@@ -2387,24 +2379,6 @@ private final class GridCitySceneController {
         assetLODNodes[ObjectIdentifier(root)] = nil
         root.enumerateChildNodes { node, _ in
             self.assetLODNodes[ObjectIdentifier(node)] = nil
-        }
-    }
-
-    private func facilityGridCoordinate(_ facility: MapFacility) -> GridCoordinate {
-        // Facility markers are named anchors in the authored map definition,
-        // not renderer-owned coordinates or occupied parcels.
-        map.coordinate(for: facility.gridAnchorID)
-            ?? GridCoordinate(column: map.size.columns / 2, row: map.size.rows / 2)
-    }
-
-    private func facilityColor(_ facility: MapFacility) -> UIColor {
-        switch facility {
-        case .auction: UIColor(red: 0.34, green: 0.27, blue: 0.72, alpha: 1)
-        case .bank: UIColor(red: 0.18, green: 0.45, blue: 0.76, alpha: 1)
-        case .realEstate: UIColor(red: 0.24, green: 0.62, blue: 0.34, alpha: 1)
-        case .workshop: UIColor(red: 0.43, green: 0.46, blue: 0.48, alpha: 1)
-        case .advertising: UIColor(red: 0.91, green: 0.45, blue: 0.16, alpha: 1)
-        case .recruiting: UIColor(red: 0.58, green: 0.30, blue: 0.67, alpha: 1)
         }
     }
 

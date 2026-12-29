@@ -271,6 +271,8 @@ enum GameTuning {
         /// 開始時の現金と借入。創業店を建てても仕入れの資金が残る額なので、建設費を変えるときは合わせて見直す。
         static let startingCash = 7_700
         static let startingDebt = 3_000
+        /// 現金がこの額より大きく不足する週が2週続くと倒産する。
+        static let bankruptcyOverdraft = 2_000
         /// 改装費は建設費の差で決まるので、3種類の差を変えると大型化の費用も変わる。
         static let buildCost = (small: 3600, standard: 6400, roadside: 11000)
         static let monthlyFixedCost = (small: 105, standard: 125, roadside: 410)
@@ -474,5 +476,17 @@ enum GameTuning {
         static let maximumExtraStockPerCategory = 2
         /// この金額より高い車は、資金を寝かせる分だけ優先度を下げる。
         static let affordableUnitCost = 280.0
+    }
+
+    /// 場面が来た時だけ出すガイドの条件。
+    enum Guide {
+        /// この週数を過ぎた在庫を、売れ残りとして案内する。
+        static let agedStockWeeks = 8
+        /// 週の終わりに社長の工数がこれ以上残ると「余った週」、これ以下だと「足りない週」。
+        static let idleOwnerEffort = 10
+        static let busyOwnerEffort = 1
+        static let ownerWeeksInARow = 2
+        /// 成長戦略を案内するまでに、続けて黒字にする月数。
+        static let profitableMonths = 3
     }
 }

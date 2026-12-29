@@ -84,7 +84,7 @@ struct OnboardingView: View {
                         Text("案内役　\(GuideCharacter.nao.name)")
                             .font(.caption.weight(.heavy))
                             .foregroundStyle(GameTheme.ink)
-                        Text("土地選び・仕入れ・販売・委任・PLの読み方まで案内します")
+                        Text("仕入れ、整備、販売、週報を一緒に練習します")
                             .font(.caption2)
                             .foregroundStyle(GameTheme.ink.opacity(0.7))
                     }
@@ -107,6 +107,7 @@ struct OnboardingView: View {
             GuideIntroView { mode in
                 game.startNewGame()
                 game.beginGuide(mode: mode)
+                if mode != .off { GuideDisplayDefaults.showCard() }
             }
         }
     }

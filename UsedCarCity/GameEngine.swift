@@ -89,6 +89,8 @@ final class GameEngine: ObservableObject {
     @Published var tutorialPlotID: Int?
     /// ガイド（浜岡ナオ）のレッスン進行。案内は助言のみで、操作を禁止しません。
     @Published var guide = GuideProgress.dismissed
+    /// 直前に終えた案内。画面の中で「次は地図で」と知らせるためだけに使い、保存しません。
+    var lastFinishedGuideLesson: GuideLessonID?
     /// ガイドから店舗画面の特定タブへ誘導するためのリクエスト。
     @Published var guideStorePanelRequest: GuideStorePanel?
     @Published var unlockedFeatures: Set<String> = ["仕入", "価格設定", "出店"]
@@ -236,7 +238,7 @@ final class GameEngine: ObservableObject {
 
     /// 車検を通さず買い替えると決めた客。同じ週の処理の中で、翌週の来店に変わる。
     var replacementCustomers: [UUID: [ServiceCustomer]] = [:]
-    private static let saveKey = "UsedCarCity.save.v63"
+    private static let saveKey = "UsedCarCity.save.v64"
     // All instances use the same slot. Serialise writes and deletion. Cancel
     // superseded jobs that have not started. A running job completes first.
     private static let saveQueue = DispatchQueue(label: "UsedCarCity.save", qos: .utility)
@@ -314,7 +316,7 @@ final class GameEngine: ObservableObject {
             }
         } else if CommandLine.arguments.contains("-demo-tutorial"), !hasStarted {
             startNewGame()
-        } else if (CommandLine.arguments.contains("-demo-map") || CommandLine.arguments.contains("-demo-map-zoom") || CommandLine.arguments.contains("-demo-store") || CommandLine.arguments.contains("-demo-team") || CommandLine.arguments.contains("-demo-finance") || CommandLine.arguments.contains("-demo-proposal") || CommandLine.arguments.contains("-demo-catalog") || CommandLine.arguments.contains("-demo-auction") || CommandLine.arguments.contains("-demo-workshop") || CommandLine.arguments.contains("-demo-hq") || CommandLine.arguments.contains("-demo-goals") || CommandLine.arguments.contains("-demo-ending") || CommandLine.arguments.contains("-demo-competition") || CommandLine.arguments.contains("-demo-construction") || CommandLine.arguments.contains("-demo-national") || CommandLine.arguments.contains("-demo-managers") || CommandLine.arguments.contains("-demo-specialty") || CommandLine.arguments.contains("-demo-customers")) && !hasStarted {
+        } else if (CommandLine.arguments.contains("-demo-map") || CommandLine.arguments.contains("-demo-map-zoom") || CommandLine.arguments.contains("-demo-store") || CommandLine.arguments.contains("-demo-team") || CommandLine.arguments.contains("-demo-finance") || CommandLine.arguments.contains("-demo-proposal") || CommandLine.arguments.contains("-demo-catalog") || CommandLine.arguments.contains("-demo-auction") || CommandLine.arguments.contains("-demo-hq") || CommandLine.arguments.contains("-demo-goals") || CommandLine.arguments.contains("-demo-ending") || CommandLine.arguments.contains("-demo-competition") || CommandLine.arguments.contains("-demo-construction") || CommandLine.arguments.contains("-demo-national") || CommandLine.arguments.contains("-demo-managers") || CommandLine.arguments.contains("-demo-specialty") || CommandLine.arguments.contains("-demo-customers")) && !hasStarted {
             prepareDemoCompany()
         }
         if CommandLine.arguments.contains("-demo-goals") {
@@ -675,7 +677,7 @@ final class GameEngine: ObservableObject {
 
     // MARK: - ガイド（浜岡ナオ）
 
-    /// いま案内中のレッスン。案内オフ、または全レッスン修了なら nil。
+    /// いま案内中のレッスン。案内オフ、次の場面を待っている間、全レッスン修了なら nil。
     var currentGuideLesson: GuideLesson? {
         guard guide.mode != .off else { return nil }
         return guide.currentLesson
@@ -683,40 +685,30 @@ final class GameEngine: ObservableObject {
 
     var isGuideRunning: Bool { currentGuideLesson != nil }
 
-    /// 開始時の確認で選んだモードで案内を始めます。
+    /// 選んだモードで案内を最初から始めます。開店など、状態から分かる達成済みの回は飛ばします。
     func beginGuide(mode: GuideMode) {
-        var progress = GuideProgress(mode: mode)
-        progress.hasChosenMode = true
-        progress.currentLessonID = GuideCurriculum.lessons(for: mode).first?.id
-        progress.speechPage = 0
-        guide = progress
-        refreshGuideProgress()
+        lastFinishedGuideLesson = nil
+        guide = GuideProgress(mode: mode)
         save()
     }
 
-    /// 途中から案内を呼び戻します。達成済みのレッスンは自動で読み飛ばします。
-    func restartGuide(mode: GuideMode = .full) {
-        beginGuide(mode: mode)
-    }
-
-    /// 指定した章の先頭から読み直します。
-    func replayGuideChapter(_ chapter: GuideChapter) {
-        guard guide.mode != .off else { return }
-        guard let first = guide.lessons.first(where: { $0.chapter == chapter }) else { return }
-        guide.completedLessons.remove(first.id)
-        guide.currentLessonID = first.id
-        guide.speechPage = 0
-        save()
-    }
-
-    /// ふきだしを次のページへ。最終ページなら「確認済み」として次のレッスンへ進みます。
-    func advanceGuide() {
-        guard let lesson = currentGuideLesson else { return }
-        if guide.speechPage + 1 < lesson.speech.count {
-            guide.speechPage += 1
-            return
+    /// 設定で案内の量を変えます。終えた回はそのまま引き継ぎます。
+    func setGuideMode(_ mode: GuideMode) {
+        guard guide.mode != mode else { return }
+        var progress = guide
+        progress.mode = mode
+        if !progress.lessons.contains(where: { $0.id == progress.currentLessonID }) {
+            progress.currentLessonID = nil
+            progress.speechPage = 0
         }
-        acknowledgeGuide(lesson.id)
+        guide = progress
+        save()
+    }
+
+    /// ふきだしを次のページへ。
+    func advanceGuide() {
+        guard let lesson = currentGuideLesson, guide.speechPage + 1 < lesson.speech.count else { return }
+        guide.speechPage += 1
     }
 
     func rewindGuide() {
@@ -724,32 +716,24 @@ final class GameEngine: ObservableObject {
         guide.speechPage -= 1
     }
 
-    /// レッスンの達成条件が「確認」のものを満たしたことを記録します。
-    /// 画面を開いた・商談したなど、状態から判定できない達成に使います。
-    func acknowledgeGuide(_ id: GuideLessonID) {
-        guard guide.mode != .off else { return }
-        guard !guide.acknowledgedLessons.contains(id) else {
-            refreshGuideProgress()
-            return
-        }
-        guide.acknowledgedLessons.insert(id)
-        refreshGuideProgress()
-        save()
+    /// 画面を見た、入札したなど、ゲームの状態からは分からない達成を伝えます。
+    /// 案内中のレッスンだけを進めます。先に操作していても、説明は飛ばしません。
+    func recordGuide(_ id: GuideLessonID) {
+        guard currentGuideLesson?.id == id else { return }
+        completeCurrentGuideLesson()
     }
 
     /// 現在のレッスンだけを飛ばします。
     func skipCurrentGuideLesson() {
-        guard let lesson = currentGuideLesson else { return }
-        guide.completedLessons.insert(lesson.id)
-        guide.currentLessonID = guide.nextLessonID(after: lesson.id)
-        guide.speechPage = 0
-        save()
+        guard isGuideRunning else { return }
+        completeCurrentGuideLesson()
     }
 
-    /// 案内そのものを終了します（設定からいつでも再開できます）。
-    func stopGuide() {
+    private func completeCurrentGuideLesson() {
+        guard let id = guide.currentLessonID else { return }
+        lastFinishedGuideLesson = id
+        guide.completedLessons.insert(id)
         guide.currentLessonID = nil
-        guide.speechPage = 0
         save()
     }
 
@@ -757,41 +741,81 @@ final class GameEngine: ObservableObject {
         guideStorePanelRequest = panel
     }
 
-    /// 達成済みのレッスンを畳んで、案内位置を最新へ揃えます。
-    func refreshGuideProgress() {
-        guard guide.mode != .off else { return }
-        var safety = 0
-        while let id = guide.currentLessonID, safety < GuideLessonID.allCases.count + 2 {
-            safety += 1
-            guard isGuideGoalSatisfied(id.lesson) else { break }
-            guide.completedLessons.insert(id)
-            let next = guide.nextLessonID(after: id)
-            guide.currentLessonID = next
-            guide.speechPage = 0
+    /// 誘導ボタンの行き先が、もう開ける状態か。
+    func canPerform(_ action: GuideAction) -> Bool {
+        switch action {
+        case .openWeeklyReport: lastReport != nil
+        case .openProfitLossLesson: !monthlyReports.isEmpty
+        case .openStore: !stores.isEmpty
+        case .openGoals, .focusRecommendedPlot, .openGrowthStrategy: true
         }
     }
 
-    private func isGuideGoalSatisfied(_ lesson: GuideLesson) -> Bool {
-        switch lesson.goal {
-        case .acknowledge:
-            return guide.acknowledgedLessons.contains(lesson.id)
-        case .plotSelected:
-            return tutorialPlotID != nil || !stores.isEmpty
-        case .storeOpened:
-            return !stores.isEmpty
-        case .inventoryStocked:
-            return totalInventory > 0
-        case .weekAdvanced:
-            return turn >= 1
-        case .staffAssigned:
+    /// 達成済みのレッスンを畳み、次に案内するレッスンを選びます。
+    func refreshGuideProgress() {
+        guard guide.mode != .off else { return }
+        // 落札車は翌週に届きます。月の損益を待つ間に整備のいる車が来たら、整備を先に案内します。
+        if guide.currentLessonID == .monthlyProfit, monthlyReports.isEmpty,
+           nextGuideLessonID != .monthlyProfit {
+            guide.currentLessonID = nil
+        }
+        while let id = guide.currentLessonID ?? nextGuideLessonID {
+            if guide.currentLessonID != id {
+                guide.currentLessonID = id
+                guide.speechPage = 0
+            }
+            guard isGuideGoalSatisfied(id.lesson.goal) else { return }
+            guide.completedLessons.insert(id)
+            guide.currentLessonID = nil
+        }
+    }
+
+    /// 並び順に、いま出せるものを選びます。場面が来ていない回は後に回します。
+    private var nextGuideLessonID: GuideLessonID? {
+        let remaining = guide.lessons.filter { !guide.completedLessons.contains($0.id) }
+        return remaining.first { lesson in
+            guard let trigger = lesson.trigger else { return true }
+            return isGuideTriggered(trigger)
+        }?.id
+    }
+
+    private func isGuideTriggered(_ trigger: GuideTrigger) -> Bool {
+        switch trigger {
+        case .carNeedsService:
             return stores.contains { store in
-                store.employees.contains { $0.assignment != .unassigned }
+                store.inventory.contains { car in
+                    [WorkshopProjectKind.basicService, .repair].contains {
+                        workshopProjectPreview(storeID: store.id, inventoryID: car.id, kind: $0) != nil
+                    }
+                }
             }
-        case .automationEnabled:
-            return stores.contains {
-                $0.salesControlMode == .employee || $0.procurementControlMode == .employee
-                    || $0.serviceControlMode == .employee
-            }
+        case .agedStock:
+            return stores.contains { hasAgedStock($0) }
+        case .idleOwner:
+            return guide.idleWeeks >= GameTuning.Guide.ownerWeeksInARow && totalInventory > 0
+        case .busyOwner:
+            return guide.busyWeeks >= GameTuning.Guide.ownerWeeksInARow || stores.count > 1
+        case .steadyProfit:
+            let months = monthlyReports.prefix(GameTuning.Guide.profitableMonths)
+            return careerStatistics.completedMilestones.contains(.salesFoundation)
+                && months.count == GameTuning.Guide.profitableMonths
+                && months.allSatisfy { $0.operatingProfit > 0 }
+        }
+    }
+
+    func hasAgedStock(_ store: Store) -> Bool {
+        store.inventory.contains {
+            $0.count > 0 && !$0.isInWorkshop && !$0.isReserved
+                && inventoryAgeWeeks(for: $0) >= GameTuning.Guide.agedStockWeeks
+        }
+    }
+
+    private func isGuideGoalSatisfied(_ goal: GuideGoal) -> Bool {
+        switch goal {
+        case .action: false
+        case .storeOpened: !stores.isEmpty
+        case .inventoryStocked: totalInventory > 0
+        case .salesStaffHired: stores.contains { $0.employees.contains { $0.assignment == .sales } }
         }
     }
 

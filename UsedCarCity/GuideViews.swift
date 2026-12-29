@@ -15,6 +15,12 @@ enum GuideDisplayDefaults {
     static let unsetOrigin = -1.0
     static let cardWidth = 344.0
 
+    /// 案内を頼まれた時に、前のゲームで隠したカードを出し直します。
+    static func showCard() {
+        UserDefaults.standard.set(true, forKey: visibleKey)
+        UserDefaults.standard.set(false, forKey: minimizedKey)
+    }
+
     static func resetPosition() {
         UserDefaults.standard.set(unsetOrigin, forKey: originXKey)
         UserDefaults.standard.set(unsetOrigin, forKey: originYKey)
@@ -158,7 +164,7 @@ struct GuideFloatingPanel: View {
                 Text(GuideCharacter.nao.name)
                     .font(.caption.bold())
                     .foregroundStyle(GameTheme.ink.opacity(contentOpacity))
-                Text("\(lesson.chapter.shortTitle)・STEP \(game.guide.stepNumber)/\(game.guide.totalSteps)")
+                Text("\(lesson.chapter.title)・STEP \(game.guide.stepNumber)/\(game.guide.totalSteps)")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(GameTheme.teal.opacity(contentOpacity))
             }
@@ -261,6 +267,7 @@ struct GuideToggleButton: View {
         }
         .buttonStyle(.plain)
         .opacity(game.isGuideRunning ? 1 : 0.55)
+        .disabled(!game.isGuideRunning)
         .accessibilityLabel(isVisible ? "ガイドを隠す" : "ガイドを表示")
     }
 }
@@ -272,10 +279,13 @@ struct GuideToggleButton: View {
 struct GuideInlineCard: View {
     @EnvironmentObject private var game: GameEngine
     let showing: [GuideLessonID]
-    var perform: ((GuideAction) -> Void)? = nil
+    /// してもらうことだけを1行で見せます。操作する場所が隠れないようにするためです。
+    var isCompact = false
 
     var body: some View {
-        if let lesson = game.currentGuideLesson, showing.contains(lesson.id) {
+        if let lesson = game.currentGuideLesson, isCompact, showing.contains(lesson.id) {
+            note(lesson.objective, expression: lesson.expression)
+        } else if let lesson = game.currentGuideLesson, showing.contains(lesson.id) {
             VStack(spacing: 0) {
                 HStack(spacing: 9) {
                     GuideAvatarView(expression: lesson.expression, size: 34)
@@ -283,14 +293,14 @@ struct GuideInlineCard: View {
                         Text(GuideCharacter.nao.shortName)
                             .font(.caption.bold())
                             .foregroundStyle(GameTheme.ink)
-                        Text("\(lesson.chapter.shortTitle)・STEP \(game.guide.stepNumber)/\(game.guide.totalSteps)")
+                        Text("\(lesson.chapter.title)・STEP \(game.guide.stepNumber)/\(game.guide.totalSteps)")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(GameTheme.teal)
                     }
                     Spacer()
                 }
                 .padding(.bottom, 8)
-                GuideMessageBody(lesson: lesson, showsActionButton: perform != nil, perform: perform ?? { _ in })
+                GuideMessageBody(lesson: lesson, showsActionButton: false, perform: { _ in })
             }
             .padding(13)
             .background(GameTheme.mint.opacity(0.22))
@@ -299,7 +309,25 @@ struct GuideInlineCard: View {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .stroke(GameTheme.teal.opacity(0.4), lineWidth: 1.2)
             }
+        } else if let lesson = game.currentGuideLesson, !isCompact,
+                  let finished = game.lastFinishedGuideLesson, showing.contains(finished) {
+            // この画面の回が終わった後、続きがどこで出るかを知らせます。
+            note("次の案内は「\(lesson.title)」です。地図に戻ると出ます。", expression: .smile)
         }
+    }
+
+    private func note(_ text: String, expression: GuideExpression) -> some View {
+        HStack(spacing: 9) {
+            GuideAvatarView(expression: expression, size: 30)
+            Text(text)
+                .font(.caption.bold())
+                .foregroundStyle(GameTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(GameTheme.mint.opacity(0.22))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -315,7 +343,6 @@ struct GuideMessageBody: View {
 
     private var page: Int { min(game.guide.speechPage, max(0, lesson.speech.count - 1)) }
     private var isLastPage: Bool { page >= lesson.speech.count - 1 }
-    private var waitsForPlayerAction: Bool { isLastPage && lesson.goal != .acknowledge }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -343,8 +370,8 @@ struct GuideMessageBody: View {
                 .opacity(contentOpacity)
             }
 
-            if let objective = lesson.objective, waitsForPlayerAction {
-                Label(objective, systemImage: "target")
+            if isLastPage {
+                Label(lesson.objective, systemImage: "target")
                     .font(.caption.bold())
                     .foregroundStyle(GameTheme.orange.opacity(contentOpacity))
                     .fixedSize(horizontal: false, vertical: true)
@@ -357,9 +384,9 @@ struct GuideMessageBody: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if let action = lesson.action, showsActionButton, isLastPage {
-                Button { perform(action) } label: {
-                    Label(action.title, systemImage: action.icon)
+            if showsActionButton, isLastPage || lesson.id == .monthlyProfit, game.canPerform(lesson.action) {
+                Button { perform(lesson.action) } label: {
+                    Label(lesson.action.title, systemImage: lesson.action.icon)
                         .font(.caption.bold())
                         .frame(maxWidth: .infinity)
                 }
@@ -374,12 +401,12 @@ struct GuideMessageBody: View {
                         .buttonStyle(.gameSecondary)
                         .tint(GameTheme.navy)
                 }
-                if waitsForPlayerAction {
+                if isLastPage {
                     Text("この操作が終わると自動で次へ進みます")
                         .font(.caption2)
                         .foregroundStyle(GameTheme.ink.opacity(0.5 * contentOpacity))
                     Spacer(minLength: 0)
-                    Button("スキップ") { game.skipCurrentGuideLesson() }
+                    Button(lesson.skipTitle) { game.skipCurrentGuideLesson() }
                         .font(.caption2.bold())
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
@@ -388,7 +415,7 @@ struct GuideMessageBody: View {
                     Button {
                         withAnimation(.easeInOut(duration: 0.18)) { game.advanceGuide() }
                     } label: {
-                        Label(isLastPage ? "わかりました" : "次へ", systemImage: "chevron.right")
+                        Label("次へ", systemImage: "chevron.right")
                             .font(.caption.bold())
                     }
                     .buttonStyle(.gamePrimary)
@@ -432,7 +459,7 @@ struct GuideIntroView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("「はじめまして。中古車店の立ち上げを担当する、翠浜商工会の浜岡です。」")
                             .font(.callout.weight(.medium))
-                        Text("「土地選び、出店、仕入れ、販売の商談、店員への委任、そしてPLの読み方まで。ご案内はいかがしましょう？」")
+                        Text("「最初の1か月は、仕入れ、整備、販売、週報を一緒に練習しましょう。人を雇う話や店を広げる話は、その時が来たらお伝えします。」")
                             .font(.callout.weight(.medium))
                     }
                     .foregroundStyle(GameTheme.ink)
@@ -541,7 +568,7 @@ struct GuideSettingsSection: View {
                     Text(GuideCharacter.nao.name).font(.subheadline.bold())
                     Text(game.isGuideRunning
                          ? "案内中：\(game.currentGuideLesson?.title ?? "")"
-                         : (game.guide.mode == .off ? "案内オフ" : "全レッスン修了"))
+                         : game.guide.mode == .off ? "案内オフ" : game.guide.isFinished ? "全\(game.guide.totalSteps)回を修了" : "次の場面が来たらお知らせします")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -567,7 +594,10 @@ struct GuideSettingsSection: View {
 
             Picker("案内モード", selection: Binding(
                 get: { game.guide.mode },
-                set: { game.restartGuide(mode: $0) }
+                set: { mode in
+                    game.setGuideMode(mode)
+                    if mode != .off { GuideDisplayDefaults.showCard() }
+                }
             )) {
                 ForEach(GuideMode.allCases) { mode in
                     Text(mode.title).tag(mode)
@@ -576,30 +606,51 @@ struct GuideSettingsSection: View {
 
             if game.guide.mode != .off {
                 Button {
-                    game.restartGuide(mode: game.guide.mode)
+                    game.beginGuide(mode: game.guide.mode)
+                    GuideDisplayDefaults.showCard()
                     isVisible = true
                     isMinimized = false
                 } label: {
                     Label("チュートリアルを最初から", systemImage: "play.circle")
                 }
-                Menu {
-                    ForEach(GuideChapter.allCases) { chapter in
-                        Button(chapter.title) { game.replayGuideChapter(chapter) }
-                    }
-                } label: {
-                    Label("章を選んで復習", systemImage: "book.fill")
-                }
-                if game.isGuideRunning {
-                    Button(role: .destructive) { game.stopGuide() } label: {
-                        Label("今回の案内を終了", systemImage: "stop.circle")
-                    }
-                }
+            }
+            NavigationLink {
+                GuideArchiveView()
+            } label: {
+                Label("案内を読み返す", systemImage: "book.fill")
             }
         } header: {
             Text("ガイド")
         } footer: {
-            Text("\(GuideCharacter.nao.tagline)\nチュートリアルをやり直しても、すでに達成済みの内容は自動でスキップされます。")
+            Text("\(GuideCharacter.nao.tagline)\nチュートリアルをやり直しても、開店や最初の仕入れなど、済んだ回は飛ばします。")
         }
+    }
+}
+
+/// 12回の案内を、進み具合に関係なく読み返す一覧。
+private struct GuideArchiveView: View {
+    var body: some View {
+        List {
+            ForEach(GuideChapter.allCases) { chapter in
+                Section(chapter.title) {
+                    ForEach(GuideCurriculum.all.filter { $0.chapter == chapter }) { lesson in
+                        DisclosureGroup(lesson.title) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(lesson.speech, id: \.self) { Text($0) }
+                                if let tip = lesson.tip {
+                                    Label(tip, systemImage: "lightbulb.fill").foregroundStyle(.secondary)
+                                }
+                            }
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(.subheadline.bold())
+                    }
+                }
+            }
+        }
+        .navigationTitle("案内を読み返す")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -628,9 +679,9 @@ struct GuideProfitLossLessonView: View {
                     speechCard
                     structureCard
                     numbersCard
+                    breakEvenCard
                     diagnosisCard
                     Button {
-                        game.acknowledgeGuide(.readProfitLoss)
                         dismiss()
                     } label: {
                         Label("読み方を理解した", systemImage: "checkmark.seal.fill")
@@ -644,12 +695,13 @@ struct GuideProfitLossLessonView: View {
                 .padding(15)
             }
             .background(GameTheme.cream)
-            .navigationTitle("PLの読み方")
+            .navigationTitle("月の損益")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
             }
         }
+        .onDisappear { game.recordGuide(.monthlyProfit) }
     }
 
     private var speechCard: some View {
@@ -717,6 +769,42 @@ struct GuideProfitLossLessonView: View {
             )
         }
         .gameCard()
+    }
+
+    /// 1か月の経費を、何台分の粗利で払えるか。
+    @ViewBuilder private var breakEvenCard: some View {
+        if let month {
+            VStack(alignment: .leading, spacing: 9) {
+                SectionTitle(title: "何台売れば黒字か", subtitle: "\(month.month)月の数字で計算しています")
+                if month.sales > 0, grossProfit > 0 {
+                    let needed = (operatingExpenses * month.sales + grossProfit - 1) / grossProfit
+                    HStack {
+                        MetricView(title: "1か月の経費", value: operatingExpenses.currency)
+                        MetricView(title: "1台の粗利", value: (grossProfit / month.sales).currency)
+                        MetricView(title: "必要な台数", value: "\(needed)台", tint: GameTheme.teal)
+                    }
+                    Text(month.sales >= needed
+                         ? "\(month.sales)台売れたので、経費を払えました。"
+                         : "\(month.sales)台では、あと\(needed - month.sales)台分の粗利が足りませんでした。")
+                        .font(.subheadline.bold()).foregroundStyle(GameTheme.navy)
+                } else if let expected = game.expectedGrossProfitPerCar {
+                    let needed = (operatingExpenses + expected - 1) / expected
+                    HStack {
+                        MetricView(title: "1か月の経費", value: operatingExpenses.currency)
+                        MetricView(title: "1台の粗利（見込み）", value: expected.currency)
+                        MetricView(title: "必要な台数", value: "\(needed)台", tint: GameTheme.teal)
+                    }
+                    Text("この月は粗利が出ていないので、いま店にある車が今の売値で売れた場合で計算しました。")
+                        .font(.subheadline).foregroundStyle(GameTheme.navy)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("経費は\(operatingExpenses.currency)でした。粗利の見込める車が店にないので、必要な台数はまだ計算できません。まず、粗利の残る車を仕入れましょう。")
+                        .font(.subheadline).foregroundStyle(GameTheme.navy)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .gameCard()
+        }
     }
 
     private var diagnosisCard: some View {

@@ -220,6 +220,7 @@ private struct ReportBlock<Content: View>: View {
 // MARK: - Weekly results
 
 struct MonthlyReportView: View {
+    @EnvironmentObject private var game: GameEngine
     @Environment(\.dismiss) private var dismiss
     let report: MonthlyReport
 
@@ -230,6 +231,7 @@ struct MonthlyReportView: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
                 }
         }
+        .onDisappear { game.recordGuide(.weeklyReport) }
     }
 }
 
@@ -267,7 +269,7 @@ private struct WeekSummary: View {
         ReportPaper {
             ResultCover(scene: report.scene, period: "\(String(report.year))年\(report.month)月 第\(report.week)週",
                         profit: report.operatingProfit, sales: report.sales, message: report.message)
-            GuideInlineCard(showing: [.readWeeklyReport])
+            GuideInlineCard(showing: [.weeklyReport])
             if let car = featured {
                 NavigationLink(value: ResultPage.sales) {
                     HStack(spacing: 12) {

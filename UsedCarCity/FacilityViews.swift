@@ -1,74 +1,5 @@
 import SwiftUI
 
-enum MapFacility: String, CaseIterable, Identifiable {
-    case auction, bank, realEstate, workshop, advertising, recruiting
-    var id: String { rawValue }
-
-    var name: String {
-        switch self {
-        case .auction: "翠浜オートオークション"
-        case .bank: "翠浜銀行"
-        case .realEstate: "まち不動産"
-        case .workshop: "臨海整備センター"
-        case .advertising: "翠浜広告社"
-        case .recruiting: "キャリアモーター"
-        }
-    }
-
-    var shortName: String {
-        switch self {
-        case .auction: "AA会場"; case .bank: "銀行"; case .realEstate: "不動産"
-        case .workshop: "整備"; case .advertising: "広告"; case .recruiting: "人材"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .auction: "car.2.fill"
-        case .bank: "building.columns.fill"
-        case .realEstate: "house.fill"
-        case .workshop: "wrench.and.screwdriver.fill"
-        case .advertising: "megaphone.fill"
-        case .recruiting: "person.3.fill"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .auction: .indigo
-        case .bank: .blue
-        case .realEstate: .green
-        case .workshop: .gray
-        case .advertising: GameTheme.orange
-        case .recruiting: .purple
-        }
-    }
-
-    var gridAnchorID: GridMapAnchorID {
-        switch self {
-        case .auction: .auction
-        case .bank: .bank
-        case .realEstate: .realEstate
-        case .workshop: .workshop
-        case .advertising: .advertising
-        case .recruiting: .recruiting
-        }
-    }
-
-    var isPrimary: Bool { self == .auction }
-
-    @MainActor func status(game: GameEngine) -> String {
-        switch self {
-        case .auction: "出品\(game.auctionListings.count)台・入札\(game.bidReservations.count)件・結果\(game.auctionBidResults.filter { $0.resolvedTurn == game.turn }.count)件"
-        case .bank: "借入 \(game.debt.currency)"
-        case .realEstate: "売地 \(game.plots.filter { if case .available = $0.occupant { true } else { false } }.count)件"
-        case .workshop: "作業中 \(game.stores.reduce(0) { $0 + $1.inventory.filter(\.isInWorkshop).count })台"
-        case .advertising: "広告費 \(game.stores.reduce(0) { $0 + $1.advertising }.currency)/月"
-        case .recruiting: "店員 \(game.stores.reduce(0) { $0 + $1.staff })名"
-        }
-    }
-}
-
 enum MapFocusTarget: Equatable {
     case plot(Int)
     case district(DistrictKind)
@@ -87,31 +18,20 @@ struct MapFocusRequest: Equatable {
     }
 }
 
-struct FacilityHubSheet: View {
-    @EnvironmentObject private var game: GameEngine
+/// 地図の「オークション会場」と、下のボタンの「仕入れ」から開く画面。
+struct AuctionSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let facility: MapFacility
-    let focusPlot: (LandPlot) -> Void
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 15) {
-                    if facility != .auction {
-                        FacilityHeader(facility: facility)
-                    }
-                    switch facility {
-                    case .auction: AuctionContent()
-                    case .bank: BankContent()
-                    case .realEstate: RealEstateContent { plot in dismiss(); focusPlot(plot) }
-                    case .workshop: WorkshopContent()
-                    case .advertising: AdvertisingContent()
-                    case .recruiting: RecruitingContent()
-                    }
+                VStack(spacing: 14) {
+                    GuideInlineCard(showing: [.buying])
+                    AuctionContent()
                 }.padding(15)
             }
             .background(GameTheme.cream)
-            .navigationTitle(facility == .auction ? "オークション" : facility.shortName)
+            .navigationTitle("仕入れ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
         }
@@ -129,21 +49,6 @@ struct CompanyDashboardView: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
                 }
         }
-    }
-}
-
-private struct FacilityHeader: View {
-    @EnvironmentObject private var game: GameEngine
-    let facility: MapFacility
-    var body: some View {
-        HStack(spacing: 13) {
-            Image(systemName: facility.icon).font(.title2).foregroundStyle(.white).frame(width: 52, height: 52).background(facility.color).clipShape(RoundedRectangle(cornerRadius: 14))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(facility.name).font(.title3.bold())
-                Text(facility.status(game: game)).font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer()
-        }.gameCard()
     }
 }
 
@@ -173,82 +78,6 @@ struct MonthlyReportHistoryCard: View {
         .gameCard()
         .sheet(item: $selectedReport) { report in
             MonthlyPLDashboardView(report: report)
-        }
-    }
-}
-
-struct BrandDashboardCard: View {
-    @EnvironmentObject private var game: GameEngine
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(
-                title: "ブランド・知名度",
-                subtitle: "広告、口コミ、専門実績で上昇。ブーム時は既に認知された専門店へ来店が集中"
-            )
-            ForEach(game.stores) { store in
-                let profiles = game.specialtyBrandProfiles(for: store)
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.name).font(.subheadline.bold())
-                            Text(game.derivedBusinessName(for: store)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    ForEach(certifications(of: store), id: \.shop) { certification in
-                        CapsuleLabel(
-                            text: "\(certification.shop.name) \(certification.tier > 0 ? "認定Lv.\(certification.tier)" : "認定休止中")",
-                            color: certification.tier > 0 ? .purple : .gray,
-                            icon: "checkmark.seal.fill"
-                        )
-                    }
-                    ForEach(profiles.prefix(3)) { profile in
-                        HStack {
-                            Label(profile.productKind.name, systemImage: brandIcon(profile.productKind))
-                                .font(.caption.bold())
-                            Spacer()
-                            Text("\(profile.tierName) \(profile.recognition)/100")
-                                .font(.caption2.bold().monospacedDigit())
-                                .foregroundStyle(profile.recognition >= 40 ? GameTheme.teal : .secondary)
-                            if profile.firstMoverBonusPercent > 0 {
-                                CapsuleLabel(
-                                    text: "先行者 +\(profile.firstMoverBonusPercent)%",
-                                    color: .purple,
-                                    icon: "bolt.fill"
-                                )
-                            }
-                        }
-                    }
-                }
-                .padding(10)
-                .background(GameTheme.navy.opacity(0.045))
-                .clipShape(RoundedRectangle(cornerRadius: 11))
-            }
-            Text("改装の実績・整備担当・設備・技術・知名度をそろえると、7種類の専門店の認定を受けられます。認定後は地区外からの来店、買取、持ち込み改造が段階的に増えます。条件の進み具合は、各店の「店舗詳細」で確認できます。")
-                .font(.caption2).foregroundStyle(.secondary)
-        }
-        .gameCard()
-    }
-
-    private func certifications(of store: Store) -> [SpecialtyProgress] {
-        SpecialtyShop.allCases
-            .filter { !store.certifiedSpecialties.isDisjoint(with: $0.productKinds) }
-            .map { game.specialtyProgress(for: store, shop: $0) }
-    }
-
-    private func brandIcon(_ productKind: MarketProductKind) -> String {
-        switch productKind {
-        case .camper: "tent.fill"
-        case .outdoor: "mountain.2.fill"
-        case .collector: "clock.arrow.circlepath"
-        case .workCargo: "shippingbox.fill"
-        case .sportTuned: "flag.checkered"
-        case .welfare: "figure.roll"
-        case .mobileSales: "truck.box.fill"
-        case .kitchenCar: "fork.knife"
-        case .refurbished, .repaired: "wrench.and.screwdriver.fill"
-        case .standard: "car.side.fill"
         }
     }
 }
@@ -730,8 +559,10 @@ private struct AuctionBidRow: View {
     private var bidActionButton: some View {
         let workEffort = game.transactionWorkEffort(for: listing.category)
         return Button(reserved ? "入札額を変更" : "この上限で入札（\(workEffort)工数）") {
+            let accepted = game.reserveBid(listingID: listing.id, storeID: storeID, maxPrice: maxPrice)
+            if accepted { game.recordGuide(.buying) }
             result(
-                game.reserveBid(listingID: listing.id, storeID: storeID, maxPrice: maxPrice)
+                accepted
                     ? "上限\(maxPrice.currency)で入札しました。結果は次の週間処理で確定します"
                     : "入庫枠を確保できません"
             )
@@ -800,216 +631,6 @@ private struct AuctionBidResultRow: View {
                 }
             }
         }
-    }
-}
-
-private struct BankContent: View {
-    @EnvironmentObject private var game: GameEngine
-    var body: some View {
-        VStack(spacing: 14) {
-            HStack { MetricView(title: "信用評価", value: game.creditRating, tint: game.creditRating == "C" ? GameTheme.orange : GameTheme.teal); MetricView(title: "実効年利", value: String(format: "%.1f%%", game.effectiveAnnualBorrowingRatePercent)); MetricView(title: "信用市場", value: game.creditMarketConditionLabel) }.gameCard()
-            VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(title: "融資・返済", subtitle: "所有地は担保に反映。赤字や資金危機は信用枠を縮小")
-                ProgressView(value: Double(game.debt), total: Double(max(1, game.borrowingLimit))).tint(.blue)
-                HStack { Button("1,000万円借入") { game.borrow(1_000) }.buttonStyle(.gamePrimary).tint(.blue).disabled(game.debt + 1_000 > game.borrowingLimit); Button("1,000万円返済") { game.repay(1_000) }.buttonStyle(.gameSecondary).disabled(game.cash < 1_000 || game.debt == 0) }
-                Label("借入利息は週間処理で計上されます。元本は任意返済です。", systemImage: "calendar.badge.clock").font(.caption).foregroundStyle(.secondary)
-                if let warning = game.financialDistressMessage {
-                    Label(warning, systemImage: "exclamationmark.triangle.fill").font(.caption.bold()).foregroundStyle(GameTheme.danger)
-                }
-            }.gameCard()
-        }
-    }
-}
-
-private struct RealEstateContent: View {
-    @EnvironmentObject private var game: GameEngine
-    let focus: (LandPlot) -> Void
-    var available: [LandPlot] { game.plots.filter { plot in if case .available = plot.occupant { plot.development == nil } else { false } }.sorted { game.profitabilityScore(for: $0) > game.profitabilityScore(for: $1) } }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "おすすめ物件", subtitle: "収益性予測の高い順")
-            ForEach(available.prefix(10)) { plot in
-                HStack {
-                    Image(systemName: plot.district.symbol).foregroundStyle(plot.district.color).frame(width: 32)
-                    VStack(alignment: .leading) { Text("\(plot.district.name) \(plot.localNumber)番区画").font(.subheadline.bold()); Text("購入 \(plot.price.currency)・賃料 \(plot.monthlyRent.currency)/月").font(.caption).foregroundStyle(.secondary) }
-                    Spacer(); Button("地図で見る") { focus(plot) }.font(.caption.bold()).buttonStyle(.gameSecondary).tint(GameTheme.teal)
-                }.padding(.vertical, 4)
-            }
-        }.gameCard()
-    }
-}
-
-private struct WorkshopContent: View {
-    @EnvironmentObject private var game: GameEngine
-    @State private var message: String?
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "整備・商品化キュー", subtitle: "整備担当と対応設備の空きベイがあれば内製し、それ以外は外注します")
-            ForEach(game.stores) { store in
-                VStack(alignment: .leading, spacing: 6) {
-                    let customerOrders = game.customizationOrders(for: store.id)
-                    let activeCustomerOrders = customerOrders.filter { $0.status == .active }.count
-                    let inHouseProjects = store.inventory.filter { $0.workshopProject?.outsourced == false }.count
-                        + activeCustomerOrders
-                    HStack {
-                        Text(store.name).font(.subheadline.bold())
-                        Spacer()
-                        Text("週\(store.weeklyWorkshopLabor)工数・稼働\(inHouseProjects)／整備\(store.serviceBays)・カスタム\(store.customizationBays)ベイ").font(.caption.bold())
-                    }
-                    ForEach(customerOrders) { CustomerOrderRow(order: $0, message: $message) }
-                    ForEach(store.inventory.filter { $0.count > 0 }.prefix(6)) { batch in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 5) {
-                                        Text(batch.vehicleName).font(.caption.bold())
-                                        if batch.isRareClassic {
-                                            CapsuleLabel(text: "希少旧車", color: GameTheme.orange, icon: "clock.arrow.circlepath")
-                                        } else if VehicleCatalog.entry(id: batch.modelID)?.isPopularCustomBase == true {
-                                            CapsuleLabel(text: "カスタム人気", color: .purple, icon: "flame.fill")
-                                        }
-                                        if batch.productState != .stock {
-                                            CapsuleLabel(text: batch.productState.name, color: .purple, icon: "paintbrush.fill")
-                                        }
-                                        if let grade = batch.productGrade {
-                                            CapsuleLabel(text: grade.name(for: game.marketProductKind(for: batch)), color: GameTheme.orange, icon: "star.fill")
-                                        }
-                                        if let issue = batch.disclosedIssue {
-                                            CapsuleLabel(text: "告知：\(issue.name)", color: GameTheme.danger, icon: "exclamationmark.triangle.fill")
-                                        }
-                                    }
-                                    Text("\(String(batch.modelYear))年式・\(batch.mileage.formatted())km・\(batch.condition.displayText)")
-                                        .font(.caption2).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                            }
-                            if let project = batch.workshopProject {
-                                HStack {
-                                    let projectProductKind = MarketProductKind.resolve(
-                                        productState: project.kind.productState ?? batch.productState,
-                                        isRareClassic: batch.isRareClassic
-                                    )
-                                    Label(
-                                        project.targetGrade.map { "\(project.kind.name)・\($0.name(for: projectProductKind))" } ?? project.kind.name,
-                                        systemImage: project.kind.icon
-                                    ).font(.caption2.bold()).foregroundStyle(.purple)
-                                    if project.outsourced {
-                                        ProgressView(value: Double(max(0, project.totalWeeks - project.remainingWeeks)), total: Double(project.totalWeeks)).tint(.purple)
-                                        Text("外注・あと\(project.remainingWeeks)週").font(.caption2.bold().monospacedDigit())
-                                    } else {
-                                        ProgressView(value: Double(project.requiredWork - project.remainingWork), total: Double(project.requiredWork)).tint(.purple)
-                                        Text("残り\(project.remainingWork)工数").font(.caption2.bold().monospacedDigit())
-                                    }
-                                }
-                            } else {
-                                let previews = WorkshopProjectKind.allCases.flatMap { kind in
-                                    let productKind = MarketProductKind.resolve(
-                                        productState: kind.productState ?? batch.productState,
-                                        isRareClassic: batch.isRareClassic
-                                    )
-                                    let isGradeProject = productKind.supportsGrades
-                                        && ![WorkshopProjectKind.basicService, .repair].contains(kind)
-                                        && (kind != .refurbishment || batch.isRareClassic)
-                                    let grades: [SpecialtyProductGrade?] = isGradeProject
-                                        ? SpecialtyProductGrade.allCases.map(Optional.some)
-                                        : [nil]
-                                    return grades.compactMap { grade in
-                                        game.workshopProjectPreview(
-                                            storeID: store.id,
-                                            inventoryID: batch.id,
-                                            kind: kind,
-                                            grade: grade,
-                                            fulfillment: .automatic
-                                        )
-                                        }
-                                }
-                                if previews.isEmpty {
-                                    Text("現金、車種条件、または車両状態を確認してください").font(.caption2).foregroundStyle(.secondary)
-                                } else {
-                                    Menu {
-                                        ForEach(Array(previews.enumerated()), id: \.offset) { _, preview in
-                                            Button(
-                                                "\(preview.kind.name)"
-                                                    + (preview.grade.map {
-                                                        "・\($0.name(for: MarketProductKind.resolve(productState: preview.kind.productState ?? batch.productState, isRareClassic: batch.isRareClassic)))"
-                                                    } ?? "")
-                                                    + "・\(preview.fulfillmentMode.name)"
-                                                    + "｜必要コスト\(preview.cost.currency)・納期\(preview.estimatedWeeks)週"
-                                                    + "・想定販売価格\(preview.projectedSalePrice.currency)"
-                                            ) {
-                                                message = game.startWorkshopProject(
-                                                    storeID: store.id,
-                                                    inventoryID: batch.id,
-                                                    kind: preview.kind,
-                                                    grade: preview.grade,
-                                                    fulfillment: preview.fulfillmentMode
-                                                )
-                                                    ? "\(preview.kind.name)\(preview.grade.map { "・\($0.name(for: MarketProductKind.resolve(productState: preview.kind.productState ?? batch.productState, isRareClassic: batch.isRareClassic)))" } ?? "")を\(preview.fulfillmentMode.name)で開始しました。販売目安は\(preview.projectedSalePrice.currency)です。"
-                                                    : "現金、ベイ、担当者を確認してください。"
-                                            }.disabled(game.cash < preview.cost)
-                                        }
-                                    } label: { Label("カスタマイズを選ぶ", systemImage: "paintbrush.pointed.fill") }
-                                    .font(.caption2.bold()).buttonStyle(.gamePrimary).tint(.purple)
-                                }
-                            }
-                        }
-                        .padding(.vertical, 3)
-                    }
-                }.padding(.vertical, 5)
-            }
-        }
-        .gameCard()
-        .alert("整備・商品化", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK") { message = nil } } message: { Text(message ?? "") }
-    }
-}
-
-private struct AdvertisingContent: View {
-    @EnvironmentObject private var game: GameEngine
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "地域広告・ブランド広告", subtitle: "店舗ごとの月額予算")
-            ForEach(game.stores) { store in
-                HStack { VStack(alignment: .leading) { Text(store.name).font(.subheadline.bold()); Text("現在 \(store.advertising.currency)/月・オーナー指示").font(.caption).foregroundStyle(.secondary) }; Spacer(); Button("+40万円") { _ = game.increaseAdvertisingBudget(for: store.id, by: 40) }.buttonStyle(.gameSecondary).tint(GameTheme.orange).disabled(store.advertising >= 500) }
-            }
-        }.gameCard()
-    }
-}
-
-private struct RecruitingContent: View {
-    @EnvironmentObject private var game: GameEngine
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "店員採用", subtitle: "販売・仕入・整備の3能力と個別給与を比較")
-            ForEach(game.stores) { store in
-                let candidate = game.employeeCandidates(for: store.id).first
-                HStack(spacing: 10) {
-                    if let candidate {
-                        CharacterAvatarView(
-                            role: candidate.characterAvatarRole,
-                            seed: candidate.characterAvatarSeed,
-                            size: 44
-                        )
-                    }
-                    VStack(alignment: .leading) {
-                        Text(store.name).font(.subheadline.bold())
-                        Text("店員 \(store.staff)名・給与 \(store.employeeMonthlyPayroll.currency)/月")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if let candidate {
-                            Text("候補 \(candidate.name)｜販売\(candidate.salesSkill)・仕入\(candidate.procurementSkill)・\(candidate.monthlySalary.currency)/月")
-                                .font(.caption2).foregroundStyle(GameTheme.teal)
-                        }
-                    }
-                    Spacer()
-                    if let candidate {
-                        Button("\(candidate.name)を採用") { _ = game.hireEmployee(candidate.id, for: store.id) }
-                            .buttonStyle(.gamePrimary).tint(.purple)
-                            .disabled(store.staff >= game.maxEmployeesPerStore)
-                    }
-                }
-            }
-            Text("解雇・研修・昇給は各店舗の「店員」画面で個人を選んで行います。")
-                .font(.caption).foregroundStyle(.secondary)
-        }.gameCard()
     }
 }
 

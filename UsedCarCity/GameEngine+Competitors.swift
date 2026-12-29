@@ -771,7 +771,7 @@ extension GameEngine {
             let positive: Bool
             switch challenge.response {
             case .none:
-                result = "対抗策を取らず、地域シェアと店舗評判に傷が残りました"
+                result = "対抗策を取らず、地域シェアと口コミが下がりました"
                 positive = false
                 for storeIndex in stores.indices where plot(id: stores[storeIndex].plotID)?.district == challenge.district {
                     stores[storeIndex].reputation = max(0.40, stores[storeIndex].reputation - 0.02)

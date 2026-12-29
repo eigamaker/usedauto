@@ -289,7 +289,7 @@ private struct PressStoryView: View {
                 return engine == .electric || engine == .hybrid
             }.reduce(0) { $0 + $1.count }
             return "全店で提案できるEVとハイブリッドは計\(count)台。維持費を気にするお客様には、車両価格と燃料代を合わせて説明しましょう。"
-        case "PressRival": return "競合の品ぞろえと評判を見て、お客様が自店を選ぶ理由を探しましょう。"
+        case "PressRival": return "競合の品ぞろえと口コミを見て、お客様が自店を選ぶ理由を探しましょう。"
         case "PressTown": return "出店前に地図で周辺の交通量と競合店の位置を確認しましょう。"
         case "PressSale": return "値下げを始める前に、整備費を含めた利益が残るか確認しましょう。"
         default:

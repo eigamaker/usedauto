@@ -53,6 +53,7 @@ struct GrowthStrategyView: View {
     var body: some View {
         let growing = expansionForecast
         ReportPaper {
+            GuideInlineCard(showing: [.growth])
             DetailCover(art: "DetailEstate", caption: "売上を伸ばす次の一手") {
                 DetailScore("店舗", "\(game.stores.count)/5店")
                 DetailScore("現金", game.cash.currency, highlight: true)
