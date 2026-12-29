@@ -40,7 +40,7 @@ struct InventoryCustomizationSheet: View {
                 if let preview = matches.first(where: { $0.grade == grade }) ?? matches.first ?? options.first {
                     workshop(batch, preview, kinds, options)
                 } else {
-                    ContentUnavailableView("現在は施工できません", systemImage: "wrench.and.screwdriver")
+                    ContentUnavailableView(batch.isInWorkshop ? "施工中です" : "現在は施工できません", systemImage: "wrench.and.screwdriver")
                         .toolbar { closeButton }
                 }
             } else {

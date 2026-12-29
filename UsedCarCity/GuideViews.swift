@@ -384,7 +384,7 @@ struct GuideMessageBody: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if showsActionButton, isLastPage, game.canPerform(lesson.action) {
+            if showsActionButton, isLastPage || lesson.id == .monthlyProfit, game.canPerform(lesson.action) {
                 Button { perform(lesson.action) } label: {
                     Label(lesson.action.title, systemImage: lesson.action.icon)
                         .font(.caption.bold())

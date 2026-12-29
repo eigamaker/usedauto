@@ -152,7 +152,7 @@ struct CityMapView: View {
             }
             .sheet(isPresented: $showAuction) {
                 AuctionSheet()
-                    .presentationDetents([.height(270), .large])
+                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showSearch) {
@@ -374,7 +374,7 @@ private struct MapDock: View {
                     tile("仕入れ", "car.2.fill", Color(red: 0.48, green: 0.36, blue: 0.86))
                 }
                 .buttonStyle(.gamePress)
-                .accessibilityLabel("オークション会場")
+                .accessibilityLabel("仕入れ")
             }
             slot {
                 Button(action: openCompany) {

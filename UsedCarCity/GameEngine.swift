@@ -754,6 +754,11 @@ final class GameEngine: ObservableObject {
     /// 達成済みのレッスンを畳み、次に案内するレッスンを選びます。
     func refreshGuideProgress() {
         guard guide.mode != .off else { return }
+        // 落札車は翌週に届きます。月の損益を待つ間に整備のいる車が来たら、整備を先に案内します。
+        if guide.currentLessonID == .monthlyProfit, monthlyReports.isEmpty,
+           nextGuideLessonID != .monthlyProfit {
+            guide.currentLessonID = nil
+        }
         while let id = guide.currentLessonID ?? nextGuideLessonID {
             if guide.currentLessonID != id {
                 guide.currentLessonID = id
