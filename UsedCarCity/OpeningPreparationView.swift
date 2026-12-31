@@ -21,7 +21,7 @@ struct OpeningProgressCard: View {
                 MetricView(title: "仕入れた車", value: "\(game.securedCarCount) / \(target)台",
                            detail: game.incomingCount(for: store.id) > 0 ? "うち入庫待ち \(game.incomingCount(for: store.id))台" : nil,
                            tint: game.securedCarCount >= target ? GameTheme.teal : GameTheme.orange)
-                MetricView(title: "開店後の費用", value: "月\(monthlyCost.currency)", detail: "賃料・維持費・利息")
+                MetricView(title: "開店後の費用", value: "月 約\(monthlyCost.currency)", detail: "賃料・維持費・利息")
             }
             if !store.advisedCategories.isEmpty {
                 Label("ナオのおすすめは\(store.advisedCategoryNames)", systemImage: "car.2.fill")
@@ -167,7 +167,7 @@ struct OpeningDayView: View {
                         MetricView(title: "現金", value: game.cash.currency)
                     }
                     .gameCard()
-                    Label("今週から、賃料と維持費が月\(game.openingMonthlyCost(for: store).currency)かかります。", systemImage: "yensign.circle.fill")
+                    Label("今週から、賃料、維持費、利息が月に約\(game.openingMonthlyCost(for: store).currency)かかります。", systemImage: "yensign.circle.fill")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Button { dismiss() } label: {

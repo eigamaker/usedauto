@@ -129,8 +129,9 @@ extension GameEngine {
     }
 
     /// 秘書が勧める今週の出品。勧めた車種で、大きな故障がなく、相場で落札しても粗利が残る車。
+    /// 1つの車種に偏らないよう、車種ごとにいちばん良い車を先に入れる。
     func openingAuctionPicks(for store: Store, winChance: (AuctionListing) -> Double) -> [AuctionListing] {
-        auctionListings.compactMap { listing -> (listing: AuctionListing, score: Double)? in
+        let ranked = auctionListings.compactMap { listing -> (listing: AuctionListing, score: Double)? in
             guard store.advisedCategories.contains(listing.category),
                   listing.fault == .none || listing.fault == .minor,
                   VehicleCatalog.entry(id: listing.modelID)?.isRareClassic != true,
@@ -138,8 +139,10 @@ extension GameEngine {
                   profit > 0 else { return nil }
             return (listing, Double(profit) * winChance(listing))
         }
-        .sorted { $0.score > $1.score }
-        .prefix(GameTuning.Opening.auctionPicks).map(\.listing)
+        .sorted { $0.score > $1.score }.map(\.listing)
+        let best = store.advisedCategories.compactMap { category in ranked.first { $0.category == category } }
+        let others = ranked.filter { listing in !best.contains { $0.id == listing.id } }
+        return Array((best + others).prefix(GameTuning.Opening.auctionPicks))
     }
 }
 
