@@ -961,7 +961,7 @@ extension GameEngine {
         return costsByStore
     }
 
-    /// 社員運用の店で接客する社員。販売担当を腕の順に、最後に店長。
+    /// 販売を社員に任せた店で接客する社員。販売担当を腕の順に、最後に店長。
     func salesHandlers(of store: Store) -> [StoreEmployee] {
         guard store.salesControlMode == .employee else { return [] }
         return store.employees
@@ -976,7 +976,6 @@ extension GameEngine {
         let handlers = salesHandlers(of: stores[storeIndex])
         guard !handlers.isEmpty else { return AutomaticSaleResult() }
         var result = AutomaticSaleResult()
-        let strategy: SaleNegotiationStrategy = .holdPrice
         var skipped: Set<UUID> = []
         var prices: [UUID: Int] = [:]
         for handler in handlers {
@@ -987,10 +986,8 @@ extension GameEngine {
                 guard let batchIndex = automaticProposal(
                     for: lead, storeIndex: storeIndex, salesperson: handler,
                     maximumWorkEffort: remainingEffort, prices: &prices
-                ), let preview = saleNegotiationPreview(
-                    storeID: storeID, buyerLeadID: lead.id,
-                    inventoryID: stores[storeIndex].inventory[batchIndex].id,
-                    strategy: strategy, salesperson: handler
+                ), let (strategy, preview) = staffSalePreview(
+                    for: lead, batch: stores[storeIndex].inventory[batchIndex], at: stores[storeIndex], salesperson: handler
                 ) else { continue }
                 let category = stores[storeIndex].inventory[batchIndex].category
                 let tradePreview = tradeInSalePreview(lead: lead, sale: preview)

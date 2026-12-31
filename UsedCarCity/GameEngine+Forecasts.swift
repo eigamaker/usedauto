@@ -17,7 +17,7 @@ extension GameEngine {
         handler.weeklyWorkCapacity - (handler.assignment == .manager ? ManagerDuty.routineEffort : 0)
     }
 
-    private func staffSalesWorkCapacity(of store: Store) -> Int {
+    func staffSalesWorkCapacity(of store: Store) -> Int {
         salesHandlers(of: store).reduce(0) { $0 + salesWorkCapacity(of: $1) }
     }
 
@@ -64,8 +64,8 @@ extension GameEngine {
             ? max(1, fourWeekSales * GameTuning.InvestmentForecast.guideBlendWeeks / 4) : 0
         let total = Double(recorded.count) + blend
         guard total > 0 else { return ExpectedSale() }
-        // 社員は値札どおりに売り、社長は客に合わせて値引きする。
         let discount = GameTuning.InvestmentForecast.ownerDiscountRate * (1 - staffShare)
+            + expectedStaffDiscountRate(at: store) * staffShare
         let stock = zip(cars, weights).map {
             (weight: $1 * blend / max(totalWeight, .leastNonzeroMagnitude),
              price: Double($0.price) * (1 - discount), gross: Double($0.margin) - Double($0.price) * discount)
@@ -1081,14 +1081,14 @@ extension GameEngine {
     // MARK: 試算に使う実績
 
     /// 店頭で売れた1台。業者オークションへの出品と、まとめ売りは含まない。
-    private struct RetailSale {
+    struct RetailSale {
         let storeID: UUID
         let isByStaff: Bool
         let price: Int
         let gross: Int
     }
 
-    private func retailSales(weeks: Int) -> [RetailSale] {
+    func retailSales(weeks: Int) -> [RetailSale] {
         reports.prefix(weeks).flatMap(\.vehicleTransactions).flatMap { record -> [RetailSale] in
             guard case .sale(_, _, let storeID, _, _, _, _, _, let count, let detail) = record,
                   !VehicleSaleChannel.awayFromDisplay.contains(detail.channel) else { return [] }
@@ -1196,8 +1196,8 @@ extension GameEngine {
         var price: Double
         var gross: Double
         var isRecorded: Bool
-        /// 社員は値札どおりに売り、社長は客に合わせて値引きする。
-        var ownerGross: Double { gross - price * GameTuning.InvestmentForecast.ownerDiscountRate }
+        var ownerGross: Double { gross(discount: GameTuning.InvestmentForecast.ownerDiscountRate) }
+        func gross(discount: Double) -> Double { gross - price * discount }
     }
 
     /// その店で売る車1台の値札と粗利。直近12週に3台以上売れていればその記録、足りなければ会社全体の記録、
@@ -1217,8 +1217,12 @@ extension GameEngine {
         if max(local.count, recent.count) >= 3 {
             let isLocal = local.count >= 3
             let sales = isLocal ? local : recent
-            // 記録にあるのは売った値段なので、社長が売った分は値引き前に戻す。
-            let discounts = sales.map { $0.isByStaff ? 0 : Double($0.price) / (1 - GameTuning.InvestmentForecast.ownerDiscountRate) - Double($0.price) }
+            // 記録にあるのは売った値段なので、値引き前に戻す。
+            let staffRates = Dictionary(uniqueKeysWithValues: stores.map { ($0.id, expectedStaffDiscountRate(at: $0)) })
+            let discounts = sales.map { sale -> Double in
+                let rate = sale.isByStaff ? staffRates[sale.storeID] ?? 0 : GameTuning.InvestmentForecast.ownerDiscountRate
+                return Double(sale.price) / (1 - rate) - Double(sale.price)
+            }
             let shift = isLocal ? 0 : average(displayed.map { item in
                 guard let home = plot(id: item.seller.plotID)?.district else { return 0 }
                 return Double(price(of: item.unit) - saleQuote(for: item.unit, store: item.seller, district: home).price)
@@ -1310,21 +1314,22 @@ extension GameEngine {
 
     /// 1台売るごとに見込む粗利と歩合。社長と社員は、接客に回せる工数の割合で売り分ける。
     private func saleOutlook(
-        _ value: RetailValue, staff: [SalesStaff], ownerCapacity: Double
+        _ value: RetailValue, staff: [SalesStaff], staffDiscount: Double, ownerCapacity: Double
     ) -> (gross: Double, commission: Double) {
         let capacity = ownerCapacity + Double(staff.reduce(0) { $0 + $1.capacity })
         guard capacity > 0 else { return (value.ownerGross, 0) }
+        let staffGross = value.gross(discount: staffDiscount)
         return staff.reduce((gross: value.ownerGross * ownerCapacity / capacity, commission: 0)) { total, seller in
             let share = Double(seller.capacity) / capacity
-            let commission = seller.commission(onGrossProfit: Int(value.gross.rounded()))
-            return (total.gross + value.gross * share, total.commission + commission * share)
+            let commission = seller.commission(onGrossProfit: Int(staffGross.rounded()))
+            return (total.gross + staffGross * share, total.commission + commission * share)
         }
     }
 
     /// 今の店の体制のまま、1台多く売るごとに見込む粗利と歩合。
     private func saleOutlook(_ value: RetailValue, at store: Store) -> (gross: Double, commission: Double) {
         let plan = salesPlan(of: planningEntrants)
-        return saleOutlook(value, staff: salesStaff(at: store, in: plan), ownerCapacity: plan.ownerCapacityPerStore)
+        return saleOutlook(value, staff: salesStaff(at: store, in: plan), staffDiscount: expectedStaffDiscountRate(at: store), ownerCapacity: plan.ownerCapacityPerStore)
     }
 
     private func salesOutlook(
@@ -1351,7 +1356,7 @@ extension GameEngine {
             let sales = min(Double(entrant.displayedStock), visits[index] * 4 * rate * outlook.handled)
             outlook.sales += sales
             guard let value = values[entrant.store.id] else { continue }
-            let perSale = saleOutlook(value, staff: staff[index], ownerCapacity: plan.ownerCapacityPerStore)
+            let perSale = saleOutlook(value, staff: staff[index], staffDiscount: expectedStaffDiscountRate(at: entrant.store), ownerCapacity: plan.ownerCapacityPerStore)
             outlook.gross += sales * perSale.gross
             outlook.commission += sales * perSale.commission
         }
@@ -1391,7 +1396,8 @@ extension GameEngine {
         let addedSales = planned.sales - unchanged.sales
         let perSale = after.entrants.first { $0.store.id == storeID }.flatMap { entrant in
             values[storeID].map {
-                saleOutlook($0, staff: salesStaff(at: entrant.store, in: after), ownerCapacity: after.ownerCapacityPerStore)
+                saleOutlook($0, staff: salesStaff(at: entrant.store, in: after), staffDiscount: expectedStaffDiscountRate(at: entrant.store),
+                            ownerCapacity: after.ownerCapacityPerStore)
             }
         }
         let weeklyError = GameTuning.MarketInformation.errorRate

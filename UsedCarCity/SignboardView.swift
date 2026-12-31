@@ -16,7 +16,7 @@ struct SignboardSheet: View {
     }
 }
 
-/// 店の「経営」と「市場」に出す、今の看板と入り口。
+/// 店の「経営」と「任せる」に出す、今の看板と入り口。
 struct SignboardLink: View {
     let store: Store
 
@@ -180,6 +180,9 @@ struct SignboardPage: View {
     @ViewBuilder private func decision(_ board: Signboard, store: Store) -> some View {
         let current = store.pendingMarketPolicy ?? store.marketPolicy
         let changes = current.signboard != board || current.targetPurpose != customer
+        // 予定を取り消して、今の看板に戻すところ。
+        let keepsCurrent = store.pendingMarketPolicy != nil
+            && store.marketPolicy.signboard == board && store.marketPolicy.targetPurpose == customer
         VStack(alignment: .leading, spacing: 11) {
             SectionTitle(title: "「\(board.name)」のお客様")
             Picker("主なお客様", selection: $customer) {
@@ -193,22 +196,24 @@ struct SignboardPage: View {
             let shops = SpecialtyShop.allCases.filter { game.receivesOrders(board.policy(for: customer, from: store.marketPolicy), for: $0) }
             if !shops.isEmpty { fact("この先の専門店", shops.map(\.name).joined(separator: "、")) }
             if changes {
-                if store.openingMonthsRemaining != nil {
+                if keepsCurrent {
+                    fact("選ぶと", "次の週に替える予定を取り消し、今の看板のまま続けます")
+                } else if store.openingMonthsRemaining != nil {
                     fact("替えると", "開店前なので、すぐに変わります")
                 } else {
                     fact("替えると", "次の週から変わり、2週間は来店が2〜4割減ります。車種の評判は、売った実績で積み直しです")
                 }
                 Button { asking = true } label: {
-                    Text("この看板にする").font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 36)
+                    Text(keepsCurrent ? "今の看板のまま続ける" : "この看板にする").font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.gamePrimary).tint(GameTheme.navy)
-                .confirmationDialog("\(store.name)の看板を「\(board.name)」にしますか？", isPresented: $asking, titleVisibility: .visible) {
-                    Button("この看板にする") {
+                .confirmationDialog(keepsCurrent ? "看板を替える予定を取り消しますか？" : "\(store.name)の看板を「\(board.name)」にしますか？", isPresented: $asking, titleVisibility: .visible) {
+                    Button(keepsCurrent ? "取り消す" : "この看板にする") {
                         game.changeSignboard(of: storeID, to: board, customer: customer)
                         load()
                     }
                     Button("やめる", role: .cancel) {}
-                } message: { Text("広告も、社員の仕入れも、この看板に合わせて動きます。今ある在庫はそのまま残ります。") }
+                } message: { Text(keepsCurrent ? "来店も品ぞろえも、今の看板のまま続きます。" : "広告も、社員の仕入れも、この看板に合わせて動きます。今ある在庫はそのまま残ります。") }
             }
         }.padding(.horizontal, 10).padding(.bottom, 12)
     }

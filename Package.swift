@@ -33,6 +33,7 @@ let package = Package(
                 "GameEngine+Vehicles.swift",
                 "GameEngine+Opening.swift",
                 "GameEngine+Measures.swift",
+                "GameEngine+Delegation.swift",
                 "GameEngine+Signboard.swift",
                 "GridMapModels.swift",
                 "Models.swift",
