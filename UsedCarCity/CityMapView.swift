@@ -373,8 +373,8 @@ private struct MapDock: View {
                                 let sellers = game.purchaseCases.filter { $0.storeID == store.id }.count
                                 Label {
                                     Text(store.name)
-                                    if let weeks = store.openingMonthsRemaining {
-                                        Text("開店まであと\(weeks)週")
+                                    if !store.isOperational {
+                                        Text(store.closedStatus)
                                     } else {
                                         Text("販売 \(buyers)組・買取 \(sellers)件・在庫 \(store.inventoryCount)台")
                                     }

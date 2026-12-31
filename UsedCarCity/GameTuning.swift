@@ -59,6 +59,59 @@ enum GameTuning {
         static let sellerFacilityMultiplier = (serviceWorkshop: 1.24, corporateDesk: 1.42, importLounge: 1.18)
     }
 
+    enum Economy {
+        /// 景気の指標が平年を下回るとき、中古車の需要の落ち込みに掛ける倍率。
+        static let downturnAmplification = 1.4
+        /// 新聞に載る前触れのうち、本当にならないもの。約何週に1つ混ぜるか。
+        static let falseSignalInterval = 56
+    }
+
+    /// 土地の売り買いと、持っている間の税。
+    enum Land {
+        /// 土地の値段に対する、固定資産税と都市計画税の年の割合。
+        static let annualTaxRate = 0.014
+        /// 買い手の投資会社が払う額。基準の金利が1ポイント上がるごと、融資が締まるごとに下がる。
+        static let buyerBaseFactor = 1.03
+        static let buyerDropPerRatePoint = 0.04
+        static let buyerCreditEffect = 0.30
+        static let buyerFactorRange = 0.75...1.05
+        static let brokerageRate = 0.03
+        static let gainTaxRate = 0.20
+        /// 買うときの登記と仲介の費用。売りに出ていない土地は、地主が上乗せを求める。
+        static let purchaseCostRate = 0.04
+        static let unlistedPremiumRate = 0.10
+    }
+
+    /// 守りの打ち手の費用と効き目。
+    enum Measures {
+        /// 休業と移転の間も払う、給料と維持費の割合。
+        static let idlePayrollRate = 0.60
+        static let idleOverheadRate = 0.35
+        static let idleWeeklyReputationLoss = 0.004
+        /// 設備を手放したとき、設置費のうち戻る割合。
+        static let facilityRecoveryRate = 0.30
+        /// 業者へまとめて売る値段。出品の手取りの見込みに掛ける。
+        static let bulkSaleFactor = 0.90
+        /// 在庫のない車を、注文を受けてから仕入れて待ってくれる客の割合と、値引き。
+        static let orderPatienceShare = 0.18
+        static let orderPriceFactor = 0.95
+        static let orderHandlingCost = 8
+        static let orderFailureChance = 0.06
+        /// 給料を下げた後、この週数は辞めやすい。1%下げるごとに、週の退職の確率が増える分。
+        static let wageCutWeeks = 24
+        static let wageCutWeeklyRiskPerPercent = 0.002
+        /// 利息の支払いを待ってもらう週数と、次に相談できるまでの週数。
+        static let deferralWeeks = 12
+        static let deferralInterval = 96
+        /// 移転先へついて来る固定客の割合。
+        static let relocationCustomerRate = (sameDistrict: 0.80, otherDistrict: 0.40)
+        static let relocationFacilityMovingRate = 0.20
+        /// 競合に店を売るとき、建物と在庫の帳簿の額に掛ける割合と、固定客1組の値段。
+        static let storeSaleBuildingFactor = 0.55
+        static let storeSaleInventoryFactor = 0.90
+        static let storeSaleValuePerCustomer = 3
+    }
+
     enum Competition {
         /// 競合が出店先と閉店する店を選ぶ点数。同じ地区にほかの競合が1店あるごとに、この割合だけ点数が割り引かれる。
         static let crowdingPerRivalStore = 0.35

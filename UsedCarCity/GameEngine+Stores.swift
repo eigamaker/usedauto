@@ -122,7 +122,7 @@ extension GameEngine {
         debt += loanAmount
         finance.investingCF -= total
         finance.financingCF += loanAmount
-        let store = Store(
+        var store = Store(
             name: "\(plot.district.shortName)\(plot.localNumber)号店",
             plotID: plot.id,
             plotIDs: footprint.map(\.id),
@@ -141,6 +141,8 @@ extension GameEngine {
             inventory: [],
             openingMonthsRemaining: isFoundingStore ? GameTuning.Opening.preparationWeeks : type.constructionMonths
         )
+        store.builtTurn = turn
+        if mode == .purchase { store.landCosts = Dictionary(uniqueKeysWithValues: footprint.map { ($0.id, $0.price) }) }
         stores.append(store)
         for cell in footprint {
             guard let index = plots.firstIndex(where: { $0.id == cell.id }) else { continue }
@@ -157,34 +159,6 @@ extension GameEngine {
         assertGridOccupancyIntegrity()
         save()
         return true
-    }
-
-    func closeStore(_ storeID: UUID) {
-        guard stores.count > 1,
-              let storeIndex = stores.firstIndex(where: { $0.id == storeID }) else { return }
-        let store = stores[storeIndex]
-        let storePlots = store.plotIDs.compactMap { plot(id: $0) }
-        let landProceeds = store.acquisition == .purchase ? storePlots.reduce(0) { $0 + $1.price } : 0
-        let equipmentProceeds = (store.type.buildCost + store.facilityInvestment)
-            * GameTuning.StoreCosts.closingBuildingRecoveryTenths / 10
-        let returned = auctionConsignments.filter { $0.storeID == storeID }.map(\.vehicle)
-        auctionConsignments.removeAll { $0.storeID == storeID }
-        let inventoryProceeds = (store.inventory + returned).reduce(0) {
-            $0 + $1.averageCost * $1.count * GameTuning.StoreCosts.closingInventoryRecoveryTenths / 10
-        }
-        let proceeds = landProceeds + equipmentProceeds + inventoryProceeds
-        cash += proceeds
-        finance.investingCF += landProceeds + equipmentProceeds
-        for plotID in store.plotIDs {
-            guard let plotIndex = plots.firstIndex(where: { $0.id == plotID }) else { continue }
-            plots[plotIndex].occupant = .available
-            plots[plotIndex].structure = .vacant
-            plots[plotIndex].currentUse = .vacant
-        }
-        stores.remove(at: storeIndex)
-        recalculateAssets()
-        assertGridOccupancyIntegrity()
-        save()
     }
 
     func incomingCount(for storeID: UUID) -> Int {
@@ -265,7 +239,8 @@ extension GameEngine {
                 GameTuning.StoreCosts.renovationMinimumCost,
                 max(0, newType.buildCost - store.type.buildCost) * GameTuning.StoreCosts.renovationPercentOfBuildCostGap / 100
             )
-        let addedRent = store.acquisition == .lease ? added.reduce(0) { $0 + $1.monthlyRent } : 0
+        let addedRent = store.acquisition == .lease ? added.reduce(0) { $0 + $1.monthlyRent }
+            : monthlyLandTax(onPrice: added.reduce(0) { $0 + $1.price })
         let addedOverhead = Double(newType.monthlyFixedCost - store.type.monthlyFixedCost)
             * economicCostMultipliers.storeOverhead
         let obstacle: RenovationObstacle? = if !store.isOperational {
@@ -316,6 +291,8 @@ extension GameEngine {
                     announcedMonthlyRent: nil
                 )
             })
+        } else {
+            for cell in added { stores[index].landCosts[cell.id] = cell.price }
         }
         for cell in added {
             guard let plotIndex = plots.firstIndex(where: { $0.id == cell.id }) else { continue }
@@ -451,6 +428,7 @@ extension GameEngine {
                 let next = remaining - 1
                 if next <= 0 {
                     stores[index].openingMonthsRemaining = nil
+                    stores[index].idleReason = nil
                     let text = "\(stores[index].name)が完成し、営業を開始しました"
                     notes.append(text)
                     recordCityEvent(CityEvent(

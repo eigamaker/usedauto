@@ -67,7 +67,7 @@ extension GameEngine {
         let isFirstTutorialMonth = tutorialStep == .runFirstMonth
         let wasPreparingToOpen = isPreparingToOpen
         let reportYear = year, reportMonth = month, reportWeek = weekOfMonth
-        var totalSales = 0, revenue = 0, costOfSales = 0, personnel = 0, commission = 0, rent = 0, ads = 0, depreciation = 0
+        var totalSales = 0, revenue = 0, costOfSales = 0, personnel = 0, commission = 0, rent = 0, ads = 0, depreciation = 0, fixed = 0
         var revenueToCollect = 0
         var weeklyNegotiations = 0
         var weeklyTradeIns = 0
@@ -82,6 +82,7 @@ extension GameEngine {
         let claimCosts = claimCostsByStore.values.reduce(0, +)
         let consignment = settleAuctionConsignments(notes: &notes)
         revenueToCollect += consignment.proceeds
+        revenueToCollect += settleVehicleOrders(notes: &notes)
         processInboundShipments(notes: &notes)
         processIntercityShipments(notes: &notes)
         let servedByStore = serveReturningCustomers(notes: &notes)
@@ -115,7 +116,22 @@ extension GameEngine {
                 stores[index].lastSales = 0
                 stores[index].lastRevenue = 0
                 stores[index].lastProfit = 0
-                stores[index].causes = [ResultCause("開店準備中", -1)]
+                stores[index].causes = [ResultCause(stores[index].idleReason == .suspended ? "休業中" : "開店準備中", -1)]
+                guard stores[index].isIdle else { continue }
+                // 休業中と移転中の店は、売上がなくても費用の一部がかかる。まとめて売った車もここで計上する。
+                let idle = monthlyIdleCost(for: stores[index])
+                let payroll = weeklyShare(ofMonthly: idle.payroll), land = weeklyShare(ofMonthly: idle.rent)
+                let overhead = weeklyShare(ofMonthly: idle.overhead), wear = depreciationCost(of: stores[index])
+                let income = stores[index].pendingManualRevenue, cost = stores[index].pendingManualCOGS
+                stores[index].lastSales = stores[index].pendingManualSales
+                stores[index].lastRevenue = income
+                stores[index].lastProfit = income - cost - payroll - land - overhead - wear - (claimCostsByStore[stores[index].id] ?? 0)
+                stores[index].reputation = max(0.40, stores[index].reputation - GameTuning.Measures.idleWeeklyReputationLoss)
+                totalSales += stores[index].pendingManualSales; revenue += income; costOfSales += cost
+                personnel += payroll; rent += land; fixed += overhead; depreciation += wear
+                stores[index].pendingManualSales = 0
+                stores[index].pendingManualRevenue = 0
+                stores[index].pendingManualCOGS = 0
                 continue
             }
             let district = district(for: plot)
@@ -171,7 +187,7 @@ extension GameEngine {
             stores[index].pendingCustomizationCOGS = 0
             stores[index].pendingManualNegotiations = 0
             stores[index].pendingPurchaseNegotiations = 0
-            totalSales += sales; revenue += storeRevenue; costOfSales += storeCOGS; personnel += staffCost; commission += automatic.commission; rent += storeRent; ads += weeklyAdvertising; depreciation += storeDepreciation
+            totalSales += sales; revenue += storeRevenue; costOfSales += storeCOGS; personnel += staffCost; commission += automatic.commission; rent += storeRent; ads += weeklyAdvertising; depreciation += storeDepreciation; fixed += weeklyFixedCost
         }
 
         progressEmployeeCareers(notes: &notes)
@@ -184,11 +200,15 @@ extension GameEngine {
         personnel += Int((Double(regional.fixedCosts) * economicCostMultipliers.storeOverhead).rounded())
         ads += regional.advertising
 
-        let fixed = stores.filter(\.isOperational).reduce(0) { $0 + weeklyShare(ofMonthly: monthlyOverheadCost(for: $1)) }
         let interest = weeklyShare(ofMonthly: monthlyInterest(on: debt))
         let operatingProfit = revenue - costOfSales - personnel - rent - ads - depreciation - fixed - claimCosts
         let ordinaryProfit = operatingProfit - interest
-        cash += revenueToCollect - personnel - rent - ads - fixed - interest - claimCosts
+        let interestPaid = payInterest(interest, notes: &notes)
+        let extraordinaryProfit = measures.pendingExtraordinary
+        notes.append(contentsOf: measures.pendingNotes)
+        measures.pendingExtraordinary = 0
+        measures.pendingNotes = []
+        cash += revenueToCollect - personnel - rent - ads - fixed - interestPaid - claimCosts
         finance = FinanceSnapshot(
             revenue: revenue,
             costOfSales: costOfSales,
@@ -201,13 +221,14 @@ extension GameEngine {
             interest: interest,
             customerClaims: claimCosts,
             operatingProfit: operatingProfit,
+            extraordinaryProfit: extraordinaryProfit,
             landAssets: finance.landAssets,
             buildingAssets: finance.buildingAssets,
             inventoryAssets: inventoryAssetValue(),
             debt: debt,
             operatingCF: ordinaryProfit + depreciation,
             investingCF: 0,
-            financingCF: -interest
+            financingCF: -interestPaid
         )
         simulateDistrictDynamics(notes: &notes)
         updateMarketConditions(notes: &notes)
@@ -268,6 +289,11 @@ extension GameEngine {
             notes.append("12週超の滞留在庫が\(agingInventory)台あります。値引き販売や在庫構成の見直しを検討しましょう")
         }
         let vehicleTransactions = pendingVehicleTransactions
+        let bulkUnits = vehicleTransactions.reduce(0) { total, record in
+            guard case .sale(_, _, _, _, _, _, _, _, let count, let detail) = record,
+                  detail.channel == VehicleSaleChannel.bulk else { return total }
+            return total + count
+        }
         let vehicleCashSummary = makeVehicleCashSummary(from: vehicleTransactions)
         let report = MonthlyReport(
             id: UUID(),
@@ -287,6 +313,7 @@ extension GameEngine {
             interest: interest,
             customerClaims: claimCosts,
             operatingProfit: operatingProfit,
+            extraordinaryProfit: extraordinaryProfit,
             cashChange: cash - cashAtLastClose,
             serviceGrossProfit: serviceGrossProfit,
             averageInventoryWeeks: averageInventoryWeeks,
@@ -305,7 +332,7 @@ extension GameEngine {
             },
             salesSummary: WeeklySalesSummary(
                 negotiations: weeklyNegotiations,
-                sales: totalSales - consignment.sold,
+                sales: totalSales - consignment.sold - bulkUnits,
                 missedBuyers: missedBuyers,
                 tradeIns: weeklyTradeIns,
                 claimCount: resolvedClaimCount,

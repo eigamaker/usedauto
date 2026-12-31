@@ -119,7 +119,7 @@ private struct ProfitLossCard: View {
             FinanceRow(title: "人件費", value: -game.finance.personnel, negative: true)
             Text("店員の固定給を週ごとに按分し、社員が自動販売で得た成約粗利歩合も人件費へ計上しています。")
                 .font(.caption2).foregroundStyle(.secondary)
-            FinanceRow(title: "賃料", value: -game.finance.rent, negative: true)
+            FinanceRow(title: "賃料・固定資産税", value: -game.finance.rent, negative: true)
             FinanceRow(title: "広告費", value: -game.finance.advertising, negative: true)
             FinanceRow(title: "店舗・設備固定費", value: -game.finance.fixedCosts, negative: true)
             FinanceRow(title: "減価償却", value: -game.finance.depreciation, negative: true)
@@ -129,6 +129,10 @@ private struct ProfitLossCard: View {
             FinanceRow(title: "営業利益", value: game.finance.operatingProfit, total: true, negative: game.finance.operatingProfit < 0)
             FinanceRow(title: "支払利息", value: -game.finance.interest, negative: true)
             FinanceRow(title: "経常利益", value: game.finance.ordinaryProfit, total: true, negative: game.finance.ordinaryProfit < 0)
+            if game.finance.extraordinaryProfit != 0 {
+                FinanceRow(title: "特別損益", value: game.finance.extraordinaryProfit, negative: game.finance.extraordinaryProfit < 0)
+                FinanceRow(title: "最後に残った利益", value: game.finance.netProfit, total: true, negative: game.finance.netProfit < 0)
+            }
         }
         .gameCard()
     }

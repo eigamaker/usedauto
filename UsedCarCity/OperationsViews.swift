@@ -405,7 +405,7 @@ struct StoreSettingsView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text("所有地は時価、設備は簿価の30%、在庫は原価の80%で売却します。この店の固定客は離れます。店舗と設備は撤去され、使用していた区画は更地になります。この操作は取り消せません。")
+                Text("\(game.closingQuote(storeID: storeID).map { "手元に\($0.outcome.cash.currency)が入ります。" } ?? "")土地は投資会社へ、建物と設備は設置費の30%、在庫は原価の80%で売り、社員に手当を払います。固定客は離れます。内訳は「経営」の「打ち手」で確かめられます。この操作は取り消せません。")
             }
             .alert("店舗改装", isPresented: Binding(get: { renovationMessage != nil }, set: { if !$0 { renovationMessage = nil } })) {
                 Button("OK") { renovationMessage = nil }

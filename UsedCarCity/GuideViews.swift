@@ -762,7 +762,7 @@ struct GuideProfitLossLessonView: View {
             GuidePLRow(title: "売上原価", value: -finance.costOfSales, note: "売れた車の仕入れ値", negative: true)
             GuidePLRow(title: "売上総利益（粗利）", value: grossProfit, note: "粗利率 \(Int((grossMargin * 100).rounded()))%", total: true)
             GuidePLRow(title: "人件費", value: -finance.personnel, note: "店員の給与と販売歩合", negative: true)
-            GuidePLRow(title: "賃料", value: -finance.rent, note: month == nil ? "土地・建物の月額を週按分" : "土地・建物の月間賃料", negative: true)
+            GuidePLRow(title: "賃料・固定資産税", value: -finance.rent, note: "借りた土地の賃料と、持っている土地の税", negative: true)
             GuidePLRow(title: "広告費", value: -finance.advertising, note: "自店が選ばれる確率を上げる投資", negative: true)
             GuidePLRow(title: "店舗・設備固定費", value: -finance.fixedCosts, note: "設備の維持費", negative: true)
             GuidePLRow(title: "減価償却", value: -finance.depreciation, note: "建物・設備の価値の目減り", negative: true)
@@ -779,6 +779,12 @@ struct GuideProfitLossLessonView: View {
             GuidePLRow(title: "支払利息", value: -finance.interest, note: "借入金にかかる金利", negative: true)
             GuidePLRow(title: "経常利益", value: finance.ordinaryProfit, note: "利息を払った後に残る利益",
                        total: true, negative: finance.ordinaryProfit < 0)
+            if finance.extraordinaryProfit != 0 {
+                GuidePLRow(title: "特別損益", value: finance.extraordinaryProfit, note: "土地や店の売却、解雇手当など、毎月は起きない損益",
+                           negative: finance.extraordinaryProfit < 0)
+                GuidePLRow(title: "最後に残った利益", value: finance.netProfit, note: "売却の税と手数料も引いた後",
+                           total: true, negative: finance.netProfit < 0)
+            }
         }
         .gameCard()
     }

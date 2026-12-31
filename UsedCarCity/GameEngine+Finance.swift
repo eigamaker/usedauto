@@ -15,6 +15,7 @@ struct ManagementFigures: ProfitStatement {
     let interest: Int
     let customerClaims: Int
     let operatingProfit: Int
+    let extraordinaryProfit: Int
     let serviceGrossProfit: Int
     let cashChange: Int
     let vehicleReceipts: Int
@@ -35,6 +36,7 @@ struct ManagementFigures: ProfitStatement {
         interest = total(\.interest)
         customerClaims = total(\.customerClaims)
         operatingProfit = total(\.operatingProfit)
+        extraordinaryProfit = total(\.extraordinaryProfit)
         serviceGrossProfit = total(\.serviceGrossProfit)
         cashChange = total(\.cashChange)
         vehicleReceipts = total(\.vehicleCashSummary.salesCashReceived)
@@ -120,9 +122,16 @@ extension GameEngine {
     }
 
     var borrowingLimit: Int {
+        // 返済の相談をしている間は、新しくは借りられない。
+        let limit = borrowingLimit(landAssets: finance.landAssets, buildingAssets: finance.buildingAssets)
+        return measures.isDeferringInterest ? min(limit, debt) : limit
+    }
+
+    /// 土地と建物の額が変わったときの、借りられる上限。
+    func borrowingLimit(landAssets: Int, buildingAssets: Int) -> Int {
         let creditMarketMultiplier = 0.65
             + (economicState.creditAvailabilityIndex - 0.55) / (1.25 - 0.55) * 0.50
-        let base = Int((Double(borrowingLimitBeforeCredit) * creditMarketMultiplier).rounded())
+        let base = Int((Double(borrowingLimitBeforeCredit(landAssets: landAssets, buildingAssets: buildingAssets)) * creditMarketMultiplier).rounded())
         switch creditRating {
         case "C": return base * 3 / 4
         case "B": return base * 9 / 10
@@ -158,9 +167,18 @@ extension GameEngine {
         Int((Double(store.overheadMonthlyCost) * economicCostMultipliers.storeOverhead).rounded())
     }
 
+    /// 1か月の土地の費用。借りている区画の賃料と、持っている区画の固定資産税。
     func monthlyRent(for store: Store) -> Int {
-        store.acquisition == .lease ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent } : 0
+        store.leaseContracts.reduce(0) { $0 + $1.monthlyRent } + monthlyLandTax(for: store)
     }
+
+    func monthlyLandTax(for store: Store) -> Int { monthlyLandTax(onPrice: ownedPlots(of: store).reduce(0) { $0 + $1.price }) }
+
+    func monthlyLandTax(onPrice price: Int) -> Int {
+        Int((Double(price) * GameTuning.Land.annualTaxRate / 12).rounded())
+    }
+
+    func ownedPlots(of store: Store) -> [LandPlot] { store.ownedPlotIDs.compactMap { plot(id: $0) } }
 
     var monthlyCommitment: MonthlyCommitment {
         var total = MonthlyCommitment(interest: monthlyInterest(on: debt))
@@ -170,6 +188,13 @@ extension GameEngine {
             total.advertising += store.advertising
             total.overhead += monthlyOverheadCost(for: store)
             total.depreciation += depreciationCost(of: store, weeks: 4)
+        }
+        for store in stores where store.isIdle {
+            let idle = monthlyIdleCost(for: store)
+            total.payroll += idle.payroll
+            total.rent += idle.rent
+            total.overhead += idle.overhead
+            total.depreciation += idle.depreciation
         }
         for operation in regionalOperations {
             total.overhead += Int((Double(operation.monthlyFixedCosts) * economicCostMultipliers.storeOverhead).rounded())
@@ -190,16 +215,18 @@ extension GameEngine {
         max(0, Int((Double(debt) * effectiveAnnualBorrowingRatePercent / 100 / 12).rounded()))
     }
 
-    private var borrowingLimitBeforeCredit: Int {
-        let collateral = finance.landAssets * 6 / 10 + finance.buildingAssets * 3 / 10
+    private func borrowingLimitBeforeCredit(landAssets: Int, buildingAssets: Int) -> Int {
+        let collateral = landAssets * 6 / 10 + buildingAssets * 3 / 10
         return max(15_000, collateral + 12_000) + milestoneCreditBonus
     }
 
     var creditRating: String {
-        let utilization = Double(debt) / Double(max(1, borrowingLimitBeforeCredit))
+        let utilization = Double(debt) / Double(max(1, borrowingLimitBeforeCredit(
+            landAssets: finance.landAssets, buildingAssets: finance.buildingAssets
+        )))
         let recent = reports.prefix(4)
         let losses = recent.filter { $0.ordinaryProfit < 0 }.count
-        if financialDistressWeeks > 0 || utilization >= 0.90 || losses >= 3 { return "C" }
+        if financialDistressWeeks > 0 || measures.isDeferringInterest || utilization >= 0.90 || losses >= 3 { return "C" }
         if utilization >= 0.60 || losses >= 2 { return "B" }
         return "A"
     }
@@ -333,6 +360,7 @@ extension GameEngine {
             interest: weeks.reduce(0) { $0 + $1.interest },
             customerClaims: weeks.reduce(0) { $0 + $1.customerClaims },
             operatingProfit: weeks.reduce(0) { $0 + $1.operatingProfit },
+            extraordinaryProfit: weeks.reduce(0) { $0 + $1.extraordinaryProfit },
             cashChange: weeks.reduce(0) { $0 + $1.cashChange },
             averageInventoryWeeks: weeks.isEmpty
                 ? averageInventoryWeeks()
@@ -345,9 +373,7 @@ extension GameEngine {
     }
 
     func recalculateAssets() {
-        finance.landAssets = stores.filter { $0.acquisition == .purchase }.reduce(0) { total, store in
-            total + store.plotIDs.compactMap { plot(id: $0)?.price }.reduce(0, +)
-        }
+        finance.landAssets = stores.flatMap(ownedPlots).reduce(0) { $0 + $1.price }
         finance.buildingAssets = stores.reduce(0) { $0 + $1.type.buildCost + $1.facilityInvestment }
             + regionalOperations.reduce(0) { $0 + $1.officeLevel * 2_400 + $1.franchiseStores * 1_100 + $1.acquiredStores * 4_200 }
         finance.inventoryAssets = inventoryAssetValue()

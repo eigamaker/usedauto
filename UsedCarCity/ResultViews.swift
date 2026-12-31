@@ -41,7 +41,7 @@ extension MonthlyPLReport {
         FinanceSnapshot(revenue: revenue, costOfSales: costOfSales, personnel: personnel, commission: commission,
                         rent: rent, advertising: advertising, depreciation: depreciation,
                         fixedCosts: fixedCosts, interest: interest, customerClaims: customerClaims,
-                        operatingProfit: operatingProfit)
+                        operatingProfit: operatingProfit, extraordinaryProfit: extraordinaryProfit)
     }
 
     fileprivate var advice: [String] {
@@ -422,6 +422,10 @@ private struct WeekSummary: View {
                     LedgerLine("支払利息", report.interest.currency)
                     LedgerLine("経常利益", reportChange(report.ordinaryProfit),
                                color: report.ordinaryProfit < 0 ? GameTheme.danger : profitInk)
+                    if report.extraordinaryProfit != 0 {
+                        LedgerLine("特別損益", reportChange(report.extraordinaryProfit),
+                                   color: report.extraordinaryProfit < 0 ? GameTheme.danger : profitInk)
+                    }
                     LedgerLine("平均在庫", String(format: "%.1f週", report.averageInventoryWeeks))
                 }
             }
@@ -585,6 +589,11 @@ struct MonthlyPLDashboardView: View {
             LedgerLine("支払利息", (-report.interest).currency)
             LedgerLine("経常利益", reportChange(report.ordinaryProfit),
                        color: report.ordinaryProfit < 0 ? GameTheme.danger : profitInk, total: true)
+            if report.extraordinaryProfit != 0 {
+                LedgerLine("特別損益", reportChange(report.extraordinaryProfit))
+                LedgerLine("最後に残った利益", reportChange(report.netProfit),
+                           color: report.netProfit < 0 ? GameTheme.danger : profitInk, total: true)
+            }
         }
         ExpenseWheel(report: report)
         if let previous {

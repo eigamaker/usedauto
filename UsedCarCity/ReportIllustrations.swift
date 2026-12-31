@@ -247,7 +247,7 @@ struct ExpenseWheel: View {
     private var expenses: [Expense] {
         var items = [
             Expense("人件費", report.personnel, GameTheme.teal),
-            Expense("賃料", report.rent, GameTheme.goldDark),
+            Expense("賃料・税", report.rent, GameTheme.goldDark),
             Expense("広告費", report.advertising, GameTheme.hudTop),
             Expense("店舗・設備固定費", report.fixedCosts, Color(red: 0.87, green: 0.33, blue: 0.20)),
             Expense("減価償却", report.depreciation, Color(red: 0.49, green: 0.41, blue: 0.62))

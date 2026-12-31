@@ -315,7 +315,7 @@ extension GameEngine {
         let featuredEvent = breakingEvent ?? activeEconomicEvents.first
         if let event = featuredEvent {
             economyHeadline = event.kind.title
-            economyBody = "\(economicEventDetail(event.kind, durationWeeks: event.remainingWeeks))。\(powertrainMarketCommentary())"
+            economyBody = "\(economicEventDetail(event.kind))。\(powertrainMarketCommentary())"
         } else if marketDemandIndex < 0.92 || (economicHistory.last?.state.usedCarDemandIndex ?? marketDemandIndex) - (economicHistory.dropLast().last?.state.usedCarDemandIndex ?? marketDemandIndex) < -0.006 {
             economyHeadline = "消費者の慎重姿勢、中古車選びにも変化"
             economyBody = "景気の減速を受け、購入価格と維持費を重視する動きが広がっています。再生車や小型車への関心が強まる一方、高額車は販売期間が長くなる可能性があります。"
@@ -327,6 +327,13 @@ extension GameEngine {
             economyBody = "大きな景気変動は見られず、購入客は価格と用途を比較しながら慎重に車を選んでいます。\(powertrainMarketCommentary())"
         }
         articles.append(NewspaperArticle(section: "景気・燃料", headline: economyHeadline, body: economyBody, systemImage: featuredEvent?.kind.cityEventKind.icon ?? "chart.line.uptrend.xyaxis", isPositive: marketDemandIndex >= 1))
+
+        for signal in economicSignals {
+            articles.append(NewspaperArticle(
+                section: "景気・燃料", headline: signal.headline, body: signal.body,
+                systemImage: "questionmark.bubble.fill", isPositive: signal.isPositive
+            ))
+        }
 
         let localDistricts = Set(stores.compactMap { plot(id: $0.plotID)?.district })
         let priorHeadlines = Set(newspaperIssues.first?.articles.map(\.headline) ?? [])
@@ -455,6 +462,8 @@ extension GameEngine {
             let score: Int
             if let challenge = campaigns[story.id] {
                 score = localDistricts.contains(challenge.district) && challenge.response == nil ? 90 : 26
+            } else if story.systemImage == "questionmark.bubble.fill" {
+                score = 58
             } else if story.section == "景気・燃料" {
                 score = breakingEvent != nil ? 120 : (featuredEvent != nil ? 65 : 35)
             } else if localEvents.contains(story.id) {

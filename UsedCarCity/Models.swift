@@ -3581,6 +3581,10 @@ enum StorePurchaseDecision: Hashable {
     }
 }
 
+enum StoreIdleReason: String, Codable, Hashable {
+    case suspended, relocating
+}
+
 struct PlotLeaseContract: Identifiable, Codable, Hashable {
     var id: Int { plotID }
     let plotID: Int
@@ -3592,11 +3596,19 @@ struct PlotLeaseContract: Identifiable, Codable, Hashable {
 struct Store: Identifiable, Codable, Hashable {
     let id: UUID
     var name: String
-    let plotID: Int
+    /// 移転すると変わる。
+    var plotID: Int
     var plotIDs: [Int]
     var type: StoreType
+    /// 土地を増やすときの借り方。今ある区画が持ち物かどうかは、`leaseContracts` の有無で区画ごとに決まる。
     var acquisition: AcquisitionMode
     var leaseContracts: [PlotLeaseContract]
+    /// 持っている区画の取得価格。売ったときのもうけと損の計算に使う。
+    var landCosts: [Int: Int] = [:]
+    /// 建物を建てた週。建物と設備の帳簿の価値は、ここから20年で減っていく。
+    var builtTurn = 0
+    /// 店員を置いたまま、店を開けていない理由。
+    var idleReason: StoreIdleReason?
     var marketPolicy: StoreMarketPolicy
     var pendingMarketPolicy: StoreMarketPolicy?
     var expertise: BusinessExpertise
@@ -3741,7 +3753,18 @@ struct Store: Identifiable, Codable, Hashable {
         guard let best = choices.max(by: { $0.0 < $1.0 }), best.0 >= 15 else { return "総合中古車店" }
         return best.1
     }
-    var isOperational: Bool { openingMonthsRemaining == nil }
+    var isOperational: Bool { openingMonthsRemaining == nil && idleReason == nil }
+    /// 休業中と移転中は、売上がなくても費用の一部がかかる。
+    var isIdle: Bool { idleReason != nil }
+    var ownedPlotIDs: [Int] {
+        let leased = Set(leaseContracts.map(\.plotID))
+        return acquisition == .lease && leased.isEmpty && landCosts.isEmpty ? [] : plotIDs.filter { !leased.contains($0) }
+    }
+    /// 店を開けていない間の、画面に出す一言。
+    var closedStatus: String {
+        if let weeks = openingMonthsRemaining { return idleReason == .relocating ? "移転中・開店まで\(weeks)週間" : "開店まで\(weeks)週間" }
+        return idleReason == .suspended ? "休業中" : ""
+    }
     var isRenovating: Bool { pendingType != nil && renovationMonthsRemaining != nil }
     var manualSalesThisWeek: Int { pendingManualSales }
     var manualNegotiationsThisWeek: Int { pendingManualNegotiations }
@@ -4302,6 +4325,8 @@ protocol ProfitStatement {
     var interest: Int { get }
     var customerClaims: Int { get }
     var operatingProfit: Int { get }
+    /// 土地や店を手放した損益、解雇手当など、毎月の商売とは別の損益。税と手数料を引いた後。
+    var extraordinaryProfit: Int { get }
 }
 
 extension ProfitStatement {
@@ -4313,6 +4338,8 @@ extension ProfitStatement {
     var totalFixedCosts: Int { personnel - commission + rent + advertising + fixedCosts + depreciation }
     /// 営業利益から支払利息を引いた、会社全体の利益。
     var ordinaryProfit: Int { operatingProfit - interest }
+    /// 特別損益まで入れた、その期間の最後の利益。
+    var netProfit: Int { ordinaryProfit + extraordinaryProfit }
 }
 
 struct MonthlyReport: Identifiable, Codable, Hashable, ProfitStatement {
@@ -4333,6 +4360,7 @@ struct MonthlyReport: Identifiable, Codable, Hashable, ProfitStatement {
     let interest: Int
     let customerClaims: Int
     let operatingProfit: Int
+    var extraordinaryProfit: Int = 0
     /// 前の週の締めから今週の締めまでの、現金残高の差。仕入れ、投資、借入も入る。
     let cashChange: Int
     /// 売上総利益のうち、固定客の車検・点検・修理で得た分。
@@ -4378,6 +4406,7 @@ struct MonthlyPLReport: Identifiable, Codable, Hashable, ProfitStatement {
     let interest: Int
     let customerClaims: Int
     let operatingProfit: Int
+    var extraordinaryProfit: Int = 0
     let cashChange: Int
     let averageInventoryWeeks: Double
     let endingCash: Int
@@ -4740,6 +4769,7 @@ struct FinanceSnapshot: Codable, Hashable, ProfitStatement {
     var interest: Int = 0
     var customerClaims: Int = 0
     var operatingProfit: Int = 0
+    var extraordinaryProfit: Int = 0
     var landAssets: Int = 0
     var buildingAssets: Int = 0
     var inventoryAssets: Int = 0

@@ -700,7 +700,7 @@ extension GameEngine {
     // 会場・ネットの入札は落札前でも上限額を確保する。入庫待ちの車はすでに決済済み。
     var procurementOperatingReserve: Int {
         let monthlyOverhead = stores.filter(\.isOperational).reduce(0) { subtotal, store in
-            let rent = store.leaseContracts.reduce(0) { $0 + $1.monthlyRent }
+            let rent = monthlyRent(for: store)
             let fixed = Double(store.overheadMonthlyCost)
                 * economicCostMultipliers.storeOverhead
             return subtotal + Int(fixed.rounded(.up)) + rent + store.advertising + monthlyPersonnelCost(for: store)

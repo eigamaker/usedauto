@@ -175,7 +175,7 @@ extension GameEngine {
         let purpose: CustomerPurpose = category == .pickup ? .work : ([.minivan, .suv].contains(category) ? .family : .general)
         cash -= offer.cost
         finance.investingCF -= offer.cost
-        let store = Store(
+        var store = Store(
             name: "\(targetPlot.district.shortName)買収店",
             plotID: plotID,
             plotIDs: [plotID],
@@ -184,6 +184,8 @@ extension GameEngine {
             marketPolicy: StoreMarketPolicy(priorityCategories: [category], targetPurpose: purpose),
             inventory: inventory
         )
+        store.landCosts = [plotID: targetPlot.price]
+        store.builtTurn = turn
         stores.append(store)
         competitors[competitorIndex].plotIDs.removeAll { $0 == plotID }
         competitors[competitorIndex].cash += offer.cost / 4

@@ -153,7 +153,7 @@ private struct StorePlanEditor: View {
                 Label("解体費 \(demolitionCost.currency) は初期投資に含まれます", systemImage: "hammer.fill")
                     .font(.subheadline.bold()).foregroundStyle(GameTheme.orange)
             }
-            Text(mode == .purchase ? "多額の現金を使いますが、土地を資産として保有し融資枠を広げられます。" : "初期資金を守りながら出店でき、撤退もしやすい一方、毎月の賃料が利益を圧迫します。")
+            Text(mode == .purchase ? "多額の現金を使いますが、土地を資産として保有し融資枠を広げられます。毎年、地価の1.4%の固定資産税がかかります。" : "初期資金を守りながら出店でき、撤退もしやすい一方、毎月の賃料が利益を圧迫します。")
                 .font(.subheadline).foregroundStyle(.secondary).gameCard()
         }
     }
