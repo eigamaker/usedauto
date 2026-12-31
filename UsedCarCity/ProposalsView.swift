@@ -29,7 +29,7 @@ struct ProposalsPage: View {
             if !game.proposalRecords.isEmpty { records }
             if !finished.isEmpty {
                 VStack(alignment: .leading, spacing: 11) {
-                    SectionTitle(title: "採用した提案の結果", subtitle: "結果には、景気やほかの打ち手の影響も混ざります")
+                    SectionTitle(title: "採用した提案の結果", subtitle: "店全体の数字なので、景気や在庫、同時に行ったほかの打ち手の影響も混ざります")
                     ForEach(finished.prefix(12)) { ProposalResultRow(proposal: $0) }
                 }.gameCard(padding: 14)
             }
@@ -151,9 +151,13 @@ private struct ProposalNumbers: View {
     var body: some View {
         VStack(spacing: 6) {
             if let metric = estimate.metric {
-                LedgerLine("\(GameTuning.Proposals.observationWeeks)週の\(metric.name)（本人の見込み）", "\(estimate.low)〜\(estimate.high)\(metric.unit)")
+                LedgerLine("\(GameTuning.Proposals.observationWeeks)週の\(metric.name)、店全体（本人の見込み）", "\(estimate.low)〜\(estimate.high)\(metric.unit)")
                 LedgerLine("粗利の増減、月（本人の見込み）", "\(reportChange(estimate.grossLow))〜\(reportChange(estimate.grossHigh))")
                 LedgerLine("固定費の増減、月", reportChange(estimate.fixedCost))
+            }
+            if estimate.metric != nil {
+                Text("今の在庫、景気、競合が続くとした読みです。").font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if estimate.cash > 0 { LedgerLine("必要な現金の目安", estimate.cash.currency) }
             if estimate.cash < 0 { LedgerLine("すぐに入る現金", (-estimate.cash).currency) }

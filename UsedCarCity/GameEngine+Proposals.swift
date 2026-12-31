@@ -28,8 +28,8 @@ enum ProposalPlan: Codable, Hashable {
     var title: String {
         switch self {
         case .stock(let category, let target, _): "\(category.name)を、店頭に\(target)台まで増やしたい"
-        case .advertising(let amount, let old): "広告費を、月\(amount.currency)に\(amount >= old ? "増やしたい" : "減らしたい")"
-        case .price(let percent, let old): "売値を、相場の\(percent)%に\(percent >= old ? "上げたい" : "下げたい")"
+        case .advertising(let amount, let old): "広告費を、月\(amount.currency)に\(amount == old ? "したい" : amount > old ? "増やしたい" : "減らしたい")"
+        case .price(let percent, let old): "売値を、相場の\(percent)%に\(percent == old ? "したい" : percent > old ? "上げたい" : "下げたい")"
         case .hire: "販売の担当を、1人雇いたい"
         case .signboard(let board): "看板を、「\(board.name)」に替えたい"
         case .clearStock(let cars): "長く残った\(cars.count)台を、業者へ売りたい"
@@ -151,6 +151,12 @@ extension GameEngine {
         }
     }
 
+    /// 店にある車と、入荷待ちの車。
+    private func stockHeld(of category: VehicleCategory, at store: Store) -> Int {
+        store.inventory.filter { $0.category == category }.reduce(0) { $0 + $1.count }
+            + inboundShipments.filter { $0.storeID == store.id && $0.category == category }.reduce(0) { $0 + $1.count }
+    }
+
     // MARK: - 見込み
 
     /// 見込みのかたより。正なら強気。担当と人柄で決まり、腕が上がるほど小さくなる。
@@ -181,9 +187,15 @@ extension GameEngine {
             estimate.cash = -cars.reduce(0) { $0 + bulkSalePrice(for: $1, store: store) * $1.count }
             return estimate
         case .stock(let category, let target, _):
-            let held = store.inventory.filter { $0.category == category }.reduce(0) { $0 + $1.count }
-            guard target > held else { return nil }
-            let added = assumedInventory(of: [category], count: target - held)
+            let held = stockHeld(of: category, at: store)
+            guard target > held, let district = plot(id: store.plotID)?.district else { return nil }
+            // 仕入れ値は、店の見積もりと同じ粗利の割合が残る額と見る。
+            let divisor = GameTuning.Pricing.forecastGrossDivisorOfStockCost
+            let added = assumedInventory(of: [category], count: target - held).map { car in
+                var car = car
+                car.averageCost = saleQuote(for: car, store: store, district: district).price * divisor / (divisor + 1)
+                return car
+            }
             scenario.addedStock[storeID] = added
             estimate.cash = added.reduce(0) { $0 + $1.averageCost * $1.count }
             estimate.metric = .sales
@@ -261,7 +273,9 @@ extension GameEngine {
         let first = Int(proposalRoll(person, salt: 11) * Double(ideas.count)) % ideas.count
         for offset in ideas.indices {
             let idea = ideas[(first + offset) % ideas.count]
-            guard let estimate = proposalEstimate(for: idea.plan, at: store.id, by: person) else { continue }
+            guard let estimate = proposalEstimate(for: idea.plan, at: store.id, by: person),
+                  // 本人の見込みでも粗利が増えず、費用も減らないことは持ってこない。
+                  estimate.metric == nil || estimate.fixedCost < 0 || estimate.grossHigh > 0 else { continue }
             return StaffProposal(
                 id: UUID(), storeID: store.id, storeName: store.name, author: person, createdTurn: turn,
                 plan: idea.plan, estimate: estimate, reason: idea.reason, risk: idea.risk
@@ -288,8 +302,9 @@ extension GameEngine {
             let units = list.reduce(0) { $0 + $1.count }
             guard units >= 2 else { return }
             let cost = list.reduce(0) { $0 + $1.averageCost * $1.count }
+            let total = aged.reduce(0) { $0 + $1.count }
             ideas.append((.clearStock(list.map(\.id)),
-                          "\(Rule.agedStockWeeks)週を過ぎた車が、\(aged.reduce(0) { $0 + $1.count })台あります。このうち\(units)台の仕入れ値は、合わせて\(cost.currency)です。",
+                          "\(Rule.agedStockWeeks)週を過ぎた車が、\(total)台あります。\(units < total ? "このうち\(units)台の" : "")仕入れ値は、合わせて\(cost.currency)です。",
                           "待てば、店頭でもっと高く売れる車が混ざっているかもしれません。"))
         }
         func addHire() {
@@ -314,16 +329,13 @@ extension GameEngine {
         case .procurement:
             let free = store.type.capacity - store.inventoryCount - incomingCount(for: store.id)
             if free >= 3, let kind = plot(id: store.plotID)?.district {
-                func held(_ category: VehicleCategory) -> Int {
-                    store.inventory.filter { $0.category == category }.reduce(0) { $0 + $1.count }
-                }
                 let wanted = leadCategoryWeights(in: kind).max {
-                    $0.1 / Double(held($0.0) + 1) < $1.1 / Double(held($1.0) + 1)
+                    $0.1 / Double(stockHeld(of: $0.0, at: store) + 1) < $1.1 / Double(stockHeld(of: $1.0, at: store) + 1)
                 }
                 if let category = wanted?.0, automaticProcurementFunds >= category.purchaseCost * 2 {
-                    let now = held(category)
+                    let now = stockHeld(of: category, at: store)
                     ideas.append((.stock(category, target: now + min(free, Rule.stockIncrease), held: now),
-                                  "この地区では\(category.name)を探す方が多いのに、店には\(now)台しかありません。",
+                                  "この地区では\(category.name)を探す方が多いのに、\(now == 0 ? "店には1台もありません" : "入荷待ちを含めて\(now)台しかありません")。",
                                   "人気がほかの車種へ移ると、売れ残ります。現金も車に変わります。"))
                 }
             }
@@ -347,7 +359,7 @@ extension GameEngine {
                               "広告に、月\(store.advertising.currency)かけています。この4週で売れたのは\(sold)台です。",
                               "来店が減ると、景気が良くなった時に出遅れます。"))
             }
-            if mandate?.setsPrices != true, percent < 108, count > 0, Double(sold) >= Double(count) * 0.5 {
+            if mandate?.setsPrices != true, percent < 108, count > 0, sold >= 3, Double(sold) >= Double(count) * 0.5 {
                 ideas.append((.price(percent + 2, from: percent),
                               "この4週で\(sold)台売れ、在庫の回りが早くなっています。",
                               "予算に合わないお客様が、競合へ流れます。"))
@@ -363,6 +375,11 @@ extension GameEngine {
     /// 採用できない理由。できる場合はnil。
     func proposalObstacle(_ proposal: StaffProposal, plan: ProposalPlan) -> String? {
         guard let store = stores.first(where: { $0.id == proposal.storeID && $0.isOperational }) else { return "店が営業していません" }
+        switch plan {
+        case .advertising(let amount, _) where amount == store.advertising: return "今の広告費と同じです"
+        case .price(let percent, _) where percent == Int((store.priceIndex * 100).rounded()): return "今の売値と同じです"
+        default: break
+        }
         guard let estimate = proposalEstimate(for: plan, at: store.id, by: proposal.author) else {
             return switch plan {
             case .stock: "もう、その台数がそろっています"
