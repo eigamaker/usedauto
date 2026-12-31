@@ -251,7 +251,7 @@ struct StoreDetailCard: View {
     let store: Store
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            IllustratedBanner(asset: store.isOperational && !store.isRenovating ? store.type.storefront : "ShopBuilding")
+            IllustratedBanner(asset: store.openingMonthsRemaining == nil && !store.isRenovating ? store.type.storefront : "ShopBuilding")
                 .clipShape(RoundedRectangle(cornerRadius: 14))
             SectionTitle(title: store.name, subtitle: "\(store.type.name)・\(game.derivedBusinessName(for: store))")
             HStack {

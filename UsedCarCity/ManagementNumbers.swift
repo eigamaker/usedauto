@@ -67,13 +67,17 @@ private struct ProfitWaterfall: View {
             row("販売の歩合・補償", { -($0.commission + $0.customerClaims) })
             row("限界利益", { $0.contributionProfit }, rank: .subtotal)
             row("給料", { -($0.personnel - $0.commission) })
-            row("賃料", { -$0.rent })
+            row("賃料・固定資産税", { -$0.rent })
             row("広告費", { -$0.advertising })
             row("店と設備の維持費", { -$0.fixedCosts })
             row("減価償却", { -$0.depreciation })
             row("営業利益", { $0.operatingProfit }, rank: .subtotal)
             row("支払利息", { -$0.interest })
             row("経常利益", { $0.ordinaryProfit }, rank: .subtotal)
+            if current.extraordinaryProfit != 0 || (previous?.extraordinaryProfit ?? 0) != 0 {
+                row("特別損益（土地の売却など）", { $0.extraordinaryProfit })
+                row("最後に残った利益", { $0.netProfit }, rank: .subtotal)
+            }
             Divider().padding(.vertical, 3)
             HStack(alignment: .top) {
                 MetricView(title: "変動費", value: current.variableCosts.currency, detail: "売れた分だけかかる")
@@ -90,7 +94,7 @@ private struct CommitmentCard: View {
     let cash: Int
 
     var body: some View {
-        let items = [("給料", commitment.payroll), ("賃料", commitment.rent), ("広告費", commitment.advertising),
+        let items = [("給料", commitment.payroll), ("賃料・固定資産税", commitment.rent), ("広告費", commitment.advertising),
                      ("店と設備の維持費", commitment.overhead), ("減価償却", commitment.depreciation)]
         let largest = max(1, items.map(\.1).max() ?? 1)
         VStack(alignment: .leading, spacing: 9) {
@@ -137,7 +141,7 @@ private struct CashMovement: View {
             LedgerLine("車を売って入った額", reportChange(figures.vehicleReceipts))
             LedgerLine("車の仕入れに払った額", reportChange(-figures.vehiclePayments))
             LedgerLine("経費と利息に払った額", reportChange(-figures.cashExpenses))
-            LedgerLine("借入・投資・整備・賞金など", reportChange(figures.cashChange - trade + figures.cashExpenses))
+            LedgerLine("借入・投資・売却・整備など", reportChange(figures.cashChange - trade + figures.cashExpenses))
         }.gameCard(padding: 14)
     }
 }

@@ -194,13 +194,13 @@ extension GameEngine {
                 turn: resolvingTurn,
                 kind: event.kind.cityEventKind,
                 title: event.kind.title,
-                detail: economicEventDetail(event.kind, durationWeeks: event.durationWeeks),
+                detail: economicEventDetail(event.kind),
                 isPositive: event.kind.isPositive
             ))
         }
     }
 
-    func economicEventDetail(_ kind: EconomicEventKind, durationWeeks: Int) -> String {
+    func economicEventDetail(_ kind: EconomicEventKind) -> String {
         let effect: String = switch kind {
         case .globalEquityCrash: "株価と消費者心理が急落します。信用市場へ波及しなければ、実体経済への影響は比較的短期に留まります"
         case .housingCreditCrisis: "信用収縮が企業活動、家計、自動車需要、地価へ段階的に波及します"
@@ -215,7 +215,7 @@ extension GameEngine {
         case .logisticsDisruption: "陸送費と仕入れ日数が増加し、流通在庫が不足します"
         case .regionalFactoryInvestment: "法人需要、人口流入、周辺交通量と地価が段階的に上向きます"
         }
-        return "\(effect)。影響は約\(durationWeeks)週間続く見込みです"
+        return "\(effect)。いつまで続くかは、専門家の見方も分かれています"
     }
 
     private func nextEconomicState(
@@ -267,12 +267,13 @@ extension GameEngine {
                 - (next.costPressureIndex - 1) * 0.25
                 - fuelBurden * 0.15
         ))
+        let demandChange = (next.realActivityIndex - 1) * 0.35
+            + (next.consumerConfidenceIndex - 1) * 0.30
+            + (householdPower - 1) * 0.20
+            + (next.creditAvailabilityIndex - 1) * 0.15
+        // 車は買うのを先に延ばせるので、不景気の落ち込みは好景気の伸びより大きい。
         let demandTarget = min(1.45, max(0.60,
-            1
-                + (next.realActivityIndex - 1) * 0.35
-                + (next.consumerConfidenceIndex - 1) * 0.30
-                + (householdPower - 1) * 0.20
-                + (next.creditAvailabilityIndex - 1) * 0.15
+            1 + demandChange * (demandChange < 0 ? GameTuning.Economy.downturnAmplification : 1)
         ))
         next.usedCarDemandIndex += (demandTarget - current.usedCarDemandIndex) * 0.20
 
@@ -578,7 +579,7 @@ extension GameEngine {
     }
 
     func updateLeaseContracts(at currentTurn: Int, notes: inout [String]) {
-        for storeIndex in stores.indices where stores[storeIndex].acquisition == .lease {
+        for storeIndex in stores.indices {
             for contractIndex in stores[storeIndex].leaseContracts.indices {
                 if stores[storeIndex].leaseContracts[contractIndex].nextReviewTurn == currentTurn + 4,
                    let marketRent = plot(id: stores[storeIndex].leaseContracts[contractIndex].plotID)?.monthlyRent {

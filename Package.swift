@@ -32,6 +32,7 @@ let package = Package(
                 "GameEngine+Week.swift",
                 "GameEngine+Vehicles.swift",
                 "GameEngine+Opening.swift",
+                "GameEngine+Measures.swift",
                 "GridMapModels.swift",
                 "Models.swift",
                 "SuihamaCityMap.swift",

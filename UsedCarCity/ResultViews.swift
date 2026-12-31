@@ -18,6 +18,9 @@ extension MonthlyReport {
     fileprivate var message: String {
         if headline.hasPrefix("資金危機") || headline.hasPrefix("目標達成") || customerClaims > 0 { return headline }
         if headline.hasPrefix("開店") { return headline }
+        if extraordinaryProfit != 0 {
+            return "今週は、毎月の商売とは別の\(extraordinaryProfit > 0 ? "利益" : "損失")が\(abs(extraordinaryProfit).currency)ありました。経常利益と分けて見ましょう。"
+        }
         if sales == 0 {
             if salesSummary.missedBuyers > 0 { return "成約のない週でした。見送ったお客様の希望に合う車を探してみましょう。" }
             return "静かな一週間でした。お店の品ぞろえと広告を見直してみましょう。"
@@ -41,12 +44,15 @@ extension MonthlyPLReport {
         FinanceSnapshot(revenue: revenue, costOfSales: costOfSales, personnel: personnel, commission: commission,
                         rent: rent, advertising: advertising, depreciation: depreciation,
                         fixedCosts: fixedCosts, interest: interest, customerClaims: customerClaims,
-                        operatingProfit: operatingProfit)
+                        operatingProfit: operatingProfit, extraordinaryProfit: extraordinaryProfit)
     }
 
     fileprivate var advice: [String] {
         var tips: [String] = []
         if endingCash < 0 { tips.append("月末の現金がマイナスです。次の仕入れの前に、支払いに回せる資金を確保しましょう。") }
+        if extraordinaryProfit != 0 {
+            tips.append("土地や店の売却、縮小、移転、解雇手当など、毎月は起きない\(extraordinaryProfit > 0 ? "利益" : "損失")が\(abs(extraordinaryProfit).currency)ありました。経常利益と分けて見ましょう。")
+        }
         if sales == 0 {
             tips.append("今月は販売がありませんでした。週ごとに商談の数と見送りの理由を振り返りましょう。")
         } else if ordinaryProfit < 0, operatingProfit >= 0 {
@@ -422,6 +428,10 @@ private struct WeekSummary: View {
                     LedgerLine("支払利息", report.interest.currency)
                     LedgerLine("経常利益", reportChange(report.ordinaryProfit),
                                color: report.ordinaryProfit < 0 ? GameTheme.danger : profitInk)
+                    if report.extraordinaryProfit != 0 {
+                        LedgerLine("特別損益", reportChange(report.extraordinaryProfit),
+                                   color: report.extraordinaryProfit < 0 ? GameTheme.danger : profitInk)
+                    }
                     LedgerLine("平均在庫", String(format: "%.1f週", report.averageInventoryWeeks))
                 }
             }
@@ -585,6 +595,11 @@ struct MonthlyPLDashboardView: View {
             LedgerLine("支払利息", (-report.interest).currency)
             LedgerLine("経常利益", reportChange(report.ordinaryProfit),
                        color: report.ordinaryProfit < 0 ? GameTheme.danger : profitInk, total: true)
+            if report.extraordinaryProfit != 0 {
+                LedgerLine("特別損益", reportChange(report.extraordinaryProfit))
+                LedgerLine("最後に残った利益", reportChange(report.netProfit),
+                           color: report.netProfit < 0 ? GameTheme.danger : profitInk, total: true)
+            }
         }
         ExpenseWheel(report: report)
         if let previous {

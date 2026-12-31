@@ -2,11 +2,12 @@ import SwiftUI
 import Charts
 
 private enum DeskPage: String, CaseIterable, Identifiable {
-    case numbers = "数字", performance = "業績", stock = "車両", stores = "店舗", plan = "試算"
+    case numbers = "数字", measures = "打ち手", performance = "業績", stock = "車両", stores = "店舗", plan = "試算"
     var id: Self { self }
     var icon: String {
         switch self {
         case .numbers: "yensign.circle.fill"
+        case .measures: "slider.horizontal.3"
         case .performance: "chart.xyaxis.line"
         case .stock: "car.side.fill"
         case .stores: "storefront.fill"
@@ -41,7 +42,7 @@ struct ManagementDesk: View {
             NavigationLink { GoalsPage() } label: {
                 DeskLink(art: "MonthCelebrate", title: "目標", subtitle: goalSummary)
             }.buttonStyle(.gamePress)
-            HStack(spacing: 7) {
+            HStack(spacing: 5) {
                 ForEach(DeskPage.allCases) { page in
                     let selected = active == page
                     Button { selection = page } label: {
@@ -49,7 +50,7 @@ struct ManagementDesk: View {
                             Image(systemName: page.icon).font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(selected ? GameTheme.gold : GameTheme.hudTop)
                                 .frame(height: 21)
-                            Text(page.rawValue).font(.subheadline.weight(.heavy))
+                            Text(page.rawValue).font(.subheadline.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.7)
                                 .foregroundStyle(selected ? .white : GameTheme.ink)
                         }
                         .frame(maxWidth: .infinity, minHeight: 60)
@@ -68,6 +69,12 @@ struct ManagementDesk: View {
                     BeforeOpeningNote()
                 } else {
                     ManagementNumbers { showFinance = true }
+                }
+            case .measures:
+                if !game.stores.contains(where: { $0.isOperational || $0.isIdle }) {
+                    IllustratedNote(art: "ShopBuilding", title: "開店すると使えます", notes: ["在庫、固定費、店の大きさ、資金の打ち手が、ここに並びます。"])
+                } else {
+                    MeasuresDesk { showFinance = true }
                 }
             case .performance:
                 if game.stores.isEmpty && game.reports.isEmpty {
@@ -115,7 +122,7 @@ struct ManagementDesk: View {
                 } else if game.stores.isEmpty {
                     BeforeOpeningNote()
                 } else {
-                    IllustratedNote(art: "ShopBuilding", title: "開店準備中", notes: ["開店すると4週間の利益を試算できます。"])
+                    IllustratedNote(art: "ShopBuilding", title: "営業中の店がありません", notes: ["店を開けると4週間の利益を試算できます。"])
                 }
             }
         }
@@ -710,7 +717,7 @@ private struct StoreComparison: View {
                                 Text("\(row.weeks)週分 ・ \(metric.format(value))").font(.caption.bold())
                                 if let value { SignedBar(value: Int(value * 100), limit: Int(limit * 100)) }
                             } else {
-                                Text(row.store.isOperational ? "初回の締め前" : "開店準備中").font(.caption)
+                                Text(row.store.isOperational ? "初回の締め前" : row.store.closedStatus).font(.caption)
                             }
                             Text("在庫 \(row.store.inventoryCount)/\(row.store.type.capacity)台")
                                 .font(.caption.bold()).foregroundStyle(.secondary)

@@ -417,7 +417,7 @@ private struct NetworkStoreCard: View {
                     Text(store.name).font(.headline.weight(.heavy))
                     Text("\(game.plot(id: store.plotID)?.district.name ?? "")・\(store.type.name)").font(.caption).foregroundStyle(.secondary)
                     if !store.isOperational {
-                        Text("開店まで\(store.openingMonthsRemaining ?? 0)週間").font(.caption.bold()).foregroundStyle(GameTheme.orange)
+                        Text(store.closedStatus).font(.caption.bold()).foregroundStyle(GameTheme.orange)
                     }
                 }
             }

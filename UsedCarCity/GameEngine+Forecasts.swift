@@ -282,10 +282,15 @@ extension GameEngine {
         let grossLow = forecasts.reduce(0) { $0 + $1.grossProfitLow }
         let grossHigh = forecasts.reduce(0) { $0 + $1.grossProfitHigh }
         let interest = monthlyInterest(on: max(0, debt + scenario.borrowing))
-        let profitLow = forecasts.reduce(0) { $0 + $1.operatingProfitLow }
-        let profitHigh = forecasts.reduce(0) { $0 + $1.operatingProfitHigh }
-        let cashDeltaLow = forecasts.reduce(0) { $0 + ($1.endingCashLow - cash) } - interest + scenario.borrowing
-        let cashDeltaHigh = forecasts.reduce(0) { $0 + ($1.endingCashHigh - cash) } - interest + scenario.borrowing
+        let interestPaid = interest - interest * min(4, measures.deferralWeeksRemaining) / 4
+        // 休業中と移転中の店は、見通しの台数には入らないが、費用はかかる。
+        let idle = stores.filter(\.isIdle).map(monthlyIdleCost)
+        let idleFixed = idle.reduce(0) { $0 + $1.fixedCosts }
+        let idleCash = idle.reduce(0) { $0 + $1.cash }
+        let profitLow = forecasts.reduce(0) { $0 + $1.operatingProfitLow } - idleFixed
+        let profitHigh = forecasts.reduce(0) { $0 + $1.operatingProfitHigh } - idleFixed
+        let cashDeltaLow = forecasts.reduce(0) { $0 + ($1.endingCashLow - cash) } - interestPaid - idleCash + scenario.borrowing
+        let cashDeltaHigh = forecasts.reduce(0) { $0 + ($1.endingCashHigh - cash) } - interestPaid - idleCash + scenario.borrowing
         let inventoryCapital = forecasts.reduce(0) { $0 + $1.inventoryCapital }
         let marketValue = forecasts.reduce(0) { $0 + $1.estimatedInventoryMarketValue }
         let bottleneck = forecasts.first(where: { !$0.bottleneck.contains("概ね均衡") })?.bottleneck
@@ -300,7 +305,7 @@ extension GameEngine {
             operatingProfitHigh: profitHigh,
             grossProfitAtSalesHigh: forecasts.reduce(0) { $0 + $1.grossProfitAtSalesHigh },
             commissionAtSalesHigh: forecasts.reduce(0) { $0 + $1.commissionAtSalesHigh },
-            fixedCosts: forecasts.reduce(0) { $0 + $1.fixedCosts },
+            fixedCosts: forecasts.reduce(0) { $0 + $1.fixedCosts } + idleFixed,
             interest: interest,
             consignmentLoss: forecasts.reduce(0) { $0 + $1.consignmentLoss },
             plannedPurchases: forecasts.reduce(0) { $0 + $1.plannedPurchases },
@@ -536,7 +541,8 @@ extension GameEngine {
             inventory: assumedInventory(in: plot.district, count: stock)
         )
         let present = salesPlan(of: planningEntrants)
-        let rent = mode == .lease ? footprint.reduce(0) { $0 + $1.monthlyRent } : 0
+        let rent = mode == .lease ? footprint.reduce(0) { $0 + $1.monthlyRent }
+            : monthlyLandTax(onPrice: footprint.reduce(0) { $0 + $1.price })
         let hires = [hiresSalesperson ? salespersonOutlook : nil, hiresManager ? managerOutlook : nil].compactMap { $0 }
         var opened = present
         opened.entrants.append(MarketEntrant(store: store, plot: plot, displayedStock: expectedStock(of: stock)))
@@ -1085,7 +1091,7 @@ extension GameEngine {
     private func retailSales(weeks: Int) -> [RetailSale] {
         reports.prefix(weeks).flatMap(\.vehicleTransactions).flatMap { record -> [RetailSale] in
             guard case .sale(_, _, let storeID, _, _, _, _, _, let count, let detail) = record,
-                  !["AA出品", "法人一括販売"].contains(detail.channel) else { return [] }
+                  !VehicleSaleChannel.awayFromDisplay.contains(detail.channel) else { return [] }
             let sale = RetailSale(
                 storeID: storeID, isByStaff: detail.channel == "営業担当販売", price: detail.salePrice, gross: detail.grossProfit
             )

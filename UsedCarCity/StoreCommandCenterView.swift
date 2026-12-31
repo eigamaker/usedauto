@@ -362,13 +362,24 @@ private struct StoreResourceLabelStyle: LabelStyle {
 
 
 private struct StoreConstructionPanel: View {
+    @EnvironmentObject private var game: GameEngine
     let store: Store
     let plot: LandPlot
     let openSettings: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionTitle(title: "開店準備中", subtitle: "建設が完了すると販売と買取を開始します")
+            if store.idleReason == .suspended {
+                SectionTitle(title: "休業中", subtitle: "費用の一部はかかり続けます。再開すると、次の週から客が来ます")
+                HStack {
+                    MetricView(title: "休業中の費用", value: "月\(game.monthlyIdleCost(for: store).cash.currency)")
+                    MetricView(title: "在庫", value: "\(store.inventoryCount)台")
+                }
+                Button { _ = game.reopenStore(store.id) } label: {
+                    Text("営業を再開する").frame(maxWidth: .infinity)
+                }.buttonStyle(.gamePrimary).tint(GameTheme.navy)
+            } else {
+            SectionTitle(title: store.idleReason == .relocating ? "移転中" : "開店準備中", subtitle: "建設が完了すると販売と買取を開始します")
             ProgressView(value: progress)
                 .tint(GameTheme.orange)
             HStack {
@@ -378,6 +389,7 @@ private struct StoreConstructionPanel: View {
             Label("開店前に設備と人員を確認できます。価格と広告は、開店後に「経営」で決めます。", systemImage: "info.circle.fill")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            }
             Button(action: openSettings) {
                 Label("店舗・設備を確認", systemImage: "wrench.and.screwdriver.fill")
                     .frame(maxWidth: .infinity)
@@ -1279,7 +1291,7 @@ private struct StoreSceneHeader: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
         VStack(spacing: 0) {
-            IllustratedBanner(asset: store.isOperational && !store.isRenovating ? store.type.storefront : "ShopBuilding")
+            IllustratedBanner(asset: store.openingMonthsRemaining == nil && !store.isRenovating ? store.type.storefront : "ShopBuilding")
                 .accessibilityLabel(store.type.name)
                 .overlay(alignment: .topLeading) {
                     Label(plot.district.name, systemImage: plot.district.symbol)
@@ -1290,6 +1302,8 @@ private struct StoreSceneHeader: View {
                 .overlay(alignment: .topTrailing) {
                     if let remaining = store.renovationMonthsRemaining {
                         CapsuleLabel(text: "改装中・あと\(remaining)週", color: GameTheme.orange, icon: "hammer.fill").padding(8)
+                    } else if store.idleReason == .suspended {
+                        CapsuleLabel(text: "休業中", color: GameTheme.panelEdge, icon: "moon.zzz.fill").padding(8)
                     } else if store.isOperational {
                         CapsuleLabel(text: store.trafficLevel.name, color: store.trafficLevel.color, icon: store.trafficLevel.icon).padding(8)
                     }
@@ -1590,7 +1604,7 @@ private struct StoreTeamPanel: View {
                                     }
                                 }
                                 Divider()
-                                Button("解雇", role: .destructive) { _ = game.fireEmployee(employee.id, from: store.id) }
+                                Button("解雇（手当 \(game.severancePay(for: employee).currency)）", role: .destructive) { _ = game.fireEmployee(employee.id, from: store.id) }
                             } label: {
                                 Label("育成・待遇", systemImage: "ellipsis.circle")
                                     .font(.caption.bold())

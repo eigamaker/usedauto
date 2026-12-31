@@ -327,12 +327,13 @@ extension GameEngine {
     }
 
     func employeePoachingRisk(_ employee: StoreEmployee) -> Double {
-        guard employee.tenureWeeks >= 12, employee.overallSkill >= 70 else { return 0 }
+        let unrest = measures.weeklyUnrest
+        guard employee.tenureWeeks >= 12, employee.overallSkill >= 70 else { return unrest }
         let marketSalary = employee.marketMonthlySalary
         let skillRisk = Double(employee.overallSkill - 70) * 0.0015
         let salaryRisk = Double(max(0, marketSalary - employee.recentTotalCompensation)) * 0.004
         let retention = Double(max(0, employee.recentTotalCompensation - marketSalary)) * 0.003
-        return min(0.12, max(0, 0.01 + skillRisk + salaryRisk - retention)) * managerRetentionFactor(for: employee)
+        return min(0.12, max(0, 0.01 + skillRisk + salaryRisk - retention)) * managerRetentionFactor(for: employee) + unrest
     }
 
     /// 店長のいる店では、統率が高いほど店員が辞めにくい。店長本人には効かない。
@@ -368,6 +369,11 @@ extension GameEngine {
               let employeeIndex = stores[index].employees.firstIndex(where: { $0.id == employeeID }) else { return false }
         let employee = stores[index].employees.remove(at: employeeIndex)
         lowerStaffingPlan(for: employee.assignment, storeIndex: index)
+        let severance = severancePay(for: employee)
+        if severance > 0 {
+            cash -= severance
+            recordExtraordinary(-severance, "\(employee.name)の解雇手当")
+        }
         save()
         return true
     }
@@ -511,14 +517,16 @@ extension GameEngine {
             }
             for employee in departures {
                 stores[storeIndex].employees.removeAll { $0.id == employee.id }
-                let detail = employee.assignment == .manager
+                let detail = measures.weeklyUnrest > 0
+                    ? "\(employee.name)が、給料の引き下げの後に退職しました"
+                    : employee.assignment == .manager
                     ? "店長の\(employee.name)が競合店からの引き抜きに応じて退職しました。次の店長を選んでください"
                     : "\(employee.name)が競合店からの引き抜きに応じて退職しました。昇給で流出リスクを下げられます"
                 notes.append("\(stores[storeIndex].name)：\(detail)")
                 recordCityEvent(CityEvent(
                     turn: turn + 1,
                     kind: .staffPoaching,
-                    title: "競合による人材引き抜き",
+                    title: measures.weeklyUnrest > 0 ? "社員の退職" : "競合による人材引き抜き",
                     detail: detail,
                     district: plot(id: stores[storeIndex].plotID)?.district,
                     plotID: stores[storeIndex].plotID,
