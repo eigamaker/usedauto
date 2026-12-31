@@ -70,7 +70,7 @@ final class GameEngineTests: XCTestCase {
         simulationSeed: Int? = nil
     ) {
         game.startNewGame(simulationSeed: simulationSeed)
-        let preferred = game.foundingCandidatePlots.first(where: { $0.district == plan.district })
+        let preferred = game.anyLotFoundingSelection.candidates.first(where: { $0.district == plan.district })
         let candidates = ([preferred].compactMap { $0 } + game.plots.filter { $0.district == plan.district })
         let plot = candidates.first { candidate in
             guard candidate.district == plan.district, candidate.development == nil else { return false }
@@ -82,8 +82,7 @@ final class GameEngineTests: XCTestCase {
         let totalBuildCost = game.totalBuildCost(for: footprint, type: plan.storeType, mode: .lease, facilities: facilities)
         let openingWorkingCapital = 2_500
         let loan = max(0, totalBuildCost + openingWorkingCapital - game.cash)
-        game.selectFoundingPlot(plot.id)
-        XCTAssertTrue(game.buildStore(
+        XCTAssertTrue(game.buildOpenedStore(
             on: plot,
             type: plan.storeType,
             mode: .lease,
@@ -93,7 +92,7 @@ final class GameEngineTests: XCTestCase {
         ))
         let store = game.stores[0]
         for category in game.recommendedCategories(for: plot.district).prefix(2) {
-            XCTAssertTrue(game.buyInventory(category: category, count: 2, storeID: store.id))
+            XCTAssertTrue(game.buyOpeningInventory(category: category, count: 2, storeID: store.id))
         }
         game.stores[0].pendingPurchaseNegotiations = 0
         game.completeTutorial()
@@ -284,13 +283,12 @@ final class GameEngineTests: XCTestCase {
         let game = GameEngine()
         game.resetGame()
         game.startNewGame()
-        let plot = game.foundingCandidatePlots.first(where: { $0.district == .suburb })!
+        let plot = game.anyLotFoundingSelection.candidates.first(where: { $0.district == .suburb })!
         let footprint = game.footprintPlots(startingAt: plot, type: .standard)
 
         XCTAssertEqual(footprint.count, 2)
         let demolitionCost = game.demolitionCost(for: footprint)
-        game.selectFoundingPlot(plot.id)
-        XCTAssertTrue(game.buildStore(on: plot, type: .standard, mode: .lease, marketPolicy: StoreMarketPolicy(priorityCategories: [.minivan], targetPurpose: .family), facilities: [.kidsSpace], loanAmount: 0))
+        XCTAssertTrue(game.buildOpenedStore(on: plot, type: .standard, mode: .lease, marketPolicy: StoreMarketPolicy(priorityCategories: [.minivan], targetPurpose: .family), facilities: [.kidsSpace], loanAmount: 0))
 
         let store = game.stores[0]
         XCTAssertEqual(store.plotIDs.count, 2)
@@ -303,7 +301,7 @@ final class GameEngineTests: XCTestCase {
         let game = GameEngine()
         game.resetGame()
         game.startNewGame()
-        let plot = game.foundingCandidatePlots.first(where: { $0.district == .suburb })!
+        let plot = game.anyLotFoundingSelection.candidates.first(where: { $0.district == .suburb })!
         let footprint = game.footprintPlots(startingAt: plot, type: .standard)
         XCTAssertEqual(footprint.count, StoreType.standard.requiredGridCells)
 
@@ -347,10 +345,11 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.totalInventory, 0)
         XCTAssertEqual(game.tutorialStep, .chooseLocation)
         XCTAssertEqual(game.foundingCandidatePlots.count, DistrictKind.allCases.count)
+        XCTAssertTrue(game.foundingLots.allSatisfy { $0.structure == .vacant && $0.currentUse.isVacant })
         XCTAssertTrue(game.recommendedFoundingPlot.map(game.isFoundingCandidate) == true)
     }
 
-    func testFoundingLocationIsFreelySelectableAndExpansionIsAvailableImmediately() throws {
+    func testFoundingLocationIsFreelySelectableAndExpansionWaitsForTheOpening() throws {
         let game = GameEngine()
         game.resetGame()
         game.startNewGame()
@@ -379,32 +378,46 @@ final class GameEngineTests: XCTestCase {
             if case .available = plot.occupant { return true }
             return false
         })
+        XCTAssertFalse(game.canPlanStore(on: nextPlot))
+        game.openFoundingStoreAtOnce()
         XCTAssertTrue(game.canPlanStore(on: nextPlot))
     }
 
-    func testTutorialPerformsBuildPurchaseAndFirstNegotiation() {
+    /// 契約から8週間で開店する。準備中は賃料を取らず、仕入れた車を売れ残りに数えない。
+    func testFoundingStoreOpensAfterEightWeeksOfPreparation() throws {
         let game = GameEngine()
         game.resetGame()
         game.startNewGame()
-        let plot = game.foundingCandidatePlots.first(where: { $0.district == .station })!
+        let builtUp = try XCTUnwrap(game.plots.first { game.isAvailable($0.occupant) && !game.isFoundingLot($0) })
+        XCTAssertFalse(game.canPlanStore(on: builtUp))
+        let plot = try XCTUnwrap(game.recommendedFoundingPlot)
+        XCTAssertEqual(game.demolitionCost(for: [plot]), 0)
 
         game.selectFoundingPlot(plot.id)
         XCTAssertEqual(game.tutorialStep, .buildStore)
-        XCTAssertTrue(game.buildStore(on: plot, type: .small, mode: .lease, marketPolicy: StoreMarketPolicy(priorityCategories: [.kei, .compact]), loanAmount: 0))
-        XCTAssertEqual(game.tutorialStep, .purchaseInventory)
-        XCTAssertTrue(game.stores[0].isOperational)
+        XCTAssertTrue(game.buildStore(on: plot, type: .small, mode: .lease, loanAmount: 0))
+        XCTAssertEqual(game.tutorialStep, .prepareOpening)
+        XCTAssertEqual(game.openingWeeksRemaining, 8)
+        XCTAssertFalse(game.stores[0].isOperational)
         XCTAssertEqual(game.totalInventory, 0)
+        XCTAssertTrue(game.buyerLeads.isEmpty)
+        XCTAssertEqual(game.stores[0].advisedCategories.count, GameTuning.Opening.focusCategories)
 
-        let store = game.stores[0]
-        let category = game.recommendedCategories(for: plot.district)[0]
-        XCTAssertTrue(game.buyInventory(category: category, count: 3, storeID: store.id))
-        XCTAssertEqual(game.tutorialStep, .runFirstMonth)
-
-        XCTAssertNotNil(game.negotiateManualSale(storeID: store.id, category: category, strategy: .smallDiscount))
+        let storeID = game.stores[0].id
+        XCTAssertTrue(game.buyInventory(category: game.stores[0].advisedCategories[0], count: 2, storeID: storeID))
         game.advanceWeek()
+        XCTAssertEqual(game.openingWeeksRemaining, 7)
+        XCTAssertEqual(game.lastReport?.rent, 0)
 
+        game.advanceToOpening()
+        XCTAssertEqual(game.turn, 8)
+        XCTAssertTrue(game.stores[0].isOperational)
+        XCTAssertEqual(game.tutorialStep, .runFirstMonth)
+        XCTAssertTrue(game.stores[0].inventory.allSatisfy { game.inventoryAgeWeeks(for: $0) == 0 })
+        XCTAssertFalse(game.buyerLeads(for: storeID).isEmpty)
+
+        game.advanceWeek()
         XCTAssertEqual(game.tutorialStep, .completed)
-        XCTAssertEqual(game.reports.count, 1)
     }
 
     func testFoundingInventoryUsesVehicleWholesaleValueAndStaysProfitableAcrossPlans() throws {
@@ -413,7 +426,7 @@ final class GameEngineTests: XCTestCase {
                 let game = GameEngine()
                 game.resetGame()
                 game.startNewGame()
-                let preferred = game.foundingCandidatePlots.first(where: { $0.district == plan.district })
+                let preferred = game.anyLotFoundingSelection.candidates.first(where: { $0.district == plan.district })
                 let candidates = ([preferred].compactMap { $0 } + game.plots.filter { $0.district == plan.district })
                 let plot = try XCTUnwrap(candidates.first { candidate in
                     guard candidate.district == plan.district, candidate.development == nil else { return false }
@@ -423,8 +436,7 @@ final class GameEngineTests: XCTestCase {
                 let footprint = game.footprintPlots(startingAt: plot, type: plan.storeType, mode: .lease)
                 let facilities = plan.facilities
                 let loan = max(0, game.totalBuildCost(for: footprint, type: plan.storeType, mode: .lease, facilities: facilities) - game.cash)
-                game.selectFoundingPlot(plot.id)
-                XCTAssertTrue(game.buildStore(
+                XCTAssertTrue(game.buildOpenedStore(
                     on: plot,
                     type: plan.storeType,
                     mode: .lease,
@@ -633,10 +645,9 @@ final class GameEngineTests: XCTestCase {
         let game = GameEngine()
         game.resetGame()
         game.startNewGame()
-        let plot = try XCTUnwrap(game.foundingCandidatePlots.first(where: { $0.district == .suburb }))
-        game.selectFoundingPlot(plot.id)
+        let plot = try XCTUnwrap(game.anyLotFoundingSelection.candidates.first(where: { $0.district == .suburb }))
 
-        XCTAssertTrue(game.buildStore(
+        XCTAssertTrue(game.buildOpenedStore(
             on: plot,
             type: .standard,
             mode: .lease,
@@ -6768,17 +6779,6 @@ final class GameEngineTests: XCTestCase {
             XCTAssertEqual(demanding.lastResult, rejected)
         }
         XCTAssertGreaterThan(cheapBids, 0)
-    }
-
-    func testFoundingInventorySelectionDoesNotReturnWhenInventoryLaterReachesZero() {
-        let game = GameEngine()
-        game.resetGame()
-        startPlayableGame(game)
-        let storeID = game.stores[0].id
-
-        game.stores[0].inventory = []
-
-        XCTAssertFalse(game.canSelectFoundingInventory(storeID: storeID))
     }
 
     func testWeeklyReportNotesAreSeparatedIntoCategories() {

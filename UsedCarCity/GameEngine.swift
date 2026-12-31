@@ -41,6 +41,7 @@ struct SimulationVehicleTransaction {
 }
 
 enum WeeklyPresentationStage: String, Identifiable {
+    case opening
     case weeklyReport
     case monthlyPL
     case newspaper
@@ -238,7 +239,7 @@ final class GameEngine: ObservableObject {
 
     /// 車検を通さず買い替えると決めた客。同じ週の処理の中で、翌週の来店に変わる。
     var replacementCustomers: [UUID: [ServiceCustomer]] = [:]
-    private static let saveKey = "UsedCarCity.save.v64"
+    private static let saveKey = "UsedCarCity.save.v65"
     // All instances use the same slot. Serialise writes and deletion. Cancel
     // superseded jobs that have not started. A running job completes first.
     private static let saveQueue = DispatchQueue(label: "UsedCarCity.save", qos: .utility)
@@ -301,18 +302,15 @@ final class GameEngine: ObservableObject {
             hasSaveData = true
         }
 #if DEBUG
-        if CommandLine.arguments.contains("-demo-tutorial-purchase"), !hasStarted {
+        if ["-demo-tutorial-purchase", "-demo-survey", "-demo-opening-day"].contains(where: CommandLine.arguments.contains), !hasStarted {
             startNewGame()
-            if let plot = foundingCandidatePlots.first(where: { $0.district == .suburb }) ?? recommendedFoundingPlot {
+            if let plot = recommendedFoundingPlot {
                 selectFoundingPlot(plot.id)
-                _ = buildStore(
-                    on: plot,
-                    type: .standard,
-                    mode: .lease,
-                    marketPolicy: StoreMarketPolicy(targetPurpose: .family),
-                    facilities: [.kidsSpace],
-                    loanAmount: StoreFacility.kidsSpace.installationCost
-                )
+                _ = buildStore(on: plot, type: .small, mode: .lease, loanAmount: 0)
+            }
+            if CommandLine.arguments.contains("-demo-opening-day"), let store = stores.first {
+                for category in store.advisedCategories { _ = buyInventory(category: category, count: 3, storeID: store.id) }
+                openFoundingStoreAtOnce()
             }
         } else if CommandLine.arguments.contains("-demo-tutorial"), !hasStarted {
             startNewGame()
@@ -382,13 +380,6 @@ final class GameEngine: ObservableObject {
 
     var progress: Double { Double(turn) / Double(maxTurns) }
     var totalInventory: Int { stores.reduce(0) { $0 + $1.inventoryCount } }
-    func canSelectFoundingInventory(storeID: UUID) -> Bool {
-        turn == 0
-            && tutorialStep == .purchaseInventory
-            && stores.count == 1
-            && stores.first?.id == storeID
-            && totalInventory == 0
-    }
     var gasolinePricePerLiter: Int { Int(gasolinePrice.rounded()) }
     var nikkeiAverageYen: Int { Int(nikkeiAverage.rounded()) }
     var marketDemandPercentage: Int { Int((marketDemandIndex * 100).rounded()) }
@@ -425,13 +416,12 @@ final class GameEngine: ObservableObject {
         }
     }
     var currentDistrictsByKind: [DistrictKind: District] { Dictionary(uniqueKeysWithValues: districts.map { ($0.kind, $0) }) }
-    /// 創業（1店舗目の開店）がまだ終わっていない状態。
+    /// 創業（1店舗目の契約）がまだ終わっていない状態。
     var isFoundingPhase: Bool { stores.isEmpty }
 
     // Score each available lot once. All lots in a district share the same
     // supply factor. Retain district and plot order to break ties as before.
-    var foundingSelection: (candidates: [LandPlot], recommended: LandPlot?) {
-        let available = plots.filter { isAvailable($0.occupant) && $0.development == nil }
+    func foundingSelection(among available: [LandPlot]) -> (candidates: [LandPlot], recommended: LandPlot?) {
         let grouped = Dictionary(grouping: available, by: \.district)
         var winners: [(plot: LandPlot, score: Double)] = []
         for kind in DistrictKind.allCases {
@@ -449,6 +439,8 @@ final class GameEngine: ObservableObject {
         return (winners.map(\.plot), winners.max(by: { $0.score < $1.score })?.plot)
     }
 
+    var foundingSelection: (candidates: [LandPlot], recommended: LandPlot?) { foundingSelection(among: foundingLots) }
+    /// 地区ごとに、いちばん条件のよい空き地。
     var foundingCandidatePlots: [LandPlot] { foundingSelection.candidates }
     var recommendedFoundingPlot: LandPlot? { foundingSelection.recommended }
 
@@ -621,7 +613,7 @@ final class GameEngine: ObservableObject {
 
     func selectFoundingPlot(_ plotID: Int) {
         guard stores.isEmpty,
-              let plot = plot(id: plotID), isAvailable(plot.occupant), plot.development == nil else { return }
+              let plot = plot(id: plotID), isFoundingLot(plot) else { return }
         guard tutorialPlotID != plotID || tutorialStep == .chooseLocation else { return }
         tutorialPlotID = plotID
         if tutorialStep == .chooseLocation { tutorialStep = .buildStore }
@@ -745,8 +737,13 @@ final class GameEngine: ObservableObject {
     func canPerform(_ action: GuideAction) -> Bool {
         switch action {
         case .openWeeklyReport: lastReport != nil
-        case .openProfitLossLesson: !monthlyReports.isEmpty
-        case .openStore: !stores.isEmpty
+        case .openProfitLossLesson: hasOperatingMonth
+        case .openMarketSurvey, .advanceToOpening: isPreparingToOpen
+        case .openStore(let panel):
+            switch panel {
+            case .store, .auction, .inventory: !stores.isEmpty
+            case .sales, .purchases, .team, .finance: hasOpened
+            }
         case .openGoals, .focusRecommendedPlot, .openGrowthStrategy: true
         }
     }
@@ -755,7 +752,7 @@ final class GameEngine: ObservableObject {
     func refreshGuideProgress() {
         guard guide.mode != .off else { return }
         // 落札車は翌週に届きます。月の損益を待つ間に整備のいる車が来たら、整備を先に案内します。
-        if guide.currentLessonID == .monthlyProfit, monthlyReports.isEmpty,
+        if guide.currentLessonID == .monthlyProfit, !hasOperatingMonth,
            nextGuideLessonID != .monthlyProfit {
             guide.currentLessonID = nil
         }
@@ -764,7 +761,7 @@ final class GameEngine: ObservableObject {
                 guide.currentLessonID = id
                 guide.speechPage = 0
             }
-            guard isGuideGoalSatisfied(id.lesson.goal) else { return }
+            guard isGuideGoalSatisfied(id.lesson.goal) || (id.lesson.endsAtOpening && hasOpened) else { return }
             guide.completedLessons.insert(id)
             guide.currentLessonID = nil
         }
@@ -778,6 +775,11 @@ final class GameEngine: ObservableObject {
             return isGuideTriggered(trigger)
         }?.id
     }
+
+    private var hasOpened: Bool { stores.contains(where: \.isOperational) }
+
+    /// 店を開けていた月の損益があるか。開店前の月は費用がほとんど動かないので数えない。
+    private var hasOperatingMonth: Bool { monthlyReports.contains { $0.fixedCosts > 0 } }
 
     private func isGuideTriggered(_ trigger: GuideTrigger) -> Bool {
         switch trigger {
@@ -813,8 +815,10 @@ final class GameEngine: ObservableObject {
     private func isGuideGoalSatisfied(_ goal: GuideGoal) -> Bool {
         switch goal {
         case .action: false
-        case .storeOpened: !stores.isEmpty
-        case .inventoryStocked: totalInventory > 0
+        case .storeContracted: !stores.isEmpty
+        case .bidResolved: !auctionBidResults.isEmpty
+        case .openingStockReady: securedCarCount >= GameTuning.Opening.stockTarget
+        case .storeOpened: hasOpened
         case .salesStaffHired: stores.contains { $0.employees.contains { $0.assignment == .sales } }
         }
     }
@@ -902,6 +906,7 @@ final class GameEngine: ObservableObject {
             facilities: [.kidsSpace],
             loanAmount: StoreFacility.kidsSpace.installationCost
         )
+        openFoundingStoreAtOnce()
         if let store = stores.first {
             for category in recommendedCategories(for: plot.district).prefix(2) {
                 _ = buyInventory(category: category, count: 2, storeID: store.id)

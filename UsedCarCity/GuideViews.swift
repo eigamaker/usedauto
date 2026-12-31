@@ -457,9 +457,9 @@ struct GuideIntroView: View {
                     .padding(.top, 30)
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("「はじめまして。中古車店の立ち上げを担当する、翠浜商工会の浜岡です。」")
+                        Text("「はじめまして。社長の秘書になりました、浜岡です。」")
                             .font(.callout.weight(.medium))
-                        Text("「最初の1か月は、仕入れ、整備、販売、週報を一緒に練習しましょう。人を雇う話や店を広げる話は、その時が来たらお伝えします。」")
+                        Text("「開店までの8週間は、周りの調査とオークションの仕入れに同行します。開店したら、販売、整備、週報を一緒に練習しましょう。人を雇う話や店を広げる話は、その時が来たらお伝えします。」")
                             .font(.callout.weight(.medium))
                     }
                     .foregroundStyle(GameTheme.ink)
@@ -627,7 +627,7 @@ struct GuideSettingsSection: View {
     }
 }
 
-/// 12回の案内を、進み具合に関係なく読み返す一覧。
+/// 全部の案内を、進み具合に関係なく読み返す一覧。
 private struct GuideArchiveView: View {
     var body: some View {
         List {

@@ -81,10 +81,10 @@ struct OnboardingView: View {
                 HStack(spacing: 10) {
                     GuideAvatarView(expression: .smile, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("案内役　\(GuideCharacter.nao.name)")
+                        Text("秘書　\(GuideCharacter.nao.name)")
                             .font(.caption.weight(.heavy))
                             .foregroundStyle(GameTheme.ink)
-                        Text("仕入れ、整備、販売、週報を一緒に練習します")
+                        Text("開店の準備から、最初の1か月までご一緒します")
                             .font(.caption2)
                             .foregroundStyle(GameTheme.ink.opacity(0.7))
                     }

@@ -59,6 +59,8 @@
 		986C38B0EF96B2249A269A48 /* CityAssetCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5835EE83D490DDA8757F0AB /* CityAssetCatalog.swift */; };
 		9CF8CC38FC4051EC378C6B24 /* TutorialGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A3F976ABD76CB627DE4EA5 /* TutorialGuide.swift */; };
 		AA385308489176468FE026E8 /* PlotDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A122E667D98EA96E8DD3967 /* PlotDetailView.swift */; };
+		A1C0DE000000000000000101 /* GameEngine+Opening.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000102 /* GameEngine+Opening.swift */; };
+		A1C0DE000000000000000201 /* OpeningPreparationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000202 /* OpeningPreparationView.swift */; };
 		C01DACAB305E7954E49CA4FA /* LongTermSimulationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BC34FACD26F52467A60837 /* LongTermSimulationTests.swift */; };
 		C12475F7972B43622615DBCE /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1FAE8B5F6C57CDB708261A /* Theme.swift */; };
 		D6A336DCFEE02987CA024ACC /* GameEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CBDC247994254299B87FD5B /* GameEngineTests.swift */; };
@@ -93,6 +95,8 @@
 		7C2E5A9041D3B86F0E1A24D7 /* StoreManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreManagerView.swift; sourceTree = "<group>"; };
 		BC7100000000ABCDEF000102 /* BusinessAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusinessAnalysis.swift; sourceTree = "<group>"; };
 		0A122E667D98EA96E8DD3967 /* PlotDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlotDetailView.swift; sourceTree = "<group>"; };
+		A1C0DE000000000000000102 /* GameEngine+Opening.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Opening.swift"; sourceTree = "<group>"; };
+		A1C0DE000000000000000202 /* OpeningPreparationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpeningPreparationView.swift; sourceTree = "<group>"; };
 		0DDF85F1F83A9866196A31F9 /* SuihamaCityMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuihamaCityMap.swift; sourceTree = "<group>"; };
 		1CBDC247994254299B87FD5B /* GameEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameEngineTests.swift; sourceTree = "<group>"; };
 		1FA4CC3DEDC94DD77917EFE0 /* BuildStoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildStoreView.swift; sourceTree = "<group>"; };
@@ -232,6 +236,8 @@
 				F8B963E2680F1614B9C82085 /* OnboardingView.swift */,
 				412AFB3815F6E33D7B734156 /* OperationsViews.swift */,
 				0A122E667D98EA96E8DD3967 /* PlotDetailView.swift */,
+				A1C0DE000000000000000102 /* GameEngine+Opening.swift */,
+				A1C0DE000000000000000202 /* OpeningPreparationView.swift */,
 				9818ABA4195147A46D2CA15C /* RootView.swift */,
 				7096782B05120F5807D91227 /* StoreCommandCenterView.swift */,
 				BA9B7D17B2D5B77BC11CDD5B /* StoreDioramaView.swift */,
@@ -393,6 +399,8 @@
 				29DFFEE10959B681CCD3EEB6 /* OnboardingView.swift in Sources */,
 				DA3E3D58E395CEF2EEE95E21 /* OperationsViews.swift in Sources */,
 				AA385308489176468FE026E8 /* PlotDetailView.swift in Sources */,
+				A1C0DE000000000000000101 /* GameEngine+Opening.swift in Sources */,
+				A1C0DE000000000000000201 /* OpeningPreparationView.swift in Sources */,
 				379C75F3E29895381B88D9E5 /* RootView.swift in Sources */,
 				F9E799A1E5129EEF6F13897A /* StoreCommandCenterView.swift in Sources */,
 				DFDBF363DD54CDA379F46FDB /* StoreDioramaView.swift in Sources */,

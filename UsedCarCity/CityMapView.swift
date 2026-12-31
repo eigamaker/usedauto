@@ -37,11 +37,13 @@ struct CityMapView: View {
     @State private var showGoals = false
     @State private var showGrowthStrategy = false
     @State private var showGuideProfitLoss = false
+    @State private var showMarketSurvey = false
+    @State private var confirmOpening = false
 
     private var suspendMap: Bool {
         scenePhase != .active || selectedPlot != nil || showAuction || showGoals || showGrowthStrategy ||
         showSearch || showNationalMap || showCompanyDashboard || showMarketNewspaper ||
-        showGuideProfitLoss || settingsPresented || game.weeklyPresentationStage != nil || game.gameOver
+        showGuideProfitLoss || showMarketSurvey || settingsPresented || game.weeklyPresentationStage != nil || game.gameOver
     }
 
     var body: some View {
@@ -183,6 +185,19 @@ struct CityMapView: View {
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
+            .sheet(isPresented: $showMarketSurvey) {
+                if let store = game.stores.first {
+                    MarketSurveyView(storeID: store.id)
+                        .presentationDetents([.large])
+                        .presentationDragIndicator(.visible)
+                }
+            }
+            .confirmationDialog("開店まであと\(game.openingWeeksRemaining)週間です", isPresented: $confirmOpening, titleVisibility: .visible) {
+                Button("開店まで進める（\(game.openingWeeksRemaining)週間）") { game.advanceToOpening() }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text(game.openingReadinessMessage)
+            }
             .sheet(isPresented: $showGrowthStrategy) {
                 NavigationStack {
                     GrowthStrategyView()
@@ -209,6 +224,10 @@ struct CityMapView: View {
             focusRequest = MapFocusRequest(plotID: plot.id)
             // 候補は画面中央に来るので、案内カードは畳んで地図を見せます。
             UserDefaults.standard.set(true, forKey: GuideDisplayDefaults.minimizedKey)
+        case .openMarketSurvey:
+            showMarketSurvey = true
+        case .advanceToOpening:
+            confirmOpening = true
         case .openStore(let panel):
             let aged = game.currentGuideLesson?.id == .agedStock ? game.stores.first { game.hasAgedStock($0) } : nil
             guard let store = aged ?? game.stores.first, let plot = game.plot(id: store.plotID) else { return }

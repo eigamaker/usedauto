@@ -55,18 +55,18 @@ struct StoreCommandCenterView: View {
     let storeID: UUID
     @State private var panel = StorePanel.initial
     @State private var showSettings = false
+    @State private var showSurvey = false
 
     var body: some View {
         if let store = game.stores.first(where: { $0.id == storeID }),
            let plot = game.plot(id: store.plotID) {
             VStack(spacing: 14) {
                 StoreSceneHeader(store: store, plot: plot) { panel = .details }
-                GuideInlineCard(showing: [.firstCars, .negotiate, .buying, .service, .agedStock, .advertising, .staffing])
+                GuideInlineCard(showing: [.research, .firstBid, .bidResult, .stockUp, .openStore, .negotiate, .buying, .service, .agedStock, .advertising, .staffing])
                 if store.isOperational {
-                    if game.canSelectFoundingInventory(storeID: storeID) {
-                        FoundingInventoryTutorialPanel(store: store, plot: plot)
-                    }
                     operations(store)
+                } else if game.isPreparingToOpen {
+                    preparation(store)
                 } else {
                     StoreConstructionPanel(store: store, plot: plot) { showSettings = true }
                 }
@@ -76,9 +76,28 @@ struct StoreCommandCenterView: View {
                 StoreWorkspace(storeID: storeID, page: page)
             }
             .sheet(isPresented: $showSettings) { StoreSettingsView(storeID: storeID) }
+            .sheet(isPresented: $showSurvey) { MarketSurveyView(storeID: storeID) }
             .onAppear(perform: applyGuidePanelRequest)
             .onChange(of: game.guideStorePanelRequest) { _, _ in applyGuidePanelRequest() }
         }
+    }
+
+    /// 開店までの8週間の画面。仕入れと整備だけができる。
+    private func preparation(_ store: Store) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: textSize.isAccessibilitySize ? 1 : 2)
+        return VStack(alignment: .leading, spacing: 11) {
+            OpeningProgressCard(store: store)
+            LazyVGrid(columns: columns, spacing: 11) {
+                action("仕入れ", "入札中 \(game.bidReservations.count)台", .auction, "ActionAuction")
+                action("在庫・整備", "\(store.inventoryCount) / \(store.type.capacity)台", .inventory, "ActionService")
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)) {
+                shortcut("周りの調査", "map.fill") { showSurvey = true }
+                shortcut("設備", "wrench.and.screwdriver.fill") { showSettings = true }
+            }
+            .gameCard(padding: 7)
+        }
+        .foregroundStyle(GameTheme.ink)
     }
 
     private func operations(_ store: Store) -> some View {
@@ -103,9 +122,7 @@ struct StoreCommandCenterView: View {
                 action("在庫・整備", orders > 0 ? "持ち込み \(orders)件" : "\(store.inventoryCount) / \(store.type.capacity)台", .inventory, "ActionService")
                 action("仕入れ", open > 0 ? "空き \(open)台" : "空きなし", .auction, "ActionAuction")
             }
-            if !game.canSelectFoundingInventory(storeID: storeID) {
-                suggestion(store, buyers: buyers, sellers: sellers, open: open)
-            }
+            suggestion(store, buyers: buyers, sellers: sellers, open: open)
             StoreNewsLink()
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize.isAccessibilitySize ? 2 : 4)) {
                 shortcut("店員", "person.3.fill") { panel = .team }
@@ -209,10 +226,12 @@ struct StoreCommandCenterView: View {
 
     private func applyGuidePanelRequest() {
         guard let request = game.guideStorePanelRequest else { return }
-        if game.stores.first(where: { $0.id == storeID })?.isOperational == true {
+        let isOperational = game.stores.first(where: { $0.id == storeID })?.isOperational == true
+        if isOperational || (game.isPreparingToOpen && [.store, .auction, .inventory].contains(request)) {
             switch request {
             case .store: panel = nil
             case .sales: panel = .sales
+            case .purchases: panel = .purchases
             case .auction: panel = .auction
             case .inventory: panel = .inventory
             case .team: panel = .team
@@ -252,7 +271,7 @@ struct StoreWorkspace: View {
                                 UpcomingInspectionsNote(store: store)
                                 StoreInventoryPanel(store: store)
                             case .auction:
-                                GuideInlineCard(showing: [.buying])
+                                GuideInlineCard(showing: [.firstBid, .bidResult, .stockUp, .buying])
                                 AuctionContent(storeID: storeID)
                             case .team:
                                 GuideInlineCard(showing: [.staffing])
@@ -331,50 +350,6 @@ private struct StoreResourceLabelStyle: LabelStyle {
     }
 }
 
-
-private struct FoundingInventoryTutorialPanel: View {
-    @EnvironmentObject private var game: GameEngine
-    let store: Store
-    let plot: LandPlot
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            SectionTitle(title: "最初の3台を選ぶ", subtitle: "\(plot.district.name)で需要の高い順")
-            ForEach(Array(game.recommendedCategories(for: plot.district).prefix(3).enumerated()), id: \.element) { rank, category in
-                let purchaseCost = game.inventoryPurchaseCost(category: category, count: 3, storeID: store.id)
-                    ?? category.purchaseCost * 3
-                HStack(spacing: 10) {
-                    Text("\(rank + 1)")
-                        .font(.caption.weight(.black))
-                        .foregroundStyle(.white)
-                        .frame(width: 25, height: 25)
-                        .background(rank == 0 ? GameTheme.orange : GameTheme.navy.opacity(0.72))
-                        .clipShape(Circle())
-                    CarIllustration(modelID: "", category: category).frame(width: 60, height: 46)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(category.name).font(.subheadline.bold())
-                        Text("地域需要 \(Int(game.vehicleDemand(category, in: plot.district) * 100)) / 3台の卸見積 \(purchaseCost.currency)")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("3台仕入") {
-                        _ = game.buyInventory(category: category, count: 3, storeID: store.id)
-                    }
-                    .font(.caption.bold())
-                    .buttonStyle(.gamePrimary)
-                    .tint(GameTheme.teal)
-                    .disabled(game.cash < purchaseCost)
-                }
-            }
-            Label("3台は個別在庫になり、商談・移動・出品は1台ずつ行います。", systemImage: "info.circle.fill")
-                .font(.caption2).foregroundStyle(.secondary)
-        }
-        .gameCard()
-        .overlay {
-            RoundedRectangle(cornerRadius: 18).stroke(GameTheme.orange, lineWidth: 2)
-        }
-    }
-}
 
 private struct StoreConstructionPanel: View {
     let store: Store

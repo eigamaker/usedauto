@@ -17,6 +17,7 @@ extension MonthlyReport {
 
     fileprivate var message: String {
         if headline.hasPrefix("資金危機") || headline.hasPrefix("目標達成") || customerClaims > 0 { return headline }
+        if headline.hasPrefix("開店") { return headline }
         if sales == 0 {
             if salesSummary.missedBuyers > 0 { return "成約のない週でした。見送ったお客様の希望に合う車を探してみましょう。" }
             return "静かな一週間でした。お店の品ぞろえと広告を見直してみましょう。"

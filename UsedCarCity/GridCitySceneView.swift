@@ -2060,7 +2060,7 @@ private final class GridCitySceneController {
         }
     }
 
-    /// Before the first store exists, every founding candidate carries a
+    /// Before the first store exists, every vacant founding lot carries a
     /// bobbing pin and the best one is named, so "the glowing plots" in the
     /// guide are something the player can actually find.
     private func updateFoundingMarkers(game: GameEngine) {
@@ -2078,9 +2078,8 @@ private final class GridCitySceneController {
         for node in foundingMarkerNodes.values { removeFoundingMarker(node) }
         foundingMarkerNodes = [:]
 
-        let (candidates, recommended) = game.foundingSelection
-        let recommendedID = recommended?.id
-        for plot in candidates {
+        let recommendedID = game.recommendedFoundingPlot?.id
+        for plot in game.foundingLots {
             guard let parcel = map.parcel(legacyPlotID: plot.id) else { continue }
             let bounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
             var height: Float = 30

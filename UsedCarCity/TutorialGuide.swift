@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - ガイドキャラクター
 
-/// プレイヤーに経営を教える案内役。見た目と語り口だけを持つ軽量な定義で、
+/// プレイヤーに経営を教える秘書。見た目と語り口だけを持つ軽量な定義で、
 /// 進行状態は `GuideProgress` が保持します。
 struct GuideCharacter {
     let name: String
@@ -13,8 +13,8 @@ struct GuideCharacter {
     static let nao = GuideCharacter(
         name: "浜岡 ナオ",
         shortName: "ナオ",
-        role: "翠浜商工会 中古車部会アドバイザー",
-        tagline: "元・全国チェーンの店長。毎週の仕事と数字の読み方をお手伝いします。"
+        role: "社長秘書",
+        tagline: "元・全国チェーンの店長。店の周りの調査、仕入れの同行、数字の読み方をお手伝いします。"
     )
 }
 
@@ -31,7 +31,7 @@ enum GuideExpression {
 // MARK: - 案内モード
 
 enum GuideMode: String, Codable, CaseIterable, Identifiable {
-    /// 12回すべてを案内する初心者向けモード。
+    /// 全部の回を案内する初心者向けモード。
     case full
     /// 経験者向け。毎週の仕事の練習を省き、経営判断の要点だけを案内します。
     case essentials
@@ -50,8 +50,8 @@ enum GuideMode: String, Codable, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .full: "初めての方向け。最初の1か月で、仕入れ、整備、販売、週報の流れを一緒に練習します。"
-        case .essentials: "開店と月の損益、その後の経営判断だけを案内します。毎週の仕事の練習は省きます。"
+        case .full: "初めての方向け。開店前の調査と仕入れから、開店後1か月の販売、整備、週報までを一緒に練習します。"
+        case .essentials: "開店の準備と月の損益、その後の経営判断だけを案内します。入札や商談の練習は省きます。"
         case .off: "ガイドは表示しません。設定からいつでも呼び出せます。"
         }
     }
@@ -76,7 +76,7 @@ enum GuideChapter: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .opening: "開業まで"
+        case .opening: "開店まで"
         case .weekly: "毎週の仕事"
         case .growth: "店を育てる"
         }
@@ -87,7 +87,11 @@ enum GuideChapter: String, CaseIterable, Identifiable {
 enum GuideLessonID: String, Codable, CaseIterable, Identifiable {
     case goals
     case foundStore
-    case firstCars
+    case research
+    case firstBid
+    case bidResult
+    case stockUp
+    case openStore
     case negotiate
     case weeklyReport
     case buying
@@ -106,8 +110,12 @@ enum GuideLessonID: String, Codable, CaseIterable, Identifiable {
 enum GuideGoal {
     /// 画面を見た、入札したなど、プレイヤーの操作。`recordGuide` で伝えます。
     case action
+    case storeContracted
+    /// 入札の結果が1件でも出た。
+    case bidResolved
+    /// 開店までにそろえる台数の目安に届いた。
+    case openingStockReady
     case storeOpened
-    case inventoryStocked
     case salesStaffHired
 }
 
@@ -129,6 +137,8 @@ enum GuideTrigger {
 enum GuideAction: Equatable {
     case openGoals
     case focusRecommendedPlot
+    case openMarketSurvey
+    case advanceToOpening
     case openStore(panel: GuideStorePanel)
     case openWeeklyReport
     case openProfitLossLesson
@@ -138,7 +148,10 @@ enum GuideAction: Equatable {
         switch self {
         case .openGoals: "目標の一覧を開く"
         case .focusRecommendedPlot: "おすすめ候補を見る"
+        case .openMarketSurvey: "調査の結果を開く"
+        case .advanceToOpening: "開店まで進める"
         case .openStore(panel: .store): "店舗を開く"
+        case .openStore(panel: .purchases): "店舗の「買取」を開く"
         case .openStore(panel: .sales): "店舗の「販売」を開く"
         case .openStore(panel: .auction): "店舗の「仕入れ」を開く"
         case .openStore(panel: .inventory): "店舗の「在庫・整備」を開く"
@@ -154,6 +167,8 @@ enum GuideAction: Equatable {
         switch self {
         case .openGoals: "flag.checkered"
         case .focusRecommendedPlot: "scope"
+        case .openMarketSurvey: "map.fill"
+        case .advanceToOpening: "forward.end.fill"
         case .openStore: "storefront.fill"
         case .openWeeklyReport: "doc.text.fill"
         case .openProfitLossLesson: "yensign.circle.fill"
@@ -166,6 +181,7 @@ enum GuideAction: Equatable {
 enum GuideStorePanel: Equatable {
     case store
     case sales
+    case purchases
     case auction
     case inventory
     case team
@@ -188,12 +204,15 @@ struct GuideLesson: Identifiable {
     var isEssential = true
     /// nil なら、前のレッスンが終わるとすぐに出します。
     var trigger: GuideTrigger? = nil
+    /// 開店したら意味がなくなる回。開店した時点で終わりにする。
+    var endsAtOpening = false
     var skipTitle = "スキップ"
 }
 
 // MARK: - カリキュラム
 
-/// 1〜8回は最初の1か月で順番に（7回は整備のいる車がある時）、9〜12回はその場面が来た時に案内します。
+/// 「開店まで」は8週間の準備中に、「毎週の仕事」は開店から1か月で順番に（整備は、いる車がある時）、
+/// 「店を育てる」はその場面が来た時に案内します。
 enum GuideCurriculum {
     static let all: [GuideLesson] = [
         GuideLesson(
@@ -201,7 +220,7 @@ enum GuideCurriculum {
             chapter: .opening,
             title: "10年の目標を知る",
             speech: [
-                "はじめまして。翠浜商工会の浜岡ナオです。最初の1か月、店の仕事をご一緒します。",
+                "はじめまして。社長の秘書になりました、浜岡ナオです。開店までの準備と、開店してからの最初の1か月をご一緒します。",
                 "1回進めると1週間たちます。10年、480週で会社をどこまで大きくできるかの勝負です。最初の目標は、累計25台の販売です。",
                 "気をつけるのは現金です。−\(GameTuning.StoreCosts.bankruptcyOverdraft.currency)を下回る週が2週続くと倒産します。"
             ],
@@ -213,41 +232,105 @@ enum GuideCurriculum {
         GuideLesson(
             id: .foundStore,
             chapter: .opening,
-            title: "最初の店を開く",
+            title: "店を建てる空き地を選ぶ",
             speech: [
-                "店を開く場所を決めましょう。地図の「おすすめ候補」の札が、客足と賃料のつり合いがいちばん良い区画です。",
-                "最初は、借地に小型店を建てるのが安全です。今の現金で足りるので、新しく借りる必要がありません。残した現金は、車の仕入れに使います。"
+                "まず、店を建てる空き地を決めましょう。地図の「創業候補」の札が空き地です。「おすすめ候補」は、客足と賃料のつり合いがいちばん良い所です。",
+                "最初は、土地を借りて小型店を建てるのが安全です。今の現金で足りるので、新しく借りる必要がありません。",
+                "契約から開店までは\(GameTuning.Opening.preparationWeeks)週間かかります。その間に、残した現金で売る車を仕入れます。"
             ],
-            objective: "区画を選んで「出店計画」に進み、「借地」と「小型店」で契約してください。",
-            tip: "ほかの区画も見たいときは、右上の重なった紙のボタンで「客足・需要」「競合密度」「土地価格」の3つを見比べます。",
+            objective: "空き地を選んで「出店計画」に進み、「借地」と「小型店」で契約してください。",
+            tip: "右上の重なった紙のボタンで、「客足・需要」「競合密度」「土地価格」を見比べられます。",
             expression: .point,
-            goal: .storeOpened,
+            goal: .storeContracted,
             action: .focusRecommendedPlot
         ),
         GuideLesson(
-            id: .firstCars,
+            id: .research,
             chapter: .opening,
-            title: "最初の3台を仕入れる",
+            title: "周りの人気車種と競合を知る",
             speech: [
-                "開店おめでとうございます。次は売る車です。",
-                "1台のもうけは、売値から仕入れ値と整備費を引いた額です。これを粗利と呼びます。高く売るより先に、安く仕入れることを考えましょう。"
+                "契約おめでとうございます。工事の間に、店の周りを調べておきました。",
+                "お客様が探している車種と、近くの競合が並べている車種をまとめてあります。最初に何を仕入れるかを、ここから決めましょう。"
             ],
-            objective: "「最初の3台を選ぶ」で、需要の高い車種を3台仕入れてください。",
-            expression: .smile,
-            goal: .inventoryStocked,
-            action: .openStore(panel: .store)
+            objective: "調査の結果を開いて、おすすめの車種を確かめてください。",
+            tip: "調査の結果は、開店まで店舗の画面からいつでも読めます。",
+            expression: .think,
+            action: .openMarketSurvey,
+            endsAtOpening: true
+        ),
+        GuideLesson(
+            id: .firstBid,
+            chapter: .opening,
+            title: "オークションに同行する",
+            speech: [
+                "業者オークションに行きましょう。私もご一緒します。今週の出品から、おすすめの車を選んでおきました。",
+                "見るのは「推定粗利」です。店頭で売れる値段から、落札額、諸費用、修繕費を引いた額です。ここが残る額までしか出しません。",
+                "次に「上限」を決めます。上げるほど落札しやすくなりますが、粗利は減ります。上限までの間で、競り勝った額が落札額になります。"
+            ],
+            objective: "「仕入れ」で1台選び、上限を決めて入札してください。",
+            tip: "入札には、社長の週20工数を使います。軽とコンパクトは1工数、ほかの車は2工数です。",
+            expression: .point,
+            action: .openStore(panel: .auction),
+            isEssential: false,
+            endsAtOpening: true
+        ),
+        GuideLesson(
+            id: .bidResult,
+            chapter: .opening,
+            title: "入札の結果を見る",
+            speech: [
+                "入札の結果は、1週間進めると出ます。落札した車は、その次の週に店へ届きます。",
+                "一度に何台か入札しておくと、いくつか負けても車がそろいます。落札できた分だけ、現金が減ります。"
+            ],
+            objective: "右下の「1週間進める」で、1週間だけ進めてください。",
+            tip: "結果は、週間レポートと「仕入れ」の画面で確かめられます。",
+            expression: .neutral,
+            goal: .bidResolved,
+            action: .openStore(panel: .auction),
+            isEssential: false,
+            endsAtOpening: true
+        ),
+        GuideLesson(
+            id: .stockUp,
+            chapter: .opening,
+            title: "開店までに車をそろえる",
+            speech: [
+                "開店までに、\(GameTuning.Opening.stockTarget)台を目安にそろえましょう。負けた時は、上限を少し上げるか、別の車を狙います。出品は毎週入れ替わります。",
+                "現金は使い切らないでください。開店すると、売れない月も賃料と維持費が出ていきます。\(GameTuning.Opening.reserveMonths)か月分は残しましょう。",
+                "届いた車に傷みがあれば、開店までに「在庫・整備」で直せます。費用と売値の上がり方を比べて決めましょう。"
+            ],
+            objective: "入札と「1週間進める」をくり返して、\(GameTuning.Opening.stockTarget)台そろえてください。",
+            tip: "落札に1週、入庫に1週かかります。開店の\(GameTuning.Opening.lastBidWeeks)週前までの入札が、開店に間に合います。",
+            expression: .think,
+            goal: .openingStockReady,
+            action: .openStore(panel: .auction),
+            endsAtOpening: true
+        ),
+        GuideLesson(
+            id: .openStore,
+            chapter: .opening,
+            title: "開店の日まで進める",
+            speech: [
+                "売る車の用意ができました。もう少し仕入れてもかまいませんし、このまま開店の日まで進めることもできます。"
+            ],
+            objective: "準備ができたら、開店まで進めてください。",
+            tip: "右下の「1週間進める」からも、開店まで進められます。",
+            expression: .cheer,
+            goal: .storeOpened,
+            action: .advanceToOpening
         ),
         GuideLesson(
             id: .negotiate,
-            chapter: .opening,
+            chapter: .weekly,
             title: "お客様と商談する",
             speech: [
-                "今週のお客様に車を勧めましょう。値引きすると売れやすくなりますが、その分だけ粗利が減ります。",
+                "開店おめでとうございます。最初のお客様がいらしています。",
+                "1台のもうけは、売値から仕入れ値と整備費を引いた額です。これを粗利と呼びます。値引きすると売れやすくなりますが、その分だけ粗利が減ります。",
                 "社長が動けるのは週20工数までです。商談は、軽とコンパクトが1工数、ほかの車は2工数使います。"
             ],
             objective: "お客様を1組選び、車と価格を決めて商談してください。",
             tip: "断られるのは普通のことです。結果が出れば、この回は終わりです。",
-            expression: .neutral,
+            expression: .smile,
             action: .openStore(panel: .sales),
             isEssential: false
         ),
@@ -269,16 +352,15 @@ enum GuideCurriculum {
         GuideLesson(
             id: .buying,
             chapter: .weekly,
-            title: "次の車を仕入れる",
+            title: "お客様から車を買い取る",
             speech: [
-                "売る車を切らさないように、次の車を仕入れましょう。仕入れ方は2つです。",
-                "業者オークションは、上限の額を決めて入札します。車を選べますが、手数料がかかり、落札した車が届くのは翌週です。",
-                "店頭の買取は、売りに来たお客様と値段を交渉します。買えた車は、すぐ在庫になります。"
+                "売る車を切らさないように、次の車を仕入れましょう。開店したので、オークションのほかに店頭の買取も使えます。",
+                "買取は、車を売りに来たお客様と値段を交渉します。会場の手数料がかからず、買えた車はすぐ在庫になります。"
             ],
-            objective: "「仕入れ」で1台入札するか、「買取」で1件価格を提示してください。",
+            objective: "「買取」で1件価格を提示してください。売りに来た方がいない週は、「仕入れ」で1台入札してください。",
             tip: "どちらも推定の粗利が出ます。粗利が残る額までにしましょう。",
             expression: .point,
-            action: .openStore(panel: .auction),
+            action: .openStore(panel: .purchases),
             isEssential: false
         ),
         GuideLesson(

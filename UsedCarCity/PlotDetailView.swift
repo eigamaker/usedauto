@@ -26,7 +26,10 @@ struct PlotDetailView: View {
                             if let development = plot.development {
                                 DevelopmentDetailCard(project: development, plot: plot)
                             } else if !game.canPlanStore(on: plot) {
-                                Label("この区画には出店できません", systemImage: "location.slash")
+                                Label(game.isPreparingToOpen
+                                      ? "最初の店が開店するまで、次の店は出せません"
+                                      : "最初の店は空き地に建てます。地図の「創業候補」の札から選んでください",
+                                      systemImage: "location.slash")
                                     .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(15).background(.gray.opacity(0.1)).clipShape(RoundedRectangle(cornerRadius: 14))
                             }
                         case .unavailable:
@@ -89,6 +92,7 @@ struct PlotHero: View {
         switch plot.occupant {
         case .available:
             if plot.development != nil { CapsuleLabel(text: "開発予定", color: .orange, icon: "hammer.fill") }
+            else if plot.currentUse.isVacant { CapsuleLabel(text: "空き地", color: GameTheme.go, icon: "square.dashed") }
             else { CapsuleLabel(text: "取得・建替え可", color: GameTheme.teal, icon: "building.2.crop.circle") }
         case .player: CapsuleLabel(text: "自店舗", color: GameTheme.teal, icon: "star.fill")
         case .competitor: CapsuleLabel(text: "競合", color: GameTheme.orange, icon: "flag.fill")
@@ -156,13 +160,13 @@ private struct LandOpportunityCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionTitle(title: "物件取得と建替え")
-            HStack {
+            SectionTitle(title: plot.currentUse.isVacant ? "土地の取得" : "物件取得と建替え")
+            if !plot.currentUse.isVacant { HStack {
                 MetricView(title: "既存建物", value: structureText)
                 MetricView(title: "解体費", value: plot.structure.demolitionCost.currency, tint: GameTheme.orange)
-            }
+            } }
             HStack {
-                MetricView(title: "土地・建物価格", value: plot.price.currency)
+                MetricView(title: plot.currentUse.isVacant ? "土地の価格" : "土地・建物価格", value: plot.price.currency)
                 MetricView(title: "月額賃料", value: plot.monthlyRent.currency, detail: "地価前週比 \(String(format: "%+.1f", plot.lastPriceChange * 100))%")
             }
             Divider()

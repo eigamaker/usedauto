@@ -188,3 +188,32 @@ final class OwnerOperations {
         }
     }
 }
+
+/// 準備の8週間を省いて、創業店をその場で開くための道具。
+/// 検証の結果を前の記録と比べられるよう、空き地に限らず、建物のある区画でも創業する。
+extension GameEngine {
+    /// 建物のある区画も含めた、創業の候補とおすすめ。
+    var anyLotFoundingSelection: (candidates: [LandPlot], recommended: LandPlot?) {
+        foundingSelection(among: plots.filter { isAvailable($0.occupant) && $0.development == nil })
+    }
+
+    func buildOpenedStore(
+        on plot: LandPlot, type: StoreType, mode: AcquisitionMode = .lease,
+        marketPolicy: StoreMarketPolicy = StoreMarketPolicy(), facilities: Set<StoreFacility> = [], loanAmount: Int = 0
+    ) -> Bool {
+        guard buildStore(on: plot, type: type, mode: mode, marketPolicy: marketPolicy,
+                         facilities: facilities, loanAmount: loanAmount) else { return false }
+        openFoundingStoreAtOnce()
+        return true
+    }
+
+    /// 開いたばかりの店に、卸値で車を入れる。最初の車には、商談できる客が必ず1組つく。
+    func buyOpeningInventory(category: VehicleCategory, count: Int, storeID: UUID) -> Bool {
+        let isFirst = totalInventory == 0
+        guard buyInventory(category: category, count: count, storeID: storeID) else { return false }
+        if isFirst, let index = stores.firstIndex(where: { $0.id == storeID }), let car = stores[index].inventory.first {
+            ensureOpeningBuyer(for: car, storeIndex: index)
+        }
+        return true
+    }
+}
