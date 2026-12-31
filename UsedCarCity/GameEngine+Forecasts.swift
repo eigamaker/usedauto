@@ -269,7 +269,9 @@ extension GameEngine {
             endingCashHigh: endingCashHigh,
             inventoryCapital: inventoryCapital,
             estimatedInventoryMarketValue: estimatedInventoryMarketValue,
-            bottleneck: bottleneck
+            bottleneck: bottleneck,
+            expectedSales: expectedSales,
+            expectedGrossProfit: expectedSales * sale.gross
         )
     }
 

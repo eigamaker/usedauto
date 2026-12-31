@@ -596,6 +596,8 @@ extension GameEngine {
         let predictedUnitGrossProfit: Int
         let successProbability: Double
         let stockWeight: Double
+        /// 採用した提案の台数に、まだ届いていない車種。ほかの車より先に買う。
+        let isOrdered: Bool
 
         var expectedGrossProfit: Double {
             Double(predictedUnitGrossProfit) * successProbability * stockWeight
@@ -731,6 +733,17 @@ extension GameEngine {
         /// 社長が採用した提案で、決めた台数までそろえる車種。
         var orders: [VehicleCategory: Int] = [:]
 
+        var hasOpenOrders: Bool { orders.keys.contains(where: isShort) }
+
+        func isShort(_ category: VehicleCategory) -> Bool {
+            orders[category].map { stock[category, default: 0] < $0 } ?? false
+        }
+
+        /// 1台に残す粗利。提案でそろえる車種は、安い車でも買えるように、売値に対する割合まで下げる。
+        func minimumGross(_ standard: Int, category: VehicleCategory, retail: Int) -> Int {
+            isShort(category) ? min(standard, retail * GameTuning.Proposals.orderMarginPercent / 100) : standard
+        }
+
         func weight(category: VehicleCategory, retail: Int, cost: Int, units: Int = 1) -> Double {
             let held = stock[category, default: 0]
             let offers = budgets[category, default: []]
@@ -832,9 +845,9 @@ extension GameEngine {
         let onlineBids = Set(networkAuctionBidReservations.map(\.listingID))
 
         // 予算いっぱいに入札せず、担当者が読んだ競合の応札水準まで追う。
-        func bidLimit(retail: Int, fixed: Int, repair: Int) -> Int {
+        func bidLimit(category: VehicleCategory, retail: Int, fixed: Int, repair: Int) -> Int {
             let cautiousRetail = Int((Double(retail) * (1 - reserveRate)).rounded(.down))
-            return min(spendingLimit, cautiousRetail - repair - instruction.minimumGrossProfit) - fixed
+            return min(spendingLimit, cautiousRetail - repair - plan.minimumGross(instruction.minimumGrossProfit, category: category, retail: retail)) - fixed
         }
 
         func bidPrice(limit: Int, estimate: BidEstimate) -> Int {
@@ -864,7 +877,7 @@ extension GameEngine {
                 condition: listing.condition,
                 storeID: storeID
             )
-            let limit = bidLimit(retail: predictedRetail, fixed: fixed, repair: repair)
+            let limit = bidLimit(category: listing.category, retail: predictedRetail, fixed: fixed, repair: repair)
             guard limit >= listing.reservePrice else { continue }
             let weight = plan.weight(category: listing.category, retail: predictedRetail, cost: listing.reservePrice + fixed)
             guard weight > 0 else { continue }
@@ -883,7 +896,8 @@ extension GameEngine {
                 acquisitionCost: committed,
                 predictedUnitGrossProfit: predictedRetail - committed - repair,
                 successProbability: successProbability,
-                stockWeight: weight
+                stockWeight: weight,
+                isOrdered: plan.isShort(listing.category)
             ))
         }
 
@@ -905,7 +919,7 @@ extension GameEngine {
                 condition: assessedCondition
             )
             let repair = assessment.repairCostRange.upperBound
-            let limit = bidLimit(retail: predictedRetail, fixed: fixed, repair: repair)
+            let limit = bidLimit(category: listing.category, retail: predictedRetail, fixed: fixed, repair: repair)
             guard limit >= listing.reservePrice else { continue }
             let weight = plan.weight(category: listing.category, retail: predictedRetail, cost: listing.reservePrice + fixed)
             guard weight > 0 else { continue }
@@ -924,11 +938,13 @@ extension GameEngine {
                 acquisitionCost: committed,
                 predictedUnitGrossProfit: predictedRetail - committed - repair,
                 successProbability: successProbability,
-                stockWeight: weight
+                stockWeight: weight,
+                isOrdered: plan.isShort(listing.category)
             ))
         }
 
         return candidates.max {
+            if $0.isOrdered != $1.isOrdered { return $1.isOrdered }
             if $0.expectedGrossProfit != $1.expectedGrossProfit {
                 return $0.expectedGrossProfit < $1.expectedGrossProfit
             }
@@ -965,7 +981,8 @@ extension GameEngine {
             let expected = purchaseExpectedGrossProfit(for: item) / max(1, item.lotCount)
             let reserve = Int((Double(purchaseExpectedSale(for: item)) * reserveRate).rounded())
             let decision = purchaseDecision(
-                item: item, expectedAtAsking: expected - reserve, minimum: policy.minimumGrossProfit
+                item: item, expectedAtAsking: expected - reserve,
+                minimum: plan.minimumGross(policy.minimumGrossProfit, category: item.category, retail: purchaseExpectedSale(for: item))
             )
             guard let percent = decision.recommendedOfferPercent else { return nil }
             let preview = purchaseOffer(for: item, percent: percent, handler: handler)
@@ -982,9 +999,13 @@ extension GameEngine {
                 acquisitionCost: cost,
                 predictedUnitGrossProfit: expected - reserve + item.askingPrice - preview.price,
                 successProbability: preview.closeChance,
-                stockWeight: weight
+                stockWeight: weight,
+                isOrdered: plan.isShort(item.category)
             )
-        }.max { $0.expectedGrossProfit < $1.expectedGrossProfit }
+        }.max {
+            if $0.isOrdered != $1.isOrdered { return $1.isOrdered }
+            return $0.expectedGrossProfit < $1.expectedGrossProfit
+        }
     }
 
     @discardableResult
@@ -1169,12 +1190,31 @@ extension GameEngine {
             while remainingEffort > 0 {
                 let plan = buyingPlan(for: stores[storeIndex], handler: handler)
                 guard plan.funds > 0 else { break }
+                /// 上の指示から順に、買える車を探す。提案の台数に足りない車種があれば、それを先に選ぶ。
+                func auctionChoice() -> (ProcurementInstruction, AutomaticProcurementCandidate)? {
+                    var first: (ProcurementInstruction, AutomaticProcurementCandidate)?
+                    for instruction in procurementInstructions(for: storeID)
+                        where instruction.status == .active && instruction.remainingBudget > 0 {
+                        guard let candidate = automaticProcurementCandidate(
+                            for: instruction,
+                            estimates: &estimates,
+                            plan: plan,
+                            handler: handler,
+                            storeIndex: storeIndex,
+                            maximumWorkEffort: remainingEffort
+                        ) else { continue }
+                        if candidate.isOrdered || !plan.hasOpenOrders { return (instruction, candidate) }
+                        if first == nil { first = (instruction, candidate) }
+                    }
+                    return first
+                }
+                let ordered = plan.hasOpenOrders ? auctionChoice().flatMap { $0.1.isOrdered ? $0 : nil } : nil
                 if let storePurchase = automaticStorePurchaseCandidate(
                     plan: plan,
                     handler: handler,
                     storeIndex: storeIndex,
                     maximumWorkEffort: remainingEffort
-                ) {
+                ), storePurchase.isOrdered || ordered == nil {
                     let spent = stores[storeIndex].storePurchasePolicy.spentBudget
                     if executeAutomaticStorePurchase(
                         storePurchase,
@@ -1191,21 +1231,7 @@ extension GameEngine {
                         continue
                     }
                 }
-                var selected: (ProcurementInstruction, AutomaticProcurementCandidate)?
-                for instruction in procurementInstructions(for: storeID)
-                    where instruction.status == .active && instruction.remainingBudget > 0 {
-                    if let candidate = automaticProcurementCandidate(
-                        for: instruction,
-                        estimates: &estimates,
-                        plan: plan,
-                        handler: handler,
-                        storeIndex: storeIndex,
-                        maximumWorkEffort: remainingEffort
-                    ) {
-                        selected = (instruction, candidate)
-                        break
-                    }
-                }
+                let selected = ordered ?? auctionChoice()
                 guard let selected else { break }
                 let workEffort = selected.1.workEffort
                 guard remainingEffort >= workEffort else { break }

@@ -535,6 +535,8 @@ enum GameTuning {
         static let moneySpread = 0.30
 
         static let agedStockWeeks = 12
+        /// 採用した在庫の提案でそろえる車に、最低でも残す粗利。売値に対する百分率。
+        static let orderMarginPercent = 15
         static let maximumClearance = 5
         static let stockIncrease = 4
         static let advertisingIncrease = 100

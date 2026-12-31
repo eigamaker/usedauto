@@ -4823,6 +4823,9 @@ struct FourWeekForecast: Hashable {
     let inventoryCapital: Int
     let estimatedInventoryMarketValue: Int
     let bottleneck: String
+    /// 台数を丸める前の、見込みの真ん中。店ごとの見通しにだけ入り、打ち手の前後の小さな差を比べるときに使う。
+    var expectedSales = 0.0
+    var expectedGrossProfit = 0.0
 
     var expensesAtSalesHigh: Int { fixedCosts + consignmentLoss + commissionAtSalesHigh }
     var ordinaryProfitLow: Int { operatingProfitLow - interest }
@@ -4852,6 +4855,8 @@ struct ManagementScenario: Hashable {
     var hires: [UUID: StoreEmployee] = [:]
     var addedStock: [UUID: [InventoryBatch]] = [:]
     var policies: [UUID: StoreMarketPolicy] = [:]
+    /// 作業中の車が、すべて店頭に並んだ姿で見積もる。
+    var finishesWorkshop = false
 
     func applied(to store: Store) -> Store {
         var changed = store
@@ -4861,6 +4866,9 @@ struct ManagementScenario: Hashable {
         if let person = hires[store.id] {
             changed.employees.append(person)
             changed.salesControlMode = .employee
+        }
+        if finishesWorkshop {
+            for index in changed.inventory.indices { changed.inventory[index].workshopProject = nil }
         }
         if let cars = addedStock[store.id] { changed.inventory += cars }
         if let policy = policies[store.id] { changed.marketPolicy = policy }

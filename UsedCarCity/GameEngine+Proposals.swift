@@ -178,7 +178,9 @@ extension GameEngine {
     func proposalEstimate(for plan: ProposalPlan, at storeID: UUID, by author: StoreEmployee) -> ProposalEstimate? {
         typealias Rule = GameTuning.Proposals
         guard let store = stores.first(where: { $0.id == storeID && $0.isOperational }) else { return nil }
-        var scenario = ManagementScenario()
+        // 作業中の車は8週のうちに店頭へ出るので、並んだ姿どうしを比べる。
+        let current = ManagementScenario(finishesWorkshop: true)
+        var scenario = current
         var estimate = ProposalEstimate()
         switch plan {
         case .clearStock(let ids):
@@ -214,7 +216,7 @@ extension GameEngine {
             scenario.policies[storeID] = board.policy(for: board.customers[0], from: store.marketPolicy)
             estimate.metric = .visits
         }
-        guard let now = fourWeekForecast(for: storeID), let next = fourWeekForecast(for: storeID, scenario: scenario) else { return nil }
+        guard let now = fourWeekForecast(for: storeID, scenario: current), let next = fourWeekForecast(for: storeID, scenario: scenario) else { return nil }
         let bias = proposalBias(of: author)
         let weeks = Double(Rule.observationWeeks)
         let total: Double
@@ -222,13 +224,13 @@ extension GameEngine {
             let arrivals = expectedWeeklyBuyerArrivals(to: storeID, changed: scenario.applied(to: store))
             total = (arrivals.ordinary + arrivals.specialty) * weeks * (1 + bias)
         } else {
-            total = Double(next.salesLow + next.salesHigh) / 2 * weeks / 4 * (1 + bias)
+            total = next.expectedSales * weeks / 4 * (1 + bias)
         }
         // 件数が少ないほど、偶然で大きく外れる。
         let spread = min(Rule.maximumSpread, max(Rule.minimumSpread, 1 / max(1, total).squareRoot()))
         estimate.low = max(0, Int((total * (1 - spread)).rounded(.down)))
         estimate.high = max(1, Int((total * (1 + spread)).rounded(.up)))
-        let change = Double(next.grossProfitLow + next.grossProfitHigh - now.grossProfitLow - now.grossProfitHigh) / 2
+        let change = next.expectedGrossProfit - now.expectedGrossProfit
         let claimed = change + abs(change) * bias * Rule.moneyLeanMultiplier
         let width = abs(claimed) * Rule.moneySpread
         estimate.grossLow = Int((claimed - width).rounded())
@@ -290,6 +292,7 @@ extension GameEngine {
     private func proposalIdeas(of person: StoreEmployee, at store: Store) -> [ProposalIdea] {
         typealias Rule = GameTuning.Proposals
         let mandate = store.manager == nil ? nil : store.managerMandate
+        let mandateClears = mandate?.clearsAgedStock == true
         let percent = Int((store.priceIndex * 100).rounded())
         let cars = store.inventory.filter { $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }
         let count = cars.reduce(0) { $0 + $1.count }
@@ -300,7 +303,9 @@ extension GameEngine {
         func addClearance() {
             let list = Array(aged.prefix(Rule.maximumClearance))
             let units = list.reduce(0) { $0 + $1.count }
-            guard units >= 2 else { return }
+            // 店長が毎月の仕事で売る分は、わざわざ提案しない。
+            let routine = mandateClears ? store.managerMandate.monthlyClearanceLimit : 0
+            guard units >= 2, units > routine else { return }
             let cost = list.reduce(0) { $0 + $1.averageCost * $1.count }
             let total = aged.reduce(0) { $0 + $1.count }
             ideas.append((.clearStock(list.map(\.id)),
@@ -442,6 +447,16 @@ extension GameEngine {
 
     // MARK: - 週の締め
 
+    /// 返事を待つ間に、売りたい車がなくなったか、台数がそろった提案。
+    private func isOutdated(_ proposal: StaffProposal) -> Bool {
+        guard let store = stores.first(where: { $0.id == proposal.storeID && $0.isOperational }) else { return true }
+        return switch proposal.plan {
+        case .clearStock(let ids): !Set(ids).isSubset(of: bulkSaleCandidates(at: store).map(\.id))
+        case .stock(let category, let target, _): stockHeld(of: category, at: store) >= target
+        case .advertising, .price, .hire, .signboard: false
+        }
+    }
+
     /// 採用した提案の結果を1週分数え、8週たったものを見込みと比べる。返事のない提案は、そのまま引っ込める。
     func progressProposals(soldThisWeek records: [VehicleTransactionRecord], notes: inout [String]) {
         typealias Rule = GameTuning.Proposals
@@ -450,7 +465,7 @@ extension GameEngine {
             let proposal = proposals[index]
             switch proposal.status {
             case .open:
-                if turn - proposal.createdTurn >= Rule.openWeeks { proposals[index].status = .dropped }
+                if turn - proposal.createdTurn >= Rule.openWeeks || isOutdated(proposal) { proposals[index].status = .dropped }
             case .running:
                 guard let store = stores.first(where: { $0.id == proposal.storeID && $0.isOperational }) else {
                     proposals[index].status = .dropped

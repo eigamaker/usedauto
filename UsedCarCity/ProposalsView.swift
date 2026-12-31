@@ -135,7 +135,7 @@ private struct ProposalCard: View {
     private var action: String {
         switch plan {
         case .stock(let category, let target, _):
-            "仕入れを社員に任せ、\(GameTuning.Proposals.observationWeeks)週の間、\(category.name)を\(target)台まで先にそろえます。買う値段の条件は、今の指示のままです。"
+            "仕入れを社員に任せ、\(GameTuning.Proposals.observationWeeks)週の間、\(category.name)を\(target)台まで先にそろえます。1台の粗利は、売値の\(GameTuning.Proposals.orderMarginPercent)%まで下げて買います。出物がなければ、そろわないこともあります。"
         case .advertising(let amount, _): "広告費が、すぐに月\(amount.currency)に変わります。"
         case .price(let percent, _): "店の売値が、すぐに相場の\(percent)%に変わります。"
         case .hire: "今週の求人から1人を採用し、商談を社員に任せます。"
