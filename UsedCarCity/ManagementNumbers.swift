@@ -1,6 +1,12 @@
 import SwiftUI
 import Charts
 
+/// 金額の表記と同じ、全角幅のマイナス記号にそろえる。
+private func signed(_ text: String) -> String { text.replacingOccurrences(of: "-", with: "−") }
+private func pointChange(_ value: Double) -> String {
+    abs(value) < 0.05 ? "±0pt" : signed(String(format: "%+.1fpt", value))
+}
+
 /// 経営の数字を1か所に集めた画面。事実だけを並べ、良し悪しや打つべき手は書かない。
 struct ManagementNumbers: View {
     @EnvironmentObject private var game: GameEngine
@@ -131,7 +137,7 @@ private struct CashMovement: View {
             LedgerLine("車を売って入った額", reportChange(figures.vehicleReceipts))
             LedgerLine("車の仕入れに払った額", reportChange(-figures.vehiclePayments))
             LedgerLine("経費と利息に払った額", reportChange(-figures.cashExpenses))
-            LedgerLine("借入・返済・投資・整備など", reportChange(figures.cashChange - trade + figures.cashExpenses))
+            LedgerLine("借入・投資・整備・賞金など", reportChange(figures.cashChange - trade + figures.cashExpenses))
         }.gameCard(padding: 14)
     }
 }
@@ -192,13 +198,13 @@ private struct EconomyAndProfit: View {
         let months = months
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "外の動きと利益", subtitle: "今の値と、4週前からの変化")
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: 3),
                       alignment: .leading, spacing: 10) {
                 fact("中古車の需要", percent: \.state.usedCarDemandIndex, now: game.marketDemandIndex)
                 fact("地価", percent: \.cityLandPriceIndex, now: game.cityLandPriceIndex)
                 fact("物価", percent: \.state.costPressureIndex, now: game.economicState.costPressureIndex)
                 MetricView(title: "市場の金利", value: String(format: "%.1f%%", game.economicState.baseInterestRatePercent),
-                           detail: past.map { String(format: "%+.1fpt", game.economicState.baseInterestRatePercent - $0.state.baseInterestRatePercent) })
+                           detail: past.map { pointChange(game.economicState.baseInterestRatePercent - $0.state.baseInterestRatePercent) })
                 MetricView(title: "銀行の貸し方", value: game.creditMarketConditionLabel)
                 MetricView(title: "採用の給料相場", value: "\(Int((game.currentHiringWageMultiplier * 100).rounded()))%")
             }
@@ -206,7 +212,7 @@ private struct EconomyAndProfit: View {
                 Divider()
                 Text("月の経常利益（万円）").font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
                 Chart(months) { month in
-                    BarMark(x: .value("月", month.id), y: .value("経常利益", month.profit), width: .ratio(0.62))
+                    BarMark(x: .value("月", month.id), y: .value("経常利益", month.profit), width: .fixed(14))
                         .foregroundStyle(month.profit < 0 ? GameTheme.danger : profitInk)
                         .accessibilityLabel(month.tick).accessibilityValue(month.profit.currency)
                 }
@@ -220,7 +226,7 @@ private struct EconomyAndProfit: View {
                             .accessibilityLabel(month.tick).accessibilityValue("\(Int(demand.rounded()))")
                     }
                 }
-                .chartXScale(domain: span(months)).chartYScale(domain: .automatic(includesZero: false))
+                .chartXScale(domain: span(months)).chartYScale(domain: demandRange(months))
                 .chartXAxis {
                     AxisMarks(values: months.map(\.id)) { value in
                         if let id = value.as(Int.self), let month = months.first(where: { $0.id == id }) {
@@ -251,11 +257,17 @@ private struct EconomyAndProfit: View {
         Double(months.first?.id ?? 0) - 0.5 ... Double(months.last?.id ?? 0) + 0.5
     }
 
+    /// 動きの小さい月が続いても、目盛りが同じ整数に重ならない幅を取る。
+    private func demandRange(_ months: [Month]) -> ClosedRange<Double> {
+        let values = months.compactMap(\.demand)
+        return ((values.min() ?? 100) - 5).rounded(.down)...((values.max() ?? 100) + 5).rounded(.up)
+    }
+
     private var past: EconomicWeekRecord? { game.economicHistory.dropLast(4).last }
 
     private func fact(_ title: String, percent value: KeyPath<EconomicWeekRecord, Double>, now: Double) -> MetricView {
         MetricView(title: title, value: "\(Int((now * 100).rounded()))%",
-                   detail: past.map { String(format: "%+.1fpt", (now - $0[keyPath: value]) * 100) })
+                   detail: past.map { pointChange((now - $0[keyPath: value]) * 100) })
     }
 }
 
@@ -286,8 +298,8 @@ struct ScenarioPlanner: View {
                 }.modifier(ScenarioRow())
                 HStack(spacing: 6) {
                     Text("販売台数").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(before.salesLow)〜\(before.salesHigh)台").frame(width: 88, alignment: .trailing)
-                    Text("\(after.salesLow)〜\(after.salesHigh)台").frame(width: 88, alignment: .trailing)
+                    Text(salesRange(before)).frame(width: 88, alignment: .trailing)
+                    Text(salesRange(after)).frame(width: 88, alignment: .trailing)
                     Text("").frame(width: 72)
                 }.modifier(ScenarioRow())
                 compare("営業利益", middle(before.operatingProfitLow, before.operatingProfitHigh),
@@ -300,7 +312,7 @@ struct ScenarioPlanner: View {
             }
             Divider()
             slider("来店の増減（景気など）", value: scenario.visitChangePercent, range: -40...40, step: 5,
-                   label: String(format: "%+d%%", scenario.visitChangePercent)) { scenario.visitChangePercent = $0 }
+                   label: scenario.visitChangePercent == 0 ? "±0%" : signed(String(format: "%+d%%", scenario.visitChangePercent))) { scenario.visitChangePercent = $0 }
             ForEach(stores) { store in
                 let amount = scenario.advertising[store.id] ?? store.advertising
                 slider(stores.count > 1 ? "\(store.name)の広告費" : "月の広告費", value: amount, range: 0...500, step: 20,
@@ -334,7 +346,7 @@ struct ScenarioPlanner: View {
                                         Text("\(store.name)・\(employee.assignment.name)・月\(employee.monthlySalary.currency)")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
-                                }.tint(GameTheme.teal)
+                                }.tint(GameTheme.teal).padding(.trailing, 4)
                             }
                         }
                     }.padding(.top, 8)
@@ -344,11 +356,14 @@ struct ScenarioPlanner: View {
                 Label("今の条件に戻す", systemImage: "arrow.counterclockwise")
                     .font(.caption.bold()).frame(maxWidth: .infinity, minHeight: 32)
             }.tint(GameTheme.navy).disabled(scenario == ManagementScenario())
-            Text("利益と現金は、見通しの幅の真ん中の額です。在庫とほかの条件が今のまま続くとした計算で、結果を約束するものではありません。金利は今の年利で計算します。")
+            Text("利益と現金は、見通しの幅の真ん中の額です。下の「損益分岐点」は、予測の上限まで売れた場合から始まるので、額が違います。在庫とほかの条件が今のまま続くとした計算で、結果を約束するものではありません。金利は今の年利で計算します。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.gameCard(padding: 14)
     }
 
+    private func salesRange(_ forecast: FourWeekForecast) -> String {
+        forecast.salesLow == forecast.salesHigh ? "\(forecast.salesHigh)台" : "\(forecast.salesLow)〜\(forecast.salesHigh)台"
+    }
     private func middle(_ low: Int, _ high: Int) -> Int { (low + high) / 2 }
     private func units(_ count: Int?) -> String { count.map { "\($0)台" } ?? "—" }
 

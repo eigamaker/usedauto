@@ -252,7 +252,7 @@ private struct FourWeekPlan: View {
                     .background(GameTheme.gold.opacity(0.45), in: Capsule())
             }
             HStack(alignment: .top) {
-                MetricView(title: "営業利益", value: amount.currency, tint: amount < 0 ? GameTheme.danger : profitInk)
+                MetricView(title: "営業利益", value: amount.currency, detail: "\(sales)台売れた場合", tint: amount < 0 ? GameTheme.danger : profitInk)
                 MetricView(title: "損益分岐台数", value: target.map { "\($0)台" } ?? "—")
                 MetricView(title: "台数で変わらない経費", value: expenses.currency)
             }
@@ -299,7 +299,7 @@ private struct FourWeekPlan: View {
         VStack(alignment: .leading, spacing: 11) {
             SectionTitle(title: "現在の営業条件での4週予測")
             HStack {
-                MetricView(title: "販売台数", value: "\(forecast.salesLow)〜\(forecast.salesHigh)台")
+                MetricView(title: "販売台数", value: forecast.salesLow == forecast.salesHigh ? "\(forecast.salesHigh)台" : "\(forecast.salesLow)〜\(forecast.salesHigh)台")
                 MetricView(title: "在庫投下資金", value: forecast.inventoryCapital.currency)
             }
             if let target, target > forecast.salesHigh {
