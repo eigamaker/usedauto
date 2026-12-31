@@ -12,7 +12,7 @@ extension MonthlyReport {
     var scene: String {
         if headline.hasPrefix("資金危機") || customerClaims > 0 { return "WeekService" }
         if sales == 0 { return "WeekQuiet" }
-        return operatingProfit < 0 ? "WeekService" : "WeekHandover"
+        return ordinaryProfit < 0 ? "WeekService" : "WeekHandover"
     }
 
     fileprivate var message: String {
@@ -22,8 +22,9 @@ extension MonthlyReport {
             if salesSummary.missedBuyers > 0 { return "成約のない週でした。見送ったお客様の希望に合う車を探してみましょう。" }
             return "静かな一週間でした。お店の品ぞろえと広告を見直してみましょう。"
         }
-        if operatingProfit < 0 { return "車は売れましたが、赤字です。「お金の動き」で粗利と経費を比べましょう。" }
-        if operatingProfit == 0 { return "今週は収支がとんとん。売れた車の仕入れ値を振り返ってみましょう。" }
+        if ordinaryProfit < 0, operatingProfit >= 0 { return "本業では赤字になりませんでしたが、借入の利息を引くと赤字です。" }
+        if ordinaryProfit < 0 { return "車は売れましたが、赤字です。「お金の動き」で粗利と経費を比べましょう。" }
+        if ordinaryProfit == 0 { return "今週は収支がとんとん。売れた車の仕入れ値を振り返ってみましょう。" }
         if averageInventoryWeeks > 12 { return "平均在庫が12週を超えました。長く残っている車から販売価格を見直しましょう。" }
         return headline
     }
@@ -31,13 +32,13 @@ extension MonthlyReport {
 
 extension MonthlyPLReport {
     var scene: String {
-        if operatingProfit < 0 || endingCash < 0 { return "MonthReview" }
-        return operatingProfit > 0 ? "MonthCelebrate" : "MonthSunset"
+        if ordinaryProfit < 0 || endingCash < 0 { return "MonthReview" }
+        return ordinaryProfit > 0 ? "MonthCelebrate" : "MonthSunset"
     }
 
     // The lesson must use the selected month, not the most recent week's figures.
     var incomeStatement: FinanceSnapshot {
-        FinanceSnapshot(revenue: revenue, costOfSales: costOfSales, personnel: personnel,
+        FinanceSnapshot(revenue: revenue, costOfSales: costOfSales, personnel: personnel, commission: commission,
                         rent: rent, advertising: advertising, depreciation: depreciation,
                         fixedCosts: fixedCosts, interest: interest, customerClaims: customerClaims,
                         operatingProfit: operatingProfit)
@@ -48,12 +49,14 @@ extension MonthlyPLReport {
         if endingCash < 0 { tips.append("月末の現金がマイナスです。次の仕入れの前に、支払いに回せる資金を確保しましょう。") }
         if sales == 0 {
             tips.append("今月は販売がありませんでした。週ごとに商談の数と見送りの理由を振り返りましょう。")
-        } else if operatingProfit < 0 {
+        } else if ordinaryProfit < 0, operatingProfit >= 0 {
+            tips.append("本業では赤字になりませんでしたが、借入の利息を引くと赤字です。")
+        } else if ordinaryProfit < 0 {
             tips.append("今月は赤字です。週ごとの結果を開いて、どのお店で利益が落ちたか見てみましょう。")
-        } else if operatingProfit == 0 {
+        } else if ordinaryProfit == 0 {
             tips.append("今月の収支はとんとんです。仕入れと整備にかかった費用を確認しましょう。")
         } else if operatingMargin < 0.08 {
-            tips.append("黒字ですが、利益率は8%未満です。値引きの幅を小さくできる車はありますか？")
+            tips.append("黒字ですが、営業利益率は8%未満です。値引きの幅を小さくできる車はありますか？")
         }
         if revenue > 0 && grossMargin < 0.18 {
             tips.append("粗利率が18%を下回りました。仕入れ値と整備費を合わせて、販売価格を決めましょう。")
@@ -175,7 +178,7 @@ struct ReportPaper<Content: View>: View {
     }
 }
 
-private struct LedgerLine: View {
+struct LedgerLine: View {
     let title: String
     let amount: String
     var color: Color = GameTheme.ink
@@ -416,9 +419,14 @@ private struct WeekSummary: View {
                     if report.serviceGrossProfit != 0 {
                         LedgerLine("粗利のうち車検など", report.serviceGrossProfit.currency)
                     }
+                    LedgerLine("支払利息", report.interest.currency)
+                    LedgerLine("経常利益", reportChange(report.ordinaryProfit),
+                               color: report.ordinaryProfit < 0 ? GameTheme.danger : profitInk)
                     LedgerLine("平均在庫", String(format: "%.1f週", report.averageInventoryWeeks))
                 }
             }
+            Text("現金増減は、前の週の締めからの残高の差です。仕入れ、投資、借入も入るので、利益とは一致しません。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         if let delta = game.weeklyComparison(for: report) {
             DisclosureGroup("前週との差") {
@@ -484,6 +492,10 @@ private struct TradeSlip: View {
                     MetricView(title: "仕入単価",value: purchase.paidAmount.currency)
                     MetricView(title: "想定売価",value: purchase.expectedSalePrice.currency)
                     MetricView(title: "想定粗利",value: purchase.expectedGrossProfit.currency,tint: purchase.expectedGrossProfit < 0 ? GameTheme.danger : profitInk)
+                }
+                if purchase.expectedCustomizationCost > 0 {
+                    Text("想定粗利は、修理や改造の見込み \(purchase.expectedCustomizationCost.currency)を引いた額です。")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 if let arrival = purchase.arrivalTurn {
                     Label("第\(arrival)週の終わりに届く予定",systemImage: "truck.box.fill").font(.caption.bold())
@@ -567,12 +579,19 @@ struct MonthlyPLDashboardView: View {
             if report.serviceGrossProfit != 0 {
                 LedgerLine("粗利のうち車検など", report.serviceGrossProfit.currency)
             }
+            Divider()
+            LedgerLine("営業利益", reportChange(report.operatingProfit),
+                       color: report.operatingProfit < 0 ? GameTheme.danger : profitInk)
+            LedgerLine("支払利息", (-report.interest).currency)
+            LedgerLine("経常利益", reportChange(report.ordinaryProfit),
+                       color: report.ordinaryProfit < 0 ? GameTheme.danger : profitInk, total: true)
         }
         ExpenseWheel(report: report)
         if let previous {
             ReportBlock("前月との差") {
                 LedgerLine("売上高", reportChange(report.revenue - previous.revenue))
                 LedgerLine("営業利益", reportChange(report.operatingProfit - previous.operatingProfit))
+                LedgerLine("経常利益", reportChange(report.ordinaryProfit - previous.ordinaryProfit))
             }
         }
         lesson

@@ -1,5 +1,70 @@
 import Foundation
 
+/// 何週間分かの週報を合わせた損益と、車の売買の現金。
+struct ManagementFigures: ProfitStatement {
+    let weeks: Int
+    let sales: Int
+    let revenue: Int
+    let costOfSales: Int
+    let personnel: Int
+    let commission: Int
+    let rent: Int
+    let advertising: Int
+    let depreciation: Int
+    let fixedCosts: Int
+    let interest: Int
+    let customerClaims: Int
+    let operatingProfit: Int
+    let serviceGrossProfit: Int
+    let cashChange: Int
+    let vehicleReceipts: Int
+    let vehiclePayments: Int
+
+    init(_ reports: some Collection<MonthlyReport>) {
+        func total(_ value: (MonthlyReport) -> Int) -> Int { reports.reduce(0) { $0 + value($1) } }
+        weeks = reports.count
+        sales = total(\.sales)
+        revenue = total(\.revenue)
+        costOfSales = total(\.costOfSales)
+        personnel = total(\.personnel)
+        commission = total(\.commission)
+        rent = total(\.rent)
+        advertising = total(\.advertising)
+        depreciation = total(\.depreciation)
+        fixedCosts = total(\.fixedCosts)
+        interest = total(\.interest)
+        customerClaims = total(\.customerClaims)
+        operatingProfit = total(\.operatingProfit)
+        serviceGrossProfit = total(\.serviceGrossProfit)
+        cashChange = total(\.cashChange)
+        vehicleReceipts = total(\.vehicleCashSummary.salesCashReceived)
+        vehiclePayments = total(\.vehicleCashSummary.acquisitionCashPaid)
+    }
+
+    /// 期間中に現金で払った、車の仕入れのほかの経費と利息。
+    var cashExpenses: Int { personnel + rent + advertising + fixedCosts + customerClaims + interest }
+    /// 車検などの粗利で払えない固定費を、車の限界利益で払い切るのに要る台数。
+    var breakEvenUnits: Int? {
+        let contribution = contributionProfit - serviceGrossProfit
+        guard sales > 0, contribution > 0 else { return nil }
+        return (max(0, totalFixedCosts - serviceGrossProfit) * sales + contribution - 1) / contribution
+    }
+}
+
+/// 今の店と社員のままで、1か月にかかる費用。売れても売れなくても出ていく。
+struct MonthlyCommitment {
+    var payroll = 0
+    var rent = 0
+    var advertising = 0
+    var overhead = 0
+    var depreciation = 0
+    var interest = 0
+
+    var fixedCosts: Int { payroll + rent + advertising + overhead + depreciation }
+    /// 減価償却は現金が出ないので除き、利息を足す。
+    var cash: Int { payroll + rent + advertising + overhead + interest }
+}
+
 extension GameEngine {
     var endingEvaluation: EndingEvaluation {
         let assetScore = min(45, max(0, Int(Double(companyValue) / 100_000.0 * 45.0)))
@@ -47,9 +112,9 @@ extension GameEngine {
     }
 
     /// 純資産に、もうける力の分を足した額。1週だけの当たりで跳ね上がらないよう、直近の週の平均の利益で見る。
-    /// 記録が足りないうちは、ある分だけの平均。`latestProfit` は、まだ記録に入っていない今週の営業利益。
+    /// 記録が足りないうちは、ある分だけの平均。`latestProfit` は、まだ記録に入っていない今週の、利息を引いた後の利益。
     func assessedCompanyValue(latestProfit: Int) -> Int {
-        let recent = [latestProfit] + reports.prefix(GameTuning.CompanyValue.averagedWeeks - 1).map(\.operatingProfit)
+        let recent = [latestProfit] + reports.prefix(GameTuning.CompanyValue.averagedWeeks - 1).map(\.ordinaryProfit)
         let earningPower = recent.reduce(0, +) * GameTuning.CompanyValue.weeklyProfitMultiple / recent.count
         return max(0, cash + finance.landAssets + finance.buildingAssets + finance.inventoryAssets - debt + max(0, earningPower))
     }
@@ -97,6 +162,22 @@ extension GameEngine {
         store.acquisition == .lease ? store.leaseContracts.reduce(0) { $0 + $1.monthlyRent } : 0
     }
 
+    var monthlyCommitment: MonthlyCommitment {
+        var total = MonthlyCommitment(interest: monthlyInterest(on: debt))
+        for store in stores where store.isOperational {
+            total.payroll += monthlyPersonnelCost(for: store)
+            total.rent += monthlyRent(for: store)
+            total.advertising += store.advertising
+            total.overhead += monthlyOverheadCost(for: store)
+            total.depreciation += depreciationCost(of: store, weeks: 4)
+        }
+        for operation in regionalOperations {
+            total.overhead += Int((Double(operation.monthlyFixedCosts) * economicCostMultipliers.storeOverhead).rounded())
+            total.advertising += operation.advertisingBudget
+        }
+        return total
+    }
+
     /// 建物と設備を20年で償却する、今週からの費用。累計の差で割り振るので、端数が消えない。
     func depreciationCost(of store: Store, weeks: Int = 1) -> Int {
         let total = store.type.buildCost + store.facilityInvestment
@@ -117,7 +198,7 @@ extension GameEngine {
     var creditRating: String {
         let utilization = Double(debt) / Double(max(1, borrowingLimitBeforeCredit))
         let recent = reports.prefix(4)
-        let losses = recent.filter { $0.operatingProfit < 0 }.count
+        let losses = recent.filter { $0.ordinaryProfit < 0 }.count
         if financialDistressWeeks > 0 || utilization >= 0.90 || losses >= 3 { return "C" }
         if utilization >= 0.60 || losses >= 2 { return "B" }
         return "A"
@@ -173,19 +254,17 @@ extension GameEngine {
         fault: MechanicalFaultSeverity = .none
     ) {
         guard let store = stores.first(where: { $0.id == storeID }) else { return }
-        // 改造するつもりの車は、工房の見積もりと同じ費用と売値で見込む。
+        // 改造するつもりの車と故障した車は、工房の見積もりと同じ費用と売値で見込む。それ以外は、この店の値札で見込む。
+        let unit = InventoryBatch(
+            modelID: modelID, category: category, count: 1, averageCost: unitCost, quality: quality,
+            modelYear: modelYear, mileage: mileage, acquiredTurn: turn, fault: fault
+        )
         let plan = dispositionPlan.plannedProject.flatMap {
-            workshopProjectPreview(
-                for: InventoryBatch(
-                    modelID: modelID, category: category, count: 1, averageCost: unitCost, quality: quality,
-                    modelYear: modelYear, mileage: mileage, acquiredTurn: turn, fault: fault
-                ),
-                in: store, kind: $0, grade: dispositionPlan.plannedGrade
-            )
-        }
-        let customizationCost = plan?.cost ?? 0
+            workshopProjectPreview(for: unit, in: store, kind: $0, grade: dispositionPlan.plannedGrade)
+        } ?? (fault == .none ? nil : workshopProjectPreview(for: unit, in: store, kind: .repair))
+        let preparationCost = plan?.cost ?? 0
         let expectedSale = plan?.projectedSalePrice ?? plot(id: store.plotID).map {
-            vehicleRetailValue(modelID: modelID, category: category, modelYear: modelYear, mileage: mileage, quality: quality, in: $0.district)
+            saleQuote(for: unit, store: store, district: $0.district).price
         } ?? unitCost
         pendingVehicleTransactions.append(.acquisition(
             id: UUID(), turn: turn, storeID: storeID, storeName: store.name,
@@ -197,8 +276,8 @@ extension GameEngine {
                 paidAmount: unitCost,
                 cashImpact: cashImpact,
                 expectedSalePrice: expectedSale,
-                expectedCustomizationCost: customizationCost,
-                expectedGrossProfit: expectedSale - unitCost - customizationCost,
+                expectedCustomizationCost: preparationCost,
+                expectedGrossProfit: expectedSale - unitCost - preparationCost,
                 arrivalTurn: arrivalTurn,
                 dispositionPlan: dispositionPlan
             )
@@ -246,6 +325,7 @@ extension GameEngine {
             costOfSales: weeks.reduce(0) { $0 + $1.costOfSales },
             grossProfit: weeks.reduce(0) { $0 + $1.grossProfit },
             personnel: weeks.reduce(0) { $0 + $1.personnel },
+            commission: weeks.reduce(0) { $0 + $1.commission },
             rent: weeks.reduce(0) { $0 + $1.rent },
             advertising: weeks.reduce(0) { $0 + $1.advertising },
             depreciation: weeks.reduce(0) { $0 + $1.depreciation },

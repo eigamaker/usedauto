@@ -543,7 +543,7 @@ final class LongTermSimulationRunner {
                 break
             }
             if let report = game.lastReport {
-                state.weeklyOperatingProfit[game.turn] = report.operatingProfit
+                state.weeklyOperatingProfit[game.turn] = report.ordinaryProfit
             }
             state.campaignStoreWeeks += campaignStoreIDs.count
             state.campaignSales += game.stores
@@ -973,7 +973,7 @@ final class LongTermSimulationRunner {
         case .survival:
             store.advertising = 20
         case .growth:
-            let profitableWeeks = game.reports.prefix(12).filter { $0.operatingProfit > 0 }.count
+            let profitableWeeks = game.reports.prefix(12).filter { $0.ordinaryProfit > 0 }.count
             store.advertising = min(320, 120 + profitableWeeks * 15)
         case .adaptive:
             store.advertising = rollingProfit(game: game, weeks: 8) >= 0 ? 70 : 40
@@ -1100,8 +1100,8 @@ final class LongTermSimulationRunner {
         }
         let recent = Array(game.reports.prefix(12))
         guard recent.count >= 8,
-              recent.reduce(0, { $0 + $1.operatingProfit }) > 0,
-              recent.filter({ $0.operatingProfit > 0 }).count > recent.count / 2 else { return }
+              recent.reduce(0, { $0 + $1.ordinaryProfit }) > 0,
+              recent.filter({ $0.ordinaryProfit > 0 }).count > recent.count / 2 else { return }
         let reserve = reserveAmount(game: game, strategy: strategy)
 
         if let candidate = game.stores.first(where: {
@@ -1436,7 +1436,7 @@ final class LongTermSimulationRunner {
     }
 
     static func rollingProfit(game: GameEngine, weeks: Int) -> Int {
-        game.reports.prefix(weeks).reduce(0) { $0 + $1.operatingProfit }
+        game.reports.prefix(weeks).reduce(0) { $0 + $1.ordinaryProfit }
     }
 
     static func roundedUpToThousand(_ amount: Int) -> Int {

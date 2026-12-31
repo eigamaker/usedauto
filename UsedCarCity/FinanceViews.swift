@@ -68,6 +68,8 @@ private struct FourWeekForecastCard: View {
                 MetricView(title: "予想販売価値", value: forecast.estimatedInventoryMarketValue.currency)
                 MetricView(title: "4週後現金", value: "\(forecast.endingCashLow.currency)〜\(forecast.endingCashHigh.currency)", tint: forecast.endingCashLow >= 0 ? GameTheme.teal : GameTheme.orange)
             }
+            Text("営業利益から4週間の利息 \(forecast.interest.currency)を引くと、経常利益は \(forecast.ordinaryProfitLow.currency)〜\(forecast.ordinaryProfitHigh.currency)です。")
+                .font(.caption.bold()).foregroundStyle(GameTheme.navy)
             if forecast.serviceGrossProfit > 0 {
                 Text("営業利益には、固定客の車検・点検・修理の粗利 約\(forecast.serviceGrossProfit.currency)を含みます。")
                     .font(.caption.bold()).foregroundStyle(GameTheme.navy)
@@ -121,11 +123,12 @@ private struct ProfitLossCard: View {
             FinanceRow(title: "広告費", value: -game.finance.advertising, negative: true)
             FinanceRow(title: "店舗・設備固定費", value: -game.finance.fixedCosts, negative: true)
             FinanceRow(title: "減価償却", value: -game.finance.depreciation, negative: true)
-            FinanceRow(title: "支払利息", value: -game.finance.interest, negative: true)
             if game.finance.customerClaims > 0 {
                 FinanceRow(title: "販売後補償・クレーム", value: -game.finance.customerClaims, negative: true)
             }
             FinanceRow(title: "営業利益", value: game.finance.operatingProfit, total: true, negative: game.finance.operatingProfit < 0)
+            FinanceRow(title: "支払利息", value: -game.finance.interest, negative: true)
+            FinanceRow(title: "経常利益", value: game.finance.ordinaryProfit, total: true, negative: game.finance.ordinaryProfit < 0)
         }
         .gameCard()
     }
@@ -188,8 +191,6 @@ private struct CashFlowCard: View {
     @EnvironmentObject private var game: GameEngine
 
     var body: some View {
-        // Use observed balances for changes in cash. Trading profit and the
-        // week-close adjustment alone omit midweek purchases and withdrawals.
         if let last = game.monthlyReports.first {
             let delta = game.cash - last.endingCash
             let borrowing = game.debt - last.debt

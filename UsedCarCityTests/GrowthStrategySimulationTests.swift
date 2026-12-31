@@ -312,10 +312,10 @@ final class GrowthStrategySimulationTests: XCTestCase {
     /// 現金、黒字、固定客がそろった会社にする。
     private static func makeHealthy(_ game: GameEngine, addsCustomers: Bool = true) {
         game.cash = max(game.cash, 60_000)
-        if let report = game.reports.first, report.operatingProfit <= 0,
+        if let report = game.reports.first, report.ordinaryProfit <= 0,
            let data = try? JSONEncoder().encode(report),
            var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            fields["operatingProfit"] = 100
+            fields["operatingProfit"] = 100 + report.interest
             if let changed = try? JSONSerialization.data(withJSONObject: fields),
                let profitable = try? JSONDecoder().decode(MonthlyReport.self, from: changed) {
                 game.reports[0] = profitable

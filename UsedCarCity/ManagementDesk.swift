@@ -2,10 +2,11 @@ import SwiftUI
 import Charts
 
 private enum DeskPage: String, CaseIterable, Identifiable {
-    case performance = "業績", stock = "車両", stores = "店舗", plan = "試算"
+    case numbers = "数字", performance = "業績", stock = "車両", stores = "店舗", plan = "試算"
     var id: Self { self }
     var icon: String {
         switch self {
+        case .numbers: "yensign.circle.fill"
         case .performance: "chart.xyaxis.line"
         case .stock: "car.side.fill"
         case .stores: "storefront.fill"
@@ -34,7 +35,7 @@ struct ManagementDesk: View {
     }
 
     var body: some View {
-        let active = selection ?? (game.reports.isEmpty && !game.stores.isEmpty ? .plan : .performance)
+        let active = selection ?? .numbers
         VStack(spacing: 15) {
             CompanyCover()
             NavigationLink { GoalsPage() } label: {
@@ -62,6 +63,12 @@ struct ManagementDesk: View {
                 }
             }
             switch active {
+            case .numbers:
+                if game.stores.isEmpty && game.reports.isEmpty {
+                    BeforeOpeningNote()
+                } else {
+                    ManagementNumbers { showFinance = true }
+                }
             case .performance:
                 if game.stores.isEmpty && game.reports.isEmpty {
                     BeforeOpeningNote()
@@ -98,6 +105,7 @@ struct ManagementDesk: View {
                 }
             case .plan:
                 if game.stores.contains(where: \.isOperational) {
+                    ScenarioPlanner()
                     FourWeekPlan(forecast: game.companyFourWeekForecast, storeOnly: false)
                     GrowthStrategyLink()
                     BidExposure()
@@ -208,26 +216,30 @@ private struct FourWeekPlan: View {
     private struct Basis {
         let gross: Int
         let count: Int
+        /// 歩合は売れた台数だけ払うので、固定費ではなく1台ごとの粗利から引く。
+        let commission: Int
         var mean: Double { Double(gross) / Double(count) }
+        var contribution: Int { gross - commission }
         var unitLabel: String {
             gross.isMultiple(of: count) ? (gross / count).currency : String(format: "%.1f万円", mean)
         }
         func breakeven(costs: Int) -> Int? {
-            guard gross > 0 else { return nil }
-            return (costs * count + gross - 1) / gross
+            guard contribution > 0 else { return nil }
+            return (costs * count + contribution - 1) / contribution
         }
     }
 
     var body: some View {
         let sales = units ?? forecast.salesHigh
-        let baseline = Basis(gross: forecast.grossProfitAtSalesHigh, count: max(1, forecast.salesHigh))
-        let basis = margin.map { Basis(gross: $0, count: 1) } ?? baseline
+        let baseline = Basis(gross: forecast.grossProfitAtSalesHigh, count: max(1, forecast.salesHigh),
+                             commission: forecast.commissionAtSalesHigh)
+        let basis = margin.map { Basis(gross: $0 * baseline.count, count: baseline.count, commission: baseline.commission) } ?? baseline
         // 車検と点検の粗利は台数によらず入るので、その分だけ損益分岐点が下がる。
         let service = forecast.serviceGrossProfit
-        let expenses = forecast.expensesAtSalesHigh + additional
-        let amount = basis.gross * sales / basis.count + service - expenses
+        let expenses = forecast.fixedCosts + forecast.consignmentLoss + additional
+        let amount = basis.contribution * sales / basis.count + service - expenses
         let target = basis.breakeven(costs: max(0, expenses - service))
-        let initialTarget = baseline.breakeven(costs: max(0, forecast.expensesAtSalesHigh - service))
+        let initialTarget = baseline.breakeven(costs: max(0, forecast.fixedCosts + forecast.consignmentLoss - service))
         let maxUnits = max(20, forecast.salesHigh * 2 + 4, min(100, initialTarget ?? 0))
         let upperMargin = max(100, Int(baseline.mean.rounded(.up)) * 2)
         let lowerMargin = min(0, Int(baseline.mean.rounded(.down)))
@@ -242,9 +254,9 @@ private struct FourWeekPlan: View {
             HStack(alignment: .top) {
                 MetricView(title: "営業利益", value: amount.currency, tint: amount < 0 ? GameTheme.danger : profitInk)
                 MetricView(title: "損益分岐台数", value: target.map { "\($0)台" } ?? "—")
-                MetricView(title: "経費合計", value: expenses.currency)
+                MetricView(title: "台数で変わらない経費", value: expenses.currency)
             }
-            BreakEvenChart(units: sales, gross: basis.mean, costs: expenses - service, target: target,
+            BreakEvenChart(units: sales, gross: Double(basis.contribution) / Double(basis.count), costs: expenses - service, target: target,
                            high: forecast.salesHigh)
             if service > 0 {
                 Text("固定客の車検・点検・修理で約\(service.currency)の粗利が見込めます。グラフの経費は、その分を差し引いています。")
@@ -265,7 +277,7 @@ private struct FourWeekPlan: View {
             input("1台あたりの粗利", value: basis.unitLabel, current: Int(basis.mean.rounded()), range: lowerMargin...upperMargin) { margin = $0 }
             input("追加経費", value: additional.currency, current: additional, range: 0...max(200, expenses - additional), step: 5) { additional = $0 }
             if sales > 0 {
-                let required = Int(ceil(Double(max(0, expenses - service)) / Double(sales)))
+                let required = Int(ceil(Double(max(0, expenses - service)) / Double(sales) + Double(basis.commission) / Double(basis.count)))
                 Text("\(sales)台で赤字を避けるには、1台あたり\(required.currency)以上の粗利が必要です。")
                     .font(.caption.bold()).foregroundStyle(GameTheme.navy)
             }
@@ -281,7 +293,7 @@ private struct FourWeekPlan: View {
                  ? "予測販売が0台のため初期粗利は未設定です。想定の粗利と台数を入力してください。"
                  : "初期値は販売予測の上限台数と、値引き後の1台あたりの平均の粗利です。")
                 .font(.caption).foregroundStyle(.secondary)
-            Text("試算は店舗の設定や所持金に影響しません。台数を変えても経費は一定です。社員の歩合は、販売予測の上限の台数で見込んだ額です。")
+            Text("試算は店舗の設定や所持金に影響しません。社員の歩合は売れた台数だけかかり、ほかの経費は台数を変えても一定です。グラフの線は、粗利から歩合を引いた額です。")
                 .font(.caption).foregroundStyle(.secondary)
         }.gameCard(padding: 14)
         VStack(alignment: .leading, spacing: 11) {
@@ -300,6 +312,7 @@ private struct FourWeekPlan: View {
                     .font(.caption.bold()).foregroundStyle(GameTheme.navy)
             }
             range("営業利益", forecast.operatingProfitLow, forecast.operatingProfitHigh)
+            if !storeOnly { range("経常利益", forecast.ordinaryProfitLow, forecast.ordinaryProfitHigh) }
             if !storeOnly { range("4週後の現金", forecast.endingCashLow, forecast.endingCashHigh) }
             Text(storeOnly ? "店舗単体の見込み。全社の借入利息は除きます。" :
                  "翠浜市の営業店舗と借入利息を集計。仕入れ担当に任せた分のほかの追加仕入れ・設備投資・地域事業は含みません。")
@@ -353,7 +366,7 @@ private struct BreakEvenChart: View {
         let peak = max(1, Double(costs), Double(end) * gross)
         VStack(spacing: 4) {
             HStack(spacing: 12) {
-                Label("粗利合計", systemImage: "line.diagonal").foregroundStyle(profitInk)
+                Label("粗利−歩合", systemImage: "line.diagonal").foregroundStyle(profitInk)
                 Label("経費", systemImage: "minus").foregroundStyle(GameTheme.danger)
                 Label("設定台数", systemImage: "circle.fill").foregroundStyle(GameTheme.navy)
                 Spacer(minLength: 0)

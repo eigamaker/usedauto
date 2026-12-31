@@ -130,8 +130,8 @@ extension GameEngine {
         )
     }
 
-    func fourWeekForecast(for storeID: UUID) -> FourWeekForecast? {
-        guard let store = stores.first(where: { $0.id == storeID }),
+    func fourWeekForecast(for storeID: UUID, scenario: ManagementScenario = ManagementScenario()) -> FourWeekForecast? {
+        guard let store = stores.first(where: { $0.id == storeID }).map(scenario.applied(to:)),
               store.isOperational,
               let plot = plot(id: store.plotID) else { return nil }
         let discount = store.inventorySaleCampaign?.tier.discountRate ?? 0
@@ -149,7 +149,7 @@ extension GameEngine {
             let price = Int(Double(quote.price) * (1 - discount))
             return ForecastCar(price: price, margin: price - shipment.unitCost, count: shipment.count, isOwnerOnly: false)
         }
-        let purchases = expectedStaffPurchases(at: store)
+        let purchases = scenario.stopsStaffBuying ? (count: 0, cost: 0) : expectedStaffPurchases(at: store)
         let unitsOnHand = displayed.reduce(0) { $0 + $1.car.count } + incoming.reduce(0) { $0 + $1.count }
         let sellableUnits = unitsOnHand + purchases.count
         let efforts = displayed.map { (salesWorkEffort(for: $0.batch.category), $0.car.count) }
@@ -160,9 +160,14 @@ extension GameEngine {
         // オーナーの工数は全店で共有。営業枠は商談数を制限し、成約はその一部だけ。
         let ownerShare = Double(ownerWeeklyWorkCapacity) / Double(max(1, stores.filter(\.isOperational).count))
         let weeklySalesWorkCapacity = ownerShare + Double(staffSalesWorkCapacity(of: store))
-        let arrivals = expectedWeeklyBuyerArrivals(to: storeID)
-        let weeklyVisits = arrivals.ordinary + arrivals.specialty
-        let fourWeekDemand = expectedFourWeekVisits(to: store, weekly: weeklyVisits)
+        let arrivals = expectedWeeklyBuyerArrivals(to: storeID, changed: store)
+        let fourWeekDemand = Int((
+            Double(expectedFourWeekVisits(to: store, weekly: arrivals.ordinary + arrivals.specialty))
+                * (1 + Double(scenario.visitChangePercent) / 100)
+        ).rounded())
+        // 成約率は今までの実績から出すので、仮の条件で変わる前の来店数と比べる。
+        let usual = scenario == ManagementScenario() ? arrivals : expectedWeeklyBuyerArrivals(to: storeID)
+        let weeklyVisits = usual.ordinary + usual.specialty
         let fourWeekCapacity = Int(weeklySalesWorkCapacity * 4 / max(1, averageSalesEffort))
         let meetings = min(fourWeekDemand, fourWeekCapacity)
 
@@ -187,7 +192,7 @@ extension GameEngine {
             }
         }
         let fit = (coverage + 4 * GameTuning.Closing.forecastNeutralFit) / Double(observations + 4)
-        let skillLift = employeeSalesCloseAdjustment(for: storeID)
+        let skillLift = employeeSalesCloseAdjustment(in: store)
         let pricing = (1 - store.priceIndex) + (store.inventorySaleCampaign?.tier.closeBonus ?? 0)
         let conversion = min(GameTuning.Closing.forecastMaximumChance, max(GameTuning.Closing.forecastMinimumChance,
             GameTuning.Closing.forecastBaseChance + skillLift + pricing + reputationCloseAdjustment(for: store)))
@@ -219,7 +224,8 @@ extension GameEngine {
         let commissionHigh = Int((Double(salesHigh) * sale.commission).rounded())
         let serviceGrossProfit = expectedServiceGrossProfit(for: store, weeks: 4)
         let consignmentLoss = Int((Double(unitsOnHand) * consignmentLossPerStockedCar).rounded())
-        let costs = fourWeekCashExpenses + fourWeekDepreciation + consignmentLoss
+        let fixedCosts = fourWeekCashExpenses + fourWeekDepreciation
+        let costs = fixedCosts + consignmentLoss
         let operatingProfitLow = grossProfitLow + serviceGrossProfit - costs - commissionLow
         let operatingProfitHigh = grossProfitHigh + serviceGrossProfit - costs - commissionHigh
         // 仕入れ担当に任せた分の支払いは、指示を変えない限り出ていく。
@@ -254,7 +260,9 @@ extension GameEngine {
             operatingProfitLow: operatingProfitLow,
             operatingProfitHigh: operatingProfitHigh,
             grossProfitAtSalesHigh: grossProfitAtSalesHigh,
-            expensesAtSalesHigh: costs + commissionHigh,
+            commissionAtSalesHigh: commissionHigh,
+            fixedCosts: fixedCosts,
+            interest: 0,
             consignmentLoss: consignmentLoss,
             plannedPurchases: purchases.count,
             endingCashLow: endingCashLow,
@@ -265,17 +273,19 @@ extension GameEngine {
         )
     }
 
-    var companyFourWeekForecast: FourWeekForecast {
-        let forecasts = stores.compactMap { fourWeekForecast(for: $0.id) }
+    var companyFourWeekForecast: FourWeekForecast { companyFourWeekForecast(in: ManagementScenario()) }
+
+    func companyFourWeekForecast(in scenario: ManagementScenario) -> FourWeekForecast {
+        let forecasts = stores.compactMap { fourWeekForecast(for: $0.id, scenario: scenario) }
         let salesLow = forecasts.reduce(0) { $0 + $1.salesLow }
         let salesHigh = forecasts.reduce(0) { $0 + $1.salesHigh }
         let grossLow = forecasts.reduce(0) { $0 + $1.grossProfitLow }
         let grossHigh = forecasts.reduce(0) { $0 + $1.grossProfitHigh }
-        let interest = monthlyInterest(on: debt)
-        let profitLow = forecasts.reduce(0) { $0 + $1.operatingProfitLow } - interest
-        let profitHigh = forecasts.reduce(0) { $0 + $1.operatingProfitHigh } - interest
-        let cashDeltaLow = forecasts.reduce(0) { $0 + ($1.endingCashLow - cash) } - interest
-        let cashDeltaHigh = forecasts.reduce(0) { $0 + ($1.endingCashHigh - cash) } - interest
+        let interest = monthlyInterest(on: max(0, debt + scenario.borrowing))
+        let profitLow = forecasts.reduce(0) { $0 + $1.operatingProfitLow }
+        let profitHigh = forecasts.reduce(0) { $0 + $1.operatingProfitHigh }
+        let cashDeltaLow = forecasts.reduce(0) { $0 + ($1.endingCashLow - cash) } - interest + scenario.borrowing
+        let cashDeltaHigh = forecasts.reduce(0) { $0 + ($1.endingCashHigh - cash) } - interest + scenario.borrowing
         let inventoryCapital = forecasts.reduce(0) { $0 + $1.inventoryCapital }
         let marketValue = forecasts.reduce(0) { $0 + $1.estimatedInventoryMarketValue }
         let bottleneck = forecasts.first(where: { !$0.bottleneck.contains("概ね均衡") })?.bottleneck
@@ -289,7 +299,9 @@ extension GameEngine {
             operatingProfitLow: profitLow,
             operatingProfitHigh: profitHigh,
             grossProfitAtSalesHigh: forecasts.reduce(0) { $0 + $1.grossProfitAtSalesHigh },
-            expensesAtSalesHigh: forecasts.reduce(0) { $0 + $1.expensesAtSalesHigh } + interest,
+            commissionAtSalesHigh: forecasts.reduce(0) { $0 + $1.commissionAtSalesHigh },
+            fixedCosts: forecasts.reduce(0) { $0 + $1.fixedCosts },
+            interest: interest,
             consignmentLoss: forecasts.reduce(0) { $0 + $1.consignmentLoss },
             plannedPurchases: forecasts.reduce(0) { $0 + $1.plannedPurchases },
             endingCashLow: cash + cashDeltaLow,
