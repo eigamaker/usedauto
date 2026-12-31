@@ -4823,9 +4823,9 @@ struct FourWeekForecast: Hashable {
     let inventoryCapital: Int
     let estimatedInventoryMarketValue: Int
     let bottleneck: String
-    /// 台数を丸める前の、見込みの真ん中。店ごとの見通しにだけ入り、打ち手の前後の小さな差を比べるときに使う。
-    var expectedSales = 0.0
-    var expectedGrossProfit = 0.0
+    /// 今の条件が4週とも続いたときの、丸めない台数と粗利。店ごとの見通しにだけ入り、打ち手の前後の小さな差を比べるときに使う。
+    var steadySales = 0.0
+    var steadyGrossProfit = 0.0
 
     var expensesAtSalesHigh: Int { fixedCosts + consignmentLoss + commissionAtSalesHigh }
     var ordinaryProfitLow: Int { operatingProfitLow - interest }

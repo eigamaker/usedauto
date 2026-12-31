@@ -224,13 +224,13 @@ extension GameEngine {
             let arrivals = expectedWeeklyBuyerArrivals(to: storeID, changed: scenario.applied(to: store))
             total = (arrivals.ordinary + arrivals.specialty) * weeks * (1 + bias)
         } else {
-            total = next.expectedSales * weeks / 4 * (1 + bias)
+            total = next.steadySales * weeks / 4 * (1 + bias)
         }
         // 件数が少ないほど、偶然で大きく外れる。
         let spread = min(Rule.maximumSpread, max(Rule.minimumSpread, 1 / max(1, total).squareRoot()))
         estimate.low = max(0, Int((total * (1 - spread)).rounded(.down)))
         estimate.high = max(1, Int((total * (1 + spread)).rounded(.up)))
-        let change = next.expectedGrossProfit - now.expectedGrossProfit
+        let change = next.steadyGrossProfit - now.steadyGrossProfit
         let claimed = change + abs(change) * bias * Rule.moneyLeanMultiplier
         let width = abs(claimed) * Rule.moneySpread
         estimate.grossLow = Int((claimed - width).rounded())
