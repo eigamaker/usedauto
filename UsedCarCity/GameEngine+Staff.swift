@@ -23,7 +23,7 @@ extension GameEngine {
     ]
 
     /// 社長が1週間に、商談、店頭の買取、入札に使える工数。小さい店なら1人で回り、客が増えると足りなくなる。
-    static let ownerBaseWorkCapacity = 16
+    nonisolated static let ownerBaseWorkCapacity = 16
     /// 店長のいない2店目以降は、オーナーが毎週見回る。1店につきこの工数を使う。
     static let oversightEffortPerStore = 4
     static func oversightEffort(unmanagedStores count: Int) -> Int { max(0, count - 1) * oversightEffortPerStore }
