@@ -131,7 +131,7 @@ enum GameTuning {
     }
 
     enum Closing {
-        /// 商談の進め方ごとの値引きと、成約率の土台。店員は holdPrice を使う。
+        /// 商談の進め方ごとの値引きと、成約率の土台。店員は、店で決めた上限までの中から選ぶ。
         static let strategyDiscountRate: (holdPrice: Double, smallDiscount: Double, closeDeal: Double) = (0, 0.03, 0.07)
         static let strategyBaseChance = (holdPrice: 0.30, smallDiscount: 0.43, closeDeal: 0.55)
         static let minimumChance = 0.03
@@ -283,7 +283,7 @@ enum GameTuning {
         static let consignmentLossPerStockedCar = 8.4
         /// 出品した車1台ごとの損。3回目の長期検証（2026-12-28）の、何も広げない型、大型化、固定客の年の中央値。
         static let consignmentLossPerConsignedCar = 53.0
-        /// 社長が売るときの値引き。商談で選べる3つ（0%、3%、7%）の真ん中とみる。社員は値引きをしない。
+        /// 社長が売るときの値引き。商談で選べる3つ（0%、3%、7%）の真ん中とみる。社員は、店で決めた上限とこの値の小さいほう。
         static let ownerDiscountRate = Closing.strategyDiscountRate.smallDiscount
         /// 店頭で1台売るごとのクレーム費。店で買い取った車は、隠れた問題の出やすさと補償の割合から平均4.8万円。
         /// 会場で落札した車には起きないので、買取が半分とみる。
@@ -492,6 +492,23 @@ enum GameTuning {
         static let specialtyPointsForTier = (first: 4, second: 7, third: 10)
     }
 
+    /// 店長に値付けと広告を任せたときの動き方。
+    enum Manager {
+        /// 値付けも広告も、続けて動かさない週数。
+        static let reviewIntervalWeeks = 4
+        static let priceStepPercent = 2
+        /// この週数を過ぎた車が、店頭のこの割合を占めたら売値を下げる。
+        static let slowStockWeeks = 8
+        static let slowStockShare = 0.30
+        /// 4週で、並んでいる台数のこの割合が売れたら売値を上げる。
+        static let fastSalesShare = 0.60
+        static let advertisingStep = 40
+        /// 増える粗利が広告費のこの倍率を超えるときだけ増やす。
+        static let advertisingWorthwhileRatio = 1.2
+        /// 判断に要る、直近12週の販売台数。
+        static let minimumSalesRecord = 3
+    }
+
     enum StaffBuying {
         /// 仕入れに使わず手元に残す額。全店の月の支出の、何週分か。
         static let operatingReserveWeeks = 12
@@ -568,7 +585,7 @@ enum GameTuning {
         /// この週数を過ぎた在庫を、売れ残りとして案内する。
         static let agedStockWeeks = 8
         /// 週の終わりに社長の工数がこれ以上残ると「余った週」、これ以下だと「足りない週」。
-        static let idleOwnerEffort = 10
+        static let idleOwnerEffort = 8
         static let busyOwnerEffort = 1
         static let ownerWeeksInARow = 2
         /// 成長戦略を案内するまでに、続けて黒字にする月数。

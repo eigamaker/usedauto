@@ -448,7 +448,7 @@ enum VehicleCatalog {
     }
 }
 
-enum SaleNegotiationStrategy: String, CaseIterable, Identifiable {
+enum SaleNegotiationStrategy: String, Codable, CaseIterable, Identifiable {
     case holdPrice
     case smallDiscount
     case closeDeal
@@ -3201,15 +3201,15 @@ enum OperationControlMode: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var name: String {
         switch self {
-        case .owner: "オーナー対応"
-        case .employee: "社員運用"
+        case .owner: "自分で"
+        case .employee: "社員に任せる"
         }
     }
 }
 
 /// 店長が自分の判断で進める仕事。工数の範囲で、上から順に片づける。
 enum ManagerDuty: String, Codable, Hashable {
-    case hire, shareStock, clearStock
+    case hire, shareStock, clearStock, price, advertise
 
     /// 朝礼や売上の確認など、毎週必ず使う工数。
     static let routineEffort = 4
@@ -3219,6 +3219,7 @@ enum ManagerDuty: String, Codable, Hashable {
         case .hire: 4
         case .shareStock: 2
         case .clearStock: 3
+        case .price, .advertise: 2
         }
     }
     var icon: String {
@@ -3226,6 +3227,8 @@ enum ManagerDuty: String, Codable, Hashable {
         case .hire: "person.badge.plus"
         case .shareStock: "arrow.left.arrow.right"
         case .clearStock: "hammer.fill"
+        case .price: "tag.fill"
+        case .advertise: "megaphone.fill"
         }
     }
 }
@@ -3243,6 +3246,17 @@ struct ManagerMandate: Codable, Hashable {
     /// この週数を過ぎても売れない車を、業者オークションへ出す。
     var agedStockWeeks = 12
     var monthlyClearanceLimit = 2
+
+    static let priceFloorRange = 90...100
+    static let priceCeilingRange = 100...110
+    static let advertisingLimitRange = 0...500
+    /// 売値と広告は、社長が任せると決めるまで動かさない。
+    var setsPrices = false
+    /// 店長が動かせる売値の範囲。相場に対する百分率。
+    var priceFloorPercent = 96
+    var priceCeilingPercent = 104
+    var setsAdvertising = false
+    var advertisingLimit = 120
 }
 
 /// ほかの店へ移したほうが売れやすい在庫。保存データには含めない。
@@ -3620,6 +3634,8 @@ struct Store: Identifiable, Codable, Hashable {
     /// 開店前の調査で、秘書が最初の仕入れに勧めた車種。勧めた順。来店や集客の計算には使わない。
     var advisedCategories: [VehicleCategory] = []
     var managerMandate = ManagerMandate()
+    /// 社員が商談で、自分の判断でできる値引きの上限。
+    var staffDiscountLimit = SaleNegotiationStrategy.smallDiscount
     var managerActivities: [ManagerActivity] = []
     var advertising: Int
     var priceIndex: Double

@@ -301,7 +301,7 @@ private struct SpendingPage: View {
                 if store.headcount(.procurement) > 0 {
                     Toggle("社員に仕入れを任せる", isOn: Binding(
                         get: { store.procurementControlMode == .employee },
-                        set: { on in change(store) { $0.procurementControlMode = on ? .employee : .owner } }
+                        set: { game.setDelegated($0, .procurement, at: store.id) }
                     )).font(.subheadline.bold()).tint(GameTheme.teal).padding(.trailing, 4)
                 }
             }.gameCard(padding: 14)

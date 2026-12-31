@@ -30,6 +30,7 @@ struct StoreManagerPanel: View {
             benefit(.hire, "欠員の補充", "辞めた店員の代わりを、求人から採用します")
             benefit(.shareStock, "在庫の融通", "売れ残りを、もっと売れやすい自社の店へ移します")
             benefit(.clearStock, "長期在庫の処分", "長く売れない車を業者オークションへ出します")
+            benefit(.price, "売値と広告の調整", "あなたが決めた範囲の中で、4週ごとに見直します")
             Text("残った時間は接客も手伝います。月給のほかに店長手当がかかります。")
                 .font(.caption).foregroundStyle(.secondary)
             Button { choosing = true } label: {
@@ -55,12 +56,12 @@ private struct ManagerProfile: View {
     let manager: StoreEmployee
     let replace: () -> Void
 
-    /// 担当者がいるのに、まだオーナー対応のままの業務。
+    /// 担当者がいるのに、まだ社長が受け持つ業務。
     private var pending: [String] {
         [
             store.salesControlMode == .owner ? "販売" : nil,
             store.procurementControlMode == .owner && store.headcount(.procurement) > 0 ? "仕入" : nil,
-            store.serviceControlMode == .owner && store.headcount(.service) > 0 ? "整備" : nil
+            store.serviceControlMode == .owner ? "整備" : nil
         ].compactMap { $0 }
     }
 
@@ -94,7 +95,7 @@ private struct ManagerProfile: View {
                     Label("\(pending.joined(separator: "・"))を店に任せる", systemImage: "person.3.fill").frame(maxWidth: .infinity)
                 }.buttonStyle(.gamePrimary).tint(GameTheme.teal)
                 if pending.contains("仕入"), game.procurementInstructions(for: store.id).isEmpty {
-                    Text("オークションの仕入れ指示がないため、週1,000万円まで・最低粗利30万円・全車種の指示も作ります。後から「経営」で変えられます。")
+                    Text("オークションの仕入れ指示がないため、週1,000万円まで・最低粗利30万円・全車種の指示も作ります。後から変えられます。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -109,7 +110,7 @@ private struct MandateCard: View {
     var body: some View {
         let mandate = store.managerMandate
         VStack(alignment: .leading, spacing: 13) {
-            SectionTitle(title: "任せる仕事", subtitle: "工数が足りない分は、上から順に優先します")
+            SectionTitle(title: "店長に任せる仕事", subtitle: "工数が足りない分は、上から順に優先します")
             duty(.hire, "欠員の補充", "人員計画を下回ったら、週に1人ずつ採用します", \.fillsVacancies)
             Divider()
             duty(.shareStock, "在庫の融通", "4週売れない車を、売れやすい店へ週2台まで移します。展示が\(ManagerMandate.minimumSharedStock)台以下なら動かしません", \.sharesStock)
@@ -119,6 +120,20 @@ private struct MandateCard: View {
                 Stepper("保有\(mandate.agedStockWeeks)週を過ぎたら", value: binding(\.agedStockWeeks), in: ManagerMandate.agedStockWeeksRange, step: 2)
                     .font(.subheadline)
                 Stepper("月に\(mandate.monthlyClearanceLimit)台まで", value: binding(\.monthlyClearanceLimit), in: ManagerMandate.clearanceLimitRange)
+                    .font(.subheadline)
+            }
+            Divider()
+            duty(.price, "売値の調整", "売れ残りが増えたら下げ、回りが早ければ上げます。\(GameTuning.Manager.reviewIntervalWeeks)週に1度、\(GameTuning.Manager.priceStepPercent)%ずつです", \.setsPrices)
+            if mandate.setsPrices {
+                Stepper("下げてよいのは相場の\(mandate.priceFloorPercent)%まで", value: binding(\.priceFloorPercent), in: ManagerMandate.priceFloorRange)
+                    .font(.subheadline)
+                Stepper("上げてよいのは相場の\(mandate.priceCeilingPercent)%まで", value: binding(\.priceCeilingPercent), in: ManagerMandate.priceCeilingRange)
+                    .font(.subheadline)
+            }
+            Divider()
+            duty(.advertise, "広告の調整", "増える粗利と広告費を比べて、\(GameTuning.Manager.reviewIntervalWeeks)週に1度、月\(GameTuning.Manager.advertisingStep.currency)ずつ動かします", \.setsAdvertising)
+            if mandate.setsAdvertising {
+                Stepper("広告費は月\(mandate.advertisingLimit.currency)まで", value: binding(\.advertisingLimit), in: ManagerMandate.advertisingLimitRange, step: 20)
                     .font(.subheadline)
             }
         }.gameCard()
@@ -431,13 +446,13 @@ private struct NetworkStoreCard: View {
                 HStack(alignment: .top) {
                     MetricView(title: "店員", value: "\(store.staff)人",
                                detail: store.vacancies.isEmpty ? nil : "欠員 \(store.vacancies.map(\.name).joined(separator: "・"))")
-                    MetricView(title: "社員運用", value: "\(modes.filter { $0 == .employee }.count)/\(modes.count)業務")
+                    MetricView(title: "社員に任せた仕事", value: "\(modes.filter { $0 == .employee }.count)/\(modes.count)業務")
                     MetricView(title: "12週以上の在庫", value: "\(agedStock)台", tint: agedStock > 0 ? GameTheme.danger : GameTheme.ink)
                 }
             }
             Divider()
             NavigationLink {
-                ReportPaper { LiveManagerPanel(storeID: store.id) }.navigationTitle("店長")
+                DelegationPage(storeID: store.id)
             } label: {
                 HStack(spacing: 10) {
                     if let manager = store.manager {
@@ -467,15 +482,5 @@ private struct NetworkStoreCard: View {
 
     private var agedStock: Int {
         store.inventory.filter { game.inventoryAgeWeeks(for: $0) >= 12 }.reduce(0) { $0 + $1.count }
-    }
-}
-
-/// 画面を開いたまま設定を変えても、最新の店舗を映す。
-private struct LiveManagerPanel: View {
-    @EnvironmentObject private var game: GameEngine
-    let storeID: UUID
-
-    var body: some View {
-        if let store = game.stores.first(where: { $0.id == storeID }) { StoreManagerPanel(store: store) }
     }
 }

@@ -188,7 +188,7 @@ struct StoreCommandCenterView: View {
     private func suggestion(_ store: Store, buyers: Int, sellers: Int, open: Int) -> some View {
         let next: (String, String, StorePanel)
         if game.ownerRemainingWorkEffort == 0 {
-            next = ("今週の工数を使い切りました", "店員に任せる業務を選べます", .finance)
+            next = ("今週の工数を使い切りました", "店員に任せる仕事を選べます", .team)
         } else if game.automaticProcurementFunds == 0 && game.hasAgedStock(store) {
             next = ("仕入れの前に現金を確保しましょう", "長期在庫の値引きとAA出品を比べる", .inventory)
         } else if buyers > 0 && game.canSellManually(storeID: storeID)
@@ -1455,9 +1455,8 @@ private struct ReviewMetric: View {
 private struct StoreTeamPanel: View {
     private enum Section: String, CaseIterable {
         case roster = "担当・育成"
-        case manager = "店長"
+        case delegation = "任せる"
         case hiring = "採用"
-        case status = "業務状況"
     }
     @State private var section: Section = .roster
     @EnvironmentObject private var game: GameEngine
@@ -1478,20 +1477,6 @@ private struct StoreTeamPanel: View {
     private var employeeServiceCapacity: Int {
         store.employees.filter { $0.assignment == .service }.reduce(0) { $0 + $1.weeklyWorkCapacity }
     }
-    private var activeServiceBays: Int {
-        store.inventory.filter {
-            $0.workshopProject?.outsourced == false
-                && $0.workshopProject?.kind.usesCustomizationBay == false
-        }.count
-    }
-    private var activeCustomizationBays: Int {
-        store.inventory.filter {
-            $0.workshopProject?.outsourced == false
-                && $0.workshopProject?.kind.usesCustomizationBay == true
-        }.count + game.customerCustomizationOrders.filter {
-            $0.storeID == store.id && $0.status == .active
-        }.count
-    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -1501,58 +1486,9 @@ private struct StoreTeamPanel: View {
             .pickerStyle(.segmented)
             switch section {
             case .roster: roster
-            case .manager: StoreManagerPanel(store: store)
+            case .delegation: DelegationPanel(store: store)
             case .hiring: hiring
-            case .status: status
             }
-        }
-    }
-
-    private var status: some View {
-        VStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(title: "業務の実行状況", subtitle: "設定は経営ページで変更します")
-                OperationStatusRow(title: "販売", icon: "person.line.dotted.person.fill", mode: store.salesControlMode, employees: store.employees.filter { $0.assignment == .sales })
-                OperationStatusRow(title: "仕入", icon: "car.badge.gearshape", mode: store.procurementControlMode, employees: store.employees.filter { $0.assignment == .procurement })
-                OperationStatusRow(title: "整備", icon: "wrench.and.screwdriver.fill", mode: store.serviceControlMode, employees: store.employees.filter { $0.assignment == .service })
-            }
-            .gameCard()
-
-            VStack(alignment: .leading, spacing: 11) {
-                HStack {
-                    SectionTitle(title: "週間工数", subtitle: "社員は担当職種の工数だけを供給します")
-                    Spacer()
-                    Text("オーナー \(game.ownerWorkEffortUsed)/\(game.ownerWeeklyWorkCapacity)")
-                        .font(.caption.bold().monospacedDigit())
-                        .foregroundStyle(GameTheme.orange)
-                }
-                HStack {
-                    MetricView(title: "販売", value: "\(employeeSalesCapacity)")
-                    MetricView(title: "仕入", value: "\(employeeProcurementCapacity)")
-                    MetricView(title: "整備", value: "\(employeeServiceCapacity)")
-                }
-                Text("販売・店舗買取・AA入札は軽／コンパクト1、その他2工数。下取り商談はさらに1工数。オーナー工数は全店舗で共有し、店長のいない2店目以降は1店につき週\(GameEngine.oversightEffortPerStore)工数を見回りに使います。")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Divider()
-                HStack {
-                    MetricView(title: "整備ベイ", value: "\(activeServiceBays)/\(store.serviceBays)")
-                    MetricView(title: "カスタムベイ", value: "\(activeCustomizationBays)/\(store.customizationBays)")
-                    MetricView(title: "ベイ処理上限", value: "各20工数/週")
-                    MetricView(title: "自動加工見送り", value: "\(store.inventory.filter(\.automaticServiceSkipped).reduce(0) { $0 + $1.count })台")
-                }
-                Text("担当者工数とベイ枠は別制約です。空きベイがあっても整備工数が不足すると完成は遅れます。")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                if store.inventory.contains(where: \.automaticServiceSkipped) {
-                    Button("自動加工の見送りをすべて解除") {
-                        game.resumeSkippedAutomaticService(storeID: store.id)
-                    }
-                    .font(.caption.bold())
-                }
-            }
-            .gameCard()
-
         }
     }
 
@@ -1565,7 +1501,7 @@ private struct StoreTeamPanel: View {
                 MetricView(title: "オーナー残り", value: "\(game.ownerRemainingWorkEffort)工数")
                 MetricView(title: "社員総工数", value: "\(employeeSalesCapacity + employeeProcurementCapacity + employeeServiceCapacity)")
             }
-            Text("店員の名前の下にある担当欄で、任せる仕事を選べます。")
+            Text("担当は、店員の名前の下で選びます。どこまで任せるかは「任せる」で決めます。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -1708,7 +1644,7 @@ private struct StoreTeamPanel: View {
         case .service:
             return "週\(employee.weeklyWorkCapacity)工数・固定客の車検と点検・機関判定・修理原価を最大\(game.employeeServiceCostDiscount(for: store.id))%削減"
         case .manager:
-            return "週\(employee.weeklyWorkCapacity)工数・「店長」で任せる仕事を選べます"
+            return "週\(employee.weeklyWorkCapacity)工数・「任せる」で任せる仕事を選べます"
         case .unassigned:
             return "担当を設定してください"
         }
@@ -1863,7 +1799,7 @@ private struct ProcurementInstructionPanel: View {
             }
 
             if store.procurementControlMode != .owner && instructions.filter({ $0.status == .active }).isEmpty {
-                Label("自動仕入れはONですが、有効なAA仕入れ指示がありません", systemImage: "exclamationmark.triangle.fill")
+                Label("社員に任せていますが、有効なAA仕入れ指示がありません", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(GameTheme.orange)
             }
@@ -2105,38 +2041,6 @@ private struct ProcurementInstructionEditor: View {
     }
 }
 
-private struct OperationStatusRow: View {
-    let title: String
-    let icon: String
-    let mode: OperationControlMode
-    let employees: [StoreEmployee]
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(GameTheme.teal)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.subheadline.bold())
-                Text("担当\(employees.count)名・週間\(employees.reduce(0) { $0 + $1.weeklyWorkCapacity })工数")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            Text(mode.name)
-                .font(.caption.bold())
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(mode == .employee ? GameTheme.teal : .secondary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background((mode == .employee ? GameTheme.teal : Color.secondary).opacity(0.10))
-                .clipShape(Capsule())
-        }
-        .padding(.vertical, 6)
-    }
-}
-
 struct AbilityBar: View {
     let name: String
     let value: Int
@@ -2150,52 +2054,8 @@ struct AbilityBar: View {
     }
 }
 
-private struct OperationControlCard: View {
-    let store: Store
-    let update: (Store) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title: "業務の運用", subtitle: "だれが実行するかを決めます")
-            modeRow("販売", icon: "person.line.dotted.person.fill", keyPath: \.salesControlMode)
-            modeRow("仕入", icon: "car.badge.gearshape", keyPath: \.procurementControlMode)
-            modeRow("整備", icon: "wrench.and.screwdriver.fill", keyPath: \.serviceControlMode)
-        }
-        .gameCard()
-    }
-
-    private func modeRow(
-        _ title: String,
-        icon: String,
-        keyPath: WritableKeyPath<Store, OperationControlMode>
-    ) -> some View {
-        HStack(spacing: 12) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.bold())
-            Spacer(minLength: 8)
-            Picker(title, selection: Binding(
-                get: { store[keyPath: keyPath] },
-                set: { mode in
-                    var changed = store
-                    changed[keyPath: keyPath] = mode
-                    update(changed)
-                }
-            )) {
-                ForEach(OperationControlMode.allCases) { mode in
-                    Text(mode.name).tag(mode)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize(horizontal: true, vertical: false)
-        }
-        .padding(.vertical, 6)
-    }
-}
-
 private enum MarketSection: String, CaseIterable, Identifiable {
     case district = "地区"
-    case procurement = "仕入れ"
     case vehicles = "車両"
 
     var id: String { rawValue }
@@ -2220,8 +2080,7 @@ private struct MarketPanel: View {
                 DistrictSpecialtyPanel(store: store, district: plot.district)
                 DistrictMarketSharePanel(store: store, plot: plot)
                 MarketConditionsPanel(store: store, plot: plot)
-            case .procurement:
-                ProcurementPanel(store: store, plot: plot)
+                CorporateOpportunitiesCard(store: store)
             case .vehicles:
                 VehicleCatalogPanel(store: store, district: plot.district)
             }
@@ -2502,12 +2361,12 @@ private struct MarketConditionsPanel: View {
     }
 }
 
-private struct ProcurementPanel: View {
+/// 社員の仕入れの条件。店頭の買取と、会場の仕入れ指示。
+struct BuyingRulesPanel: View {
     @EnvironmentObject private var game: GameEngine
     @State private var showProcurementInstructionEditor = false
     @State private var showStorePurchasePolicyEditor = false
     let store: Store
-    let plot: LandPlot
 
     var body: some View {
         VStack(spacing: 14) {
@@ -2544,26 +2403,33 @@ private struct ProcurementPanel: View {
                     .font(.caption.bold())
             }
             ProcurementInstructionPanel(store: store, showCreate: $showProcurementInstructionEditor)
-
-            if store.facilities.contains(.corporateDesk) {
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle(
-                        title: "共有法人案件",
-                        subtitle: "法人放出は複数台一括です"
-                    )
-                    if game.corporateOpportunities.filter({ !$0.resolved }).isEmpty {
-                        Text("現在募集中の案件はありません").font(.caption2).foregroundStyle(.secondary)
-                    } else {
-                        ForEach(game.corporateOpportunities.filter { !$0.resolved }) { opportunity in
-                            CorporateOpportunityRow(opportunity: opportunity, store: store)
-                        }
-                    }
-                }
-                .gameCard()
-            }
         }
         .sheet(isPresented: $showStorePurchasePolicyEditor) {
             StorePurchasePolicyEditor(storeID: store.id)
+        }
+    }
+}
+
+private struct CorporateOpportunitiesCard: View {
+    @EnvironmentObject private var game: GameEngine
+    let store: Store
+
+    var body: some View {
+        if store.facilities.contains(.corporateDesk) {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle(
+                    title: "共有法人案件",
+                    subtitle: "法人放出は複数台一括です"
+                )
+                if game.corporateOpportunities.filter({ !$0.resolved }).isEmpty {
+                    Text("現在募集中の案件はありません").font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    ForEach(game.corporateOpportunities.filter { !$0.resolved }) { opportunity in
+                        CorporateOpportunityRow(opportunity: opportunity, store: store)
+                    }
+                }
+            }
+            .gameCard()
         }
     }
 }
@@ -2808,7 +2674,7 @@ private struct StoreFinancePanel: View {
             StorePerformanceSummary(store: store)
             SignboardLink(store: store)
             VStack(alignment: .leading, spacing: 13) {
-                SectionTitle(title: "値段と広告", subtitle: "社員運用時もこの指示に沿って業務を行います")
+                SectionTitle(title: "値段と広告", subtitle: managerNote)
                 PolicySlider(value: store.priceIndex, range: 0.90...1.10, step: 0.01, tint: GameTheme.teal,
                              commit: { binding(\.priceIndex).wrappedValue = $0 }) { price in
                     Text(priceInstructionText(price)).font(.subheadline.bold())
@@ -2821,7 +2687,7 @@ private struct StoreFinancePanel: View {
                     Spacer()
                     Text("＋10%").font(.caption2).foregroundStyle(.secondary)
                 }
-                Text("社員は設定価格で商談します。高めに設定すると予算を超えやすく、来店も減ります。")
+                Text("高めに設定すると予算を超えやすく、来店も減ります。")
                     .font(.caption2).foregroundStyle(.secondary)
                 Divider()
                 PolicySlider(value: Double(store.advertising), range: 0...500, step: 20, tint: GameTheme.orange,
@@ -2836,16 +2702,10 @@ private struct StoreFinancePanel: View {
                 Text("広告で販売客と買取客を呼び込みます。看板を絞った店の広告は、看板の車を探す客に強く、ほかの客に弱く効きます。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                Divider()
-                Stepper("商品化目標品質  \(store.automaticServiceTargetQuality)", value: binding(\.automaticServiceTargetQuality), in: 70...95, step: 5)
-                Picker("ベイ満杯時", selection: binding(\.workshopOverflowPolicy)) {
-                    ForEach(WorkshopOverflowPolicy.allCases) { Text($0.name).tag($0) }
-                }
-                .pickerStyle(.menu)
             }
             .gameCard()
 
-            OperationControlCard(store: store, update: update)
+            DelegationLink(store: store)
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -2904,6 +2764,13 @@ private struct StoreFinancePanel: View {
                 update(changed)
             }
         )
+    }
+
+    /// 店長に任せた分は、社長が決めても、次の見直しで範囲の中を動く。
+    private var managerNote: String {
+        guard store.manager != nil else { return "社員も、この値段で商談します" }
+        let left = [store.managerMandate.setsPrices ? "値段" : nil, store.managerMandate.setsAdvertising ? "広告" : nil].compactMap { $0 }
+        return left.isEmpty ? "社員も、この値段で商談します" : "\(left.joined(separator: "と"))は店長に任せています。範囲は「任せる」で変えられます"
     }
 
     private func priceInstructionText(_ price: Double) -> String {

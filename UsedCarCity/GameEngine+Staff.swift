@@ -22,7 +22,8 @@ extension GameEngine {
         StoreEmployee(id: UUID(uuidString: "10000000-0000-0000-0000-000000000018")!, name: "石川 遥", salesSkill: 82, appraisalSkill: 84, procurementSkill: 83, serviceSkill: 80, managementSkill: 88, compensation: .balanced)
     ]
 
-    static let ownerBaseWorkCapacity = 20
+    /// 社長が1週間に、商談、店頭の買取、入札に使える工数。小さい店なら1人で回り、客が増えると足りなくなる。
+    static let ownerBaseWorkCapacity = 16
     /// 店長のいない2店目以降は、オーナーが毎週見回る。1店につきこの工数を使う。
     static let oversightEffortPerStore = 4
     static func oversightEffort(unmanagedStores count: Int) -> Int { max(0, count - 1) * oversightEffortPerStore }
@@ -453,23 +454,6 @@ extension GameEngine {
         return assignEmployee(employeeID, at: storeID, to: .manager)
     }
 
-    /// 担当者のいる業務をまとめて社員運用にし、仕入れ指示がなければ標準の指示を出す。
-    func delegateOperations(at storeID: UUID) {
-        guard let index = stores.firstIndex(where: { $0.id == storeID }) else { return }
-        if stores[index].headcount(.sales) > 0 || stores[index].manager != nil { stores[index].salesControlMode = .employee }
-        if stores[index].headcount(.service) > 0 { stores[index].serviceControlMode = .employee }
-        if stores[index].headcount(.procurement) > 0 {
-            stores[index].procurementControlMode = .employee
-            if procurementInstructions(for: storeID).isEmpty {
-                _ = createProcurementInstruction(
-                    storeID: storeID, totalBudget: GameTuning.StaffBuying.instructionBudget,
-                    minimumGrossProfit: GameTuning.StaffBuying.instructionMinimumGross, categories: Set(VehicleCategory.allCases)
-                )
-            }
-        }
-        save()
-    }
-
     @discardableResult
     func trainEmployee(_ employeeID: UUID, at storeID: UUID, focus: EmployeeTrainingFocus) -> Bool {
         guard let storeIndex = stores.firstIndex(where: { $0.id == storeID }),
@@ -585,6 +569,15 @@ extension GameEngine {
                 remaining -= 1
                 finish(.clearStock, "\(unit.vehicleName)（保有\(inventoryAgeWeeks(for: unit))週）をAAへ出品")
             }
+        }
+
+        if effort >= ManagerDuty.price.effort, let move = managerPriceMove(at: stores[storeIndex]) {
+            stores[storeIndex].priceIndex = move.index
+            finish(.price, move.detail)
+        }
+        if effort >= ManagerDuty.advertise.effort, let move = managerAdvertisingMove(at: stores[storeIndex]) {
+            stores[storeIndex].advertising = move.budget
+            finish(.advertise, move.detail)
         }
 
         updateEmployeePerformance(employeeID: manager.id, storeIndex: storeIndex) {

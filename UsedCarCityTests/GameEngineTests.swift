@@ -1085,7 +1085,7 @@ final class GameEngineTests: XCTestCase {
                     let price = listing.reservePrice
                         + max(0, listing.marketPrice - listing.reservePrice) * ((week + offset) % 5) / 4
                     let chance = game.auctionBidWinChance(for: listing, maxPrice: price)
-                    // 仕入れ担当の入札として出し、オーナーの週20工数に縛られないようにする。
+                    // 仕入れ担当の入札として出し、オーナーの週の工数に縛られないようにする。
                     if game.reserveBid(listingID: listing.id, storeID: storeID, maxPrice: price, instructionID: UUID()) {
                         expected[listing.id] = chance
                     }
@@ -1957,13 +1957,13 @@ final class GameEngineTests: XCTestCase {
         let storeID = game.stores[0].id
 
         XCTAssertEqual(game.stores[0].staff, 0)
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 8)
 
         XCTAssertTrue(game.hireStaff(for: storeID))
         XCTAssertEqual(game.stores[0].staff, 1)
         XCTAssertFalse(game.stores[0].employees[0].name.isEmpty)
         XCTAssertGreaterThan(game.stores[0].employees[0].monthlySalary, 0)
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 8)
 
         XCTAssertTrue(game.fireStaff(for: storeID))
         XCTAssertEqual(game.stores[0].staff, 0)
@@ -2104,7 +2104,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.employeeSalesCloseAdjustment(for: storeID), expectedAdjustment, accuracy: 0.0001)
         XCTAssertGreaterThanOrEqual(game.employeeAppraisalAccuracyBonus(employee), 10)
         XCTAssertEqual(game.employeeProcurementCloseAdjustment(employee), expectedProcurementAdjustment, accuracy: 0.0001)
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 8)
     }
 
     func testEmployeeAbilityLabelsUseSalesProcurementAndAppraisalService() {
@@ -3529,14 +3529,14 @@ final class GameEngineTests: XCTestCase {
         XCTAssertLessThanOrEqual(districtSales, availableBuyers)
     }
 
-    func testOwnerSharesTwentyWeeklyEffortBetweenSalesAndProcurementWithoutStaff() throws {
+    func testOwnerSharesWeeklyEffortBetweenSalesAndProcurementWithoutStaff() throws {
         let game = GameEngine(persistenceEnabled: false)
         startPlayableGame(game, plan: .discount, simulationSeed: 29)
         game.cash = 100_000
         let storeID = game.stores[0].id
         XCTAssertEqual(game.stores[0].staff, 0)
-        XCTAssertEqual(game.ownerWeeklyWorkCapacity, 20)
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
+        XCTAssertEqual(game.ownerWeeklyWorkCapacity, 16)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 8)
 
         var remaining = game.ownerRemainingWorkEffort
         func assertRemaining(line: UInt = #line) {
@@ -3544,7 +3544,7 @@ final class GameEngineTests: XCTestCase {
             XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), remaining, line: line)
             XCTAssertEqual(game.remainingWeeklySalesOpportunities(storeID: storeID), remaining / 2, line: line)
         }
-        XCTAssertEqual(remaining, 18, "開店時の仕入れ2回で工数を2使っている")
+        XCTAssertEqual(remaining, 14, "開店時の仕入れ2回で工数を2使っている")
         assertRemaining()
 
         XCTAssertTrue(game.buyInventory(category: .kei, count: 6, storeID: storeID))
@@ -3595,7 +3595,7 @@ final class GameEngineTests: XCTestCase {
         XCTAssertFalse(game.buyInventory(category: .kei, count: 1, storeID: storeID), "商談で使い切った工数は仕入れにも残らない")
 
         game.advanceWeek()
-        XCTAssertEqual(game.ownerRemainingWorkEffort, 20)
+        XCTAssertEqual(game.ownerRemainingWorkEffort, 16)
     }
 
     func testManualAuctionBidConsumesProcurementCapacityOnlyOnFirstBid() throws {
@@ -3606,7 +3606,7 @@ final class GameEngineTests: XCTestCase {
         game.stores[0].inventory = []
 
         var remaining = game.remainingWeeklyProcurementOpportunities(storeID: storeID)
-        XCTAssertEqual(remaining, 18, "開店時の仕入れ2回で工数を2使っている")
+        XCTAssertEqual(remaining, 14, "開店時の仕入れ2回で工数を2使っている")
         var bids: [AuctionListing] = []
         for listing in game.auctionListings where remaining > 0 {
             let effort = game.transactionWorkEffort(for: listing.category)
@@ -3639,8 +3639,8 @@ final class GameEngineTests: XCTestCase {
         game.cancelBid(listingID: first.id)
         XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), 0)
         game.advanceWeek()
-        XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), 20)
-        XCTAssertEqual(game.remainingWeeklySalesOpportunities(storeID: storeID), 10)
+        XCTAssertEqual(game.remainingWeeklyProcurementOpportunities(storeID: storeID), 16)
+        XCTAssertEqual(game.remainingWeeklySalesOpportunities(storeID: storeID), 8)
     }
 
     func testThreeWorkersCannotCreateCustomersWhenOnlyOneArrives() {
@@ -3667,7 +3667,7 @@ final class GameEngineTests: XCTestCase {
             inventoryID: inventory.id,
             strategy: .smallDiscount
         ))
-        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 10)
+        XCTAssertEqual(game.weeklyOpportunityCapacity(storeID: storeID), 8)
         let effortAfter = effortBefore - game.salesWorkEffort(for: inventory.category)
         XCTAssertEqual(game.ownerRemainingWorkEffort, effortAfter)
         XCTAssertEqual(game.remainingWeeklyOpportunities(storeID: storeID), effortAfter / 2)
