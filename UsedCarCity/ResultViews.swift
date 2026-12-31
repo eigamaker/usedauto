@@ -51,7 +51,7 @@ extension MonthlyPLReport {
         var tips: [String] = []
         if endingCash < 0 { tips.append("月末の現金がマイナスです。次の仕入れの前に、支払いに回せる資金を確保しましょう。") }
         if extraordinaryProfit != 0 {
-            tips.append("土地や店の売却、解雇手当など、毎月は起きない\(extraordinaryProfit > 0 ? "利益" : "損失")が\(abs(extraordinaryProfit).currency)ありました。経常利益と分けて見ましょう。")
+            tips.append("土地や店の売却、縮小、移転、解雇手当など、毎月は起きない\(extraordinaryProfit > 0 ? "利益" : "損失")が\(abs(extraordinaryProfit).currency)ありました。経常利益と分けて見ましょう。")
         }
         if sales == 0 {
             tips.append("今月は販売がありませんでした。週ごとに商談の数と見送りの理由を振り返りましょう。")

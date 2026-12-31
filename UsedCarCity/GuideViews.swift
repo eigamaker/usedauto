@@ -780,7 +780,7 @@ struct GuideProfitLossLessonView: View {
             GuidePLRow(title: "経常利益", value: finance.ordinaryProfit, note: "利息を払った後に残る利益",
                        total: true, negative: finance.ordinaryProfit < 0)
             if finance.extraordinaryProfit != 0 {
-                GuidePLRow(title: "特別損益", value: finance.extraordinaryProfit, note: "土地や店の売却、解雇手当など、毎月は起きない損益",
+                GuidePLRow(title: "特別損益", value: finance.extraordinaryProfit, note: "土地や店の売却、縮小、移転、解雇手当など、毎月は起きない損益",
                            negative: finance.extraordinaryProfit < 0)
                 GuidePLRow(title: "最後に残った利益", value: finance.netProfit, note: "売却の税と手数料も引いた後",
                            total: true, negative: finance.netProfit < 0)

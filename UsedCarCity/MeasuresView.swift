@@ -606,7 +606,7 @@ private struct RelocationPage: View {
                 if let obstacle = game.idleObstacle(for: store) { Obstacle(text: obstacle) }
             }.gameCard(padding: 14)
             .task(id: "\(store.id)|\(mode.rawValue)|\(store.plotID)|\(game.turn)") { quotes = game.relocationQuotes(storeID: store.id, mode: mode) }
-            ForEach(quotes) { quote in
+            ForEach(game.idleObstacle(for: store) == nil ? quotes : []) { quote in
                 VStack(alignment: .leading, spacing: 9) {
                     Text("\(quote.plot.district.name)・区画\(quote.plot.localNumber)").font(.headline.weight(.heavy))
                     HStack(alignment: .top) {
@@ -617,7 +617,7 @@ private struct RelocationPage: View {
                     ImpactTable(outcome: quote.outcome, fixedCosts: quote.monthlyLandCost - game.monthlyRent(for: store))
                     if game.cash + quote.outcome.cash < 0 {
                         Obstacle(text: "現金が\((-game.cash - quote.outcome.cash).currency)足りません")
-                    } else if game.idleObstacle(for: store) == nil {
+                    } else {
                         ConfirmButton(title: "ここへ移る", question: "\(store.name)を\(quote.plot.district.name)へ移しますか？") {
                             _ = game.relocateStore(store.id, using: quote)
                         }

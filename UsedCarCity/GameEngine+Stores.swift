@@ -545,7 +545,7 @@ extension GameEngine {
                 companyExpertise.add(category: shipment.category, purpose: stores[storeIndex].marketPolicy.targetPurpose, source: shipment.source, points: 1)
             }
             inboundShipments.removeAll { $0.id == shipment.id }
-            let text = "\(shipment.source.name)の\(shipment.vehicleName)\(shipment.count)台が\(stores[storeIndex].name)へ到着"
+            let text = "\(shipment.source.name)の\(shipment.vehicleName) \(shipment.count)台が\(stores[storeIndex].name)へ到着"
             notes.append(text)
             recordCityEvent(CityEvent(turn: turn + 1, kind: .auction, title: "車両が入庫", detail: text, plotID: stores[storeIndex].plotID))
         }
