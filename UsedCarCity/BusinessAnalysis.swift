@@ -4,9 +4,9 @@ import Charts
 // All money is in the game's native unit of 10,000 yen. A missing margin
 // means no revenue, which must not look like a break-even period.
 enum AnalysisMetric: String, Identifiable, CaseIterable {
-    case profit = "営業利益", revenue = "売上高", units = "販売台数"
+    case profit = "営業利益", ordinary = "経常利益", revenue = "売上高", units = "販売台数"
     case margin = "営業利益率", gross = "粗利", grossRate = "粗利率"
-    case age = "平均在庫期間", cash = "締め時の現金増減"
+    case age = "平均在庫期間", cash = "現金増減"
     case balance = "月末現金", value = "月末企業価値"
 
     var id: Self { self }
@@ -31,21 +31,12 @@ enum AnalysisMetric: String, Identifiable, CaseIterable {
     }
 }
 
-private protocol ClosedPeriod {
+private protocol ClosedPeriod: ProfitStatement {
     var id: UUID { get }
     var year: Int { get }
     var month: Int { get }
     var sales: Int { get }
-    var revenue: Int { get }
     var grossProfit: Int { get }
-    var personnel: Int { get }
-    var rent: Int { get }
-    var advertising: Int { get }
-    var depreciation: Int { get }
-    var fixedCosts: Int { get }
-    var interest: Int { get }
-    var customerClaims: Int { get }
-    var operatingProfit: Int { get }
     var cashChange: Int { get }
     var averageInventoryWeeks: Double { get }
 }
@@ -106,6 +97,7 @@ struct PerformancePoint: Identifiable {
         switch metric {
         case .age: return period?.averageInventoryWeeks
         case .cash: return period.map { Double($0.cashChange) }
+        case .ordinary: return period.map { Double($0.ordinaryProfit) }
         case .gross: return period.map { Double($0.grossProfit) }
         case .grossRate:
             guard let period, period.revenue > 0 else { return nil }
@@ -119,7 +111,7 @@ struct PerformancePoint: Identifiable {
 
 private enum Expense: String, CaseIterable {
     case staff = "人件費", rent = "賃料", ads = "広告費", premises = "店舗・設備費"
-    case depreciation = "減価償却", interest = "利息", claims = "補償費"
+    case depreciation = "減価償却", claims = "補償費"
 
     func amount(_ row: any ClosedPeriod) -> Int {
         switch self {
@@ -128,7 +120,6 @@ private enum Expense: String, CaseIterable {
         case .ads: row.advertising
         case .premises: row.fixedCosts
         case .depreciation: row.depreciation
-        case .interest: row.interest
         case .claims: row.customerClaims
         }
     }
@@ -323,7 +314,7 @@ struct PerformanceChart: View {
                         .disabled(index == points.count - 1).accessibilityLabel("次の記録")
                 }.tint(GameTheme.navy)
                 if metric == .cash {
-                    Text("週の締め処理による増減。営業中の支払いを含む現金残高の差とは異なります。").font(.caption)
+                    Text("前の締めからの現金残高の差です。仕入れ、投資、借入も入るので、利益とは一致しません。").font(.caption)
                 } else if metric == .margin || metric == .grossRate {
                     Text("売上がゼロの期間は率を算出できないため、空欄で表示します。").font(.caption)
                 }
@@ -444,7 +435,7 @@ private struct ProfitDrivers: View {
                 Text(reportChange(difference)).font(.headline.bold()).monospacedDigit()
                     .foregroundStyle(difference < 0 ? GameTheme.danger : profitInk)
             }
-            Text(previous == nil ? "粗利から経費を引いた額が営業利益です。" : "直前の\(count)と比較。費用が減ると利益にはプラスです。")
+            Text(previous == nil ? "粗利から経費を引いた額が営業利益です。利息はまだ引いていません。" : "直前の\(count)と比較。費用が減ると利益にはプラスです。")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(drivers) { item in
                 HStack(spacing: 9) {

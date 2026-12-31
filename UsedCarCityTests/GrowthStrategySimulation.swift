@@ -759,7 +759,7 @@ final class GrowthStrategyRunner {
 
     private func recordWeek() {
         let report = game.lastReport
-        operatingProfits.append(report?.operatingProfit ?? 0)
+        operatingProfits.append(report?.ordinaryProfit ?? 0)
         balances.append(game.cash - game.debt + stockValue + invested)
         items.append(report.map(weeklyItems) ?? GrowthItems())
         weeks.append(GrowthWeekLine(
@@ -925,7 +925,7 @@ final class GrowthStrategyRunner {
         entry.fixedCosts += report.rent + report.fixedCosts + report.advertising
         entry.personnel += report.personnel
         entry.interest += report.interest
-        entry.operatingProfit += report.operatingProfit
+        entry.operatingProfit += report.ordinaryProfit
         entry.emergencyLoans = state.decisions.filter { $0.action == "緊急融資" && $0.turn / 48 + 1 == year }.count
         entry.maximumDebt = max(entry.maximumDebt, game.debt)
         years.append(entry)

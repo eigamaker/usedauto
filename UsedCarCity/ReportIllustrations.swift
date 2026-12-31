@@ -250,8 +250,7 @@ struct ExpenseWheel: View {
             Expense("賃料", report.rent, GameTheme.goldDark),
             Expense("広告費", report.advertising, GameTheme.hudTop),
             Expense("店舗・設備固定費", report.fixedCosts, Color(red: 0.87, green: 0.33, blue: 0.20)),
-            Expense("減価償却", report.depreciation, Color(red: 0.49, green: 0.41, blue: 0.62)),
-            Expense("支払利息", report.interest, Color(red: 0.45, green: 0.65, blue: 0.27))
+            Expense("減価償却", report.depreciation, Color(red: 0.49, green: 0.41, blue: 0.62))
         ]
         if report.customerClaims > 0 { items.append(Expense("販売後補償", report.customerClaims, GameTheme.panelEdge)) }
         return items.sorted { $0.cost > $1.cost }

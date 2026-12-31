@@ -482,7 +482,7 @@ extension GameEngine {
         for index in regionalOperations.indices {
             guard let city = nationalCities.first(where: { $0.id == regionalOperations[index].cityID }) else { continue }
             let operation = regionalOperations[index]
-            let fixedCosts = (operation.officeLevel * 120 + operation.franchiseStores * 72 + operation.acquiredStores * 185) / 4
+            let fixedCosts = operation.monthlyFixedCosts / 4
             let advertising = operation.advertisingBudget / 4
             let network = operation.networkStores
             let inventoryCount = operation.inventoryCount

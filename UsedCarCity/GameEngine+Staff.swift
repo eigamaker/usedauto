@@ -93,7 +93,7 @@ extension GameEngine {
     var maxEmployeesPerStore: Int { 15 }
     var employeeTrainingCost: Int { GameTuning.Payroll.trainingCost }
 
-    private var currentHiringWageMultiplier: Double {
+    var currentHiringWageMultiplier: Double {
         min(GameTuning.Payroll.hiringWageMaximumMultiplier, max(GameTuning.Payroll.hiringWageMinimumMultiplier,
             1
                 + (economicState.realActivityIndex - 1) * 0.45
@@ -277,7 +277,11 @@ extension GameEngine {
     }
 
     func employeeSalesCloseAdjustment(for storeID: UUID) -> Double {
-        guard let store = stores.first(where: { $0.id == storeID }), store.salesControlMode == .employee,
+        stores.first(where: { $0.id == storeID }).map(employeeSalesCloseAdjustment(in:)) ?? 0
+    }
+
+    func employeeSalesCloseAdjustment(in store: Store) -> Double {
+        guard store.salesControlMode == .employee,
               let employee = store.employees
             .filter({ $0.assignment == .sales })
             .max(by: { $0.salesComposite < $1.salesComposite }) else { return 0 }

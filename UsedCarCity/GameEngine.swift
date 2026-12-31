@@ -58,6 +58,8 @@ final class GameEngine: ObservableObject {
     @Published var turn = 0
     @Published var cash = GameTuning.StoreCosts.startingCash
     @Published var debt = GameTuning.StoreCosts.startingDebt
+    /// 前の週を締めたときの現金。週の現金増減は、ここからの差で出す。
+    var cashAtLastClose = GameTuning.StoreCosts.startingCash
     @Published var companyValue = GameTuning.StoreCosts.startingCash - GameTuning.StoreCosts.startingDebt
     @Published var hasSaveData = false
     @Published var districts: [District] = []
@@ -171,6 +173,7 @@ final class GameEngine: ObservableObject {
         let weekOfMonth: Int
         let turn: Int
         let cash: Int
+        let cashAtLastClose: Int
         let debt: Int
         let companyValue: Int
         let districts: [District]
@@ -239,7 +242,7 @@ final class GameEngine: ObservableObject {
 
     /// 車検を通さず買い替えると決めた客。同じ週の処理の中で、翌週の来店に変わる。
     var replacementCustomers: [UUID: [ServiceCustomer]] = [:]
-    private static let saveKey = "UsedCarCity.save.v65"
+    private static let saveKey = "UsedCarCity.save.v66"
     // All instances use the same slot. Serialise writes and deletion. Cancel
     // superseded jobs that have not started. A running job completes first.
     private static let saveQueue = DispatchQueue(label: "UsedCarCity.save", qos: .utility)
@@ -495,7 +498,7 @@ final class GameEngine: ObservableObject {
 
     private func resetState(removeSave: Bool, simulationSeed requestedSeed: Int? = nil) {
         hasStarted = false
-        year = 2026; month = 1; weekOfMonth = 1; turn = 0; cash = GameTuning.StoreCosts.startingCash; debt = GameTuning.StoreCosts.startingDebt; companyValue = GameTuning.StoreCosts.startingCash - GameTuning.StoreCosts.startingDebt
+        year = 2026; month = 1; weekOfMonth = 1; turn = 0; cash = GameTuning.StoreCosts.startingCash; cashAtLastClose = cash; debt = GameTuning.StoreCosts.startingDebt; companyValue = GameTuning.StoreCosts.startingCash - GameTuning.StoreCosts.startingDebt
         districts = Self.makeDistricts(); plots = Self.makePlots(); competitors = Self.makeCompetitors()
         stores = []; reports = []; monthlyReports = []; purchaseCases = []; customerCustomizationOrders = []; buyerLeads = []; cityEvents = []; auctionListings = []; bidReservations = []; auctionBidResults = []; networkAuctionListings = []; networkAuctionBidReservations = []; networkAuctionBidResults = []; procurementInstructions = []; competitorAuctionPurchases = []; inboundShipments = []; auctionConsignments = []; pendingCustomerClaims = []; regionalOperations = []; intercityShipments = []; corporateOpportunities = []
         segmentMarkets = [:]; segmentTrends = []; marketSignals = []; newspaperIssues = []; pendingVehicleTransactions = []; openSegmentWeek = [:]
@@ -530,6 +533,7 @@ final class GameEngine: ObservableObject {
         weekOfMonth = saved.weekOfMonth
         turn = saved.turn
         cash = saved.cash
+        cashAtLastClose = saved.cashAtLastClose
         debt = saved.debt
         companyValue = saved.companyValue
         districts = saved.districts
@@ -801,7 +805,7 @@ final class GameEngine: ObservableObject {
             let months = monthlyReports.prefix(GameTuning.Guide.profitableMonths)
             return careerStatistics.completedMilestones.contains(.salesFoundation)
                 && months.count == GameTuning.Guide.profitableMonths
-                && months.allSatisfy { $0.operatingProfit > 0 }
+                && months.allSatisfy { $0.ordinaryProfit > 0 }
         }
     }
 
@@ -888,7 +892,7 @@ final class GameEngine: ObservableObject {
     func save() {
         refreshGuideProgress()
         guard persistenceEnabled, !isAdvancingWeek else { return }
-        let snapshot = SaveData(mapID: CityMapDefinition.suihama.id, year: year, month: month, weekOfMonth: weekOfMonth, turn: turn, cash: cash, debt: debt, companyValue: companyValue, districts: districts, plots: plots, stores: stores, competitors: competitors, reports: reports, monthCloses: monthlyReports.map(MonthClose.init), purchaseCases: purchaseCases, customerCustomizationOrders: customerCustomizationOrders, buyerLeads: buyerLeads, cityEvents: cityEvents, auctionListings: auctionListings, bidReservations: bidReservations, auctionBidResults: auctionBidResults, networkAuctionListings: networkAuctionListings, networkAuctionBidReservations: networkAuctionBidReservations, networkAuctionBidResults: networkAuctionBidResults, procurementInstructions: procurementInstructions, competitorAuctionPurchases: competitorAuctionPurchases, inboundShipments: inboundShipments, auctionConsignments: auctionConsignments, pendingCustomerClaims: pendingCustomerClaims, finance: finance, unlockedFeatures: unlockedFeatures, regionalOperations: regionalOperations, intercityShipments: intercityShipments, nationalBrandStrength: nationalBrandStrength, gasolinePrice: gasolinePrice, nikkeiAverage: nikkeiAverage, classicMarketIndex: classicMarketIndex, marketDemandIndex: marketDemandIndex, economicState: economicState, economicHistory: economicHistory, scheduledEconomicEvents: scheduledEconomicEvents, activeEconomicEvents: activeEconomicEvents, careerStatistics: careerStatistics, priceWarChallenges: priceWarChallenges, tutorialStep: tutorialStep, tutorialPlotID: tutorialPlotID, financialDistressWeeks: financialDistressWeeks, companyExpertise: companyExpertise, corporateOpportunities: corporateOpportunities, segmentMarkets: segmentMarkets, segmentTrends: segmentTrends, marketSignals: marketSignals, newspaperIssues: newspaperIssues, pendingVehicleTransactions: pendingVehicleTransactions, simulationSeed: simulationSeed, openSegmentWeek: openSegmentWeek, guide: guide, ownerWorkEffortUsed: ownerWorkEffortUsed)
+        let snapshot = SaveData(mapID: CityMapDefinition.suihama.id, year: year, month: month, weekOfMonth: weekOfMonth, turn: turn, cash: cash, cashAtLastClose: cashAtLastClose, debt: debt, companyValue: companyValue, districts: districts, plots: plots, stores: stores, competitors: competitors, reports: reports, monthCloses: monthlyReports.map(MonthClose.init), purchaseCases: purchaseCases, customerCustomizationOrders: customerCustomizationOrders, buyerLeads: buyerLeads, cityEvents: cityEvents, auctionListings: auctionListings, bidReservations: bidReservations, auctionBidResults: auctionBidResults, networkAuctionListings: networkAuctionListings, networkAuctionBidReservations: networkAuctionBidReservations, networkAuctionBidResults: networkAuctionBidResults, procurementInstructions: procurementInstructions, competitorAuctionPurchases: competitorAuctionPurchases, inboundShipments: inboundShipments, auctionConsignments: auctionConsignments, pendingCustomerClaims: pendingCustomerClaims, finance: finance, unlockedFeatures: unlockedFeatures, regionalOperations: regionalOperations, intercityShipments: intercityShipments, nationalBrandStrength: nationalBrandStrength, gasolinePrice: gasolinePrice, nikkeiAverage: nikkeiAverage, classicMarketIndex: classicMarketIndex, marketDemandIndex: marketDemandIndex, economicState: economicState, economicHistory: economicHistory, scheduledEconomicEvents: scheduledEconomicEvents, activeEconomicEvents: activeEconomicEvents, careerStatistics: careerStatistics, priceWarChallenges: priceWarChallenges, tutorialStep: tutorialStep, tutorialPlotID: tutorialPlotID, financialDistressWeeks: financialDistressWeeks, companyExpertise: companyExpertise, corporateOpportunities: corporateOpportunities, segmentMarkets: segmentMarkets, segmentTrends: segmentTrends, marketSignals: marketSignals, newspaperIssues: newspaperIssues, pendingVehicleTransactions: pendingVehicleTransactions, simulationSeed: simulationSeed, openSegmentWeek: openSegmentWeek, guide: guide, ownerWorkEffortUsed: ownerWorkEffortUsed)
         pendingSave = snapshot
         if !hasSaveData { hasSaveData = true }
         Self.enqueueSave(snapshot)

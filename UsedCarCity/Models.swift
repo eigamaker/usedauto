@@ -721,6 +721,7 @@ struct RegionalOperation: Identifiable, Codable, Hashable {
     var id: String { cityID }
     var networkStores: Int { franchiseStores + acquiredStores }
     var inventoryCount: Int { inventory.reduce(0) { $0 + $1.count } }
+    var monthlyFixedCosts: Int { officeLevel * 120 + franchiseStores * 72 + acquiredStores * 185 }
 
     init(cityID: String, officeLevel: Int = 1) {
         self.cityID = cityID
@@ -4287,7 +4288,34 @@ enum WeeklyReportCategory: String, CaseIterable, Identifiable {
     }
 }
 
-struct MonthlyReport: Identifiable, Codable, Hashable {
+/// 損益計算書の1期間分。`operatingProfit` は利息を引く前の、本業の利益。
+protocol ProfitStatement {
+    var revenue: Int { get }
+    var costOfSales: Int { get }
+    var personnel: Int { get }
+    /// `personnel` のうち、売れた分だけ払う販売の歩合。
+    var commission: Int { get }
+    var rent: Int { get }
+    var advertising: Int { get }
+    var depreciation: Int { get }
+    var fixedCosts: Int { get }
+    var interest: Int { get }
+    var customerClaims: Int { get }
+    var operatingProfit: Int { get }
+}
+
+extension ProfitStatement {
+    /// 売れた分だけ増える費用。
+    var variableCosts: Int { costOfSales + commission + customerClaims }
+    /// 売上から変動費を引いた、固定費の支払いに回せる額。
+    var contributionProfit: Int { revenue - variableCosts }
+    /// 1台も売れなくてもかかる費用。利息は含めない。
+    var totalFixedCosts: Int { personnel - commission + rent + advertising + fixedCosts + depreciation }
+    /// 営業利益から支払利息を引いた、会社全体の利益。
+    var ordinaryProfit: Int { operatingProfit - interest }
+}
+
+struct MonthlyReport: Identifiable, Codable, Hashable, ProfitStatement {
     let id: UUID
     let year: Int
     let month: Int
@@ -4297,6 +4325,7 @@ struct MonthlyReport: Identifiable, Codable, Hashable {
     let costOfSales: Int
     let grossProfit: Int
     let personnel: Int
+    let commission: Int
     let rent: Int
     let advertising: Int
     let depreciation: Int
@@ -4304,6 +4333,7 @@ struct MonthlyReport: Identifiable, Codable, Hashable {
     let interest: Int
     let customerClaims: Int
     let operatingProfit: Int
+    /// 前の週の締めから今週の締めまでの、現金残高の差。仕入れ、投資、借入も入る。
     let cashChange: Int
     /// 売上総利益のうち、固定客の車検・点検・修理で得た分。
     let serviceGrossProfit: Int
@@ -4330,7 +4360,7 @@ struct WeeklyReportComparison: Hashable {
     let averageInventoryWeeks: Double
 }
 
-struct MonthlyPLReport: Identifiable, Codable, Hashable {
+struct MonthlyPLReport: Identifiable, Codable, Hashable, ProfitStatement {
     let id: UUID
     let year: Int
     let month: Int
@@ -4340,6 +4370,7 @@ struct MonthlyPLReport: Identifiable, Codable, Hashable {
     let costOfSales: Int
     let grossProfit: Int
     let personnel: Int
+    let commission: Int
     let rent: Int
     let advertising: Int
     let depreciation: Int
@@ -4697,10 +4728,11 @@ enum PurchaseCaseOrigin: String, Codable, Hashable {
     }
 }
 
-struct FinanceSnapshot: Codable, Hashable {
+struct FinanceSnapshot: Codable, Hashable, ProfitStatement {
     var revenue: Int = 0
     var costOfSales: Int = 0
     var personnel: Int = 0
+    var commission: Int = 0
     var rent: Int = 0
     var advertising: Int = 0
     var depreciation: Int = 0
@@ -4727,9 +4759,13 @@ struct FourWeekForecast: Hashable {
     let operatingProfitLow: Int
     let operatingProfitHigh: Int
     /// 1台の粗利は車ごとに大きく違うので、粗利と利益の幅には台数の幅のほかに、その振れも入る。
-    /// `salesHigh` 台を平均の粗利で売ったときの粗利と、そのときの経費。損益分岐点の計算に使う。
+    /// `salesHigh` 台を平均の粗利で売ったときの粗利と歩合。損益分岐点の計算に使う。
     let grossProfitAtSalesHigh: Int
-    let expensesAtSalesHigh: Int
+    let commissionAtSalesHigh: Int
+    /// 売れても売れなくてもかかる費用。給料、賃料、広告費、維持費、減価償却。
+    let fixedCosts: Int
+    /// 会社全体の見通しだけに入る、4週間の利息。
+    let interest: Int
     /// 売れ残りを業者オークションへ出して失うと見込む額。利益から引いてある。
     let consignmentLoss: Int
     /// 仕入れ担当が、今の指示のまま4週間に仕入れると見込む台数。
@@ -4739,6 +4775,36 @@ struct FourWeekForecast: Hashable {
     let inventoryCapital: Int
     let estimatedInventoryMarketValue: Int
     let bottleneck: String
+
+    var expensesAtSalesHigh: Int { fixedCosts + consignmentLoss + commissionAtSalesHigh }
+    var ordinaryProfitLow: Int { operatingProfitLow - interest }
+    var ordinaryProfitHigh: Int { operatingProfitHigh - interest }
+    /// 営業利益が赤字にならない最少の台数。1台売っても粗利が残らない見込みなら nil。
+    var breakEvenUnits: Int? {
+        let contribution = grossProfitAtSalesHigh - commissionAtSalesHigh
+        guard contribution > 0 else { return nil }
+        let costs = max(0, fixedCosts + consignmentLoss - serviceGrossProfit)
+        return (costs * salesHigh + contribution - 1) / contribution
+    }
+}
+
+/// 打ち手を実行する前に、4週間の数字がどう変わるかを見るための仮の条件。会社の状態は変えない。
+struct ManagementScenario: Hashable {
+    /// 店ごとの月の広告費。書いていない店は今のまま。
+    var advertising: [UUID: Int] = [:]
+    var dismissedEmployees: Set<UUID> = []
+    var stopsStaffBuying = false
+    /// 正なら借入、負なら返済。
+    var borrowing = 0
+    /// 来店の増減。景気の変化を仮に当てはめる。
+    var visitChangePercent = 0
+
+    func applied(to store: Store) -> Store {
+        var changed = store
+        if let amount = advertising[store.id] { changed.advertising = amount }
+        changed.employees.removeAll { dismissedEmployees.contains($0.id) }
+        return changed
+    }
 }
 
 /// 改装できない理由。資金の不足は見積もり額と現金を比べて判断する。

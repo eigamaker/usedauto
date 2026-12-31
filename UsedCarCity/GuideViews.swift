@@ -671,8 +671,10 @@ struct GuideProfitLossLessonView: View {
     }
     private var operatingExpenses: Int {
         finance.personnel + finance.rent + finance.advertising + finance.fixedCosts
-            + finance.depreciation + finance.interest + finance.customerClaims
+            + finance.depreciation + finance.customerClaims
     }
+    /// 車検などの粗利は台数に入らないので、必要な台数は車の売買の分だけで割る。
+    private var figures: ManagementFigures? { month.map { ManagementFigures($0.weeklyReports) } }
 
     var body: some View {
         NavigationStack {
@@ -712,7 +714,7 @@ struct GuideProfitLossLessonView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("「PLは上から下へ、引き算で読みます。」")
                     .font(.subheadline.bold())
-                Text("売上高から仕入れ原価を引いて粗利。粗利から会社を回す費用を引いて営業利益。どこで利益が消えたのかを、この順番で追いかけます。")
+                Text("売上高から仕入れ原価を引いて粗利。粗利から会社を回す費用を引いて営業利益。最後に借入の利息を引いて経常利益。どこで利益が消えたのかを、この順番で追いかけます。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -724,7 +726,7 @@ struct GuideProfitLossLessonView: View {
 
     private var structureCard: some View {
         VStack(alignment: .leading, spacing: 11) {
-            SectionTitle(title: "PLの骨格", subtitle: "覚えるのはこの3段だけ")
+            SectionTitle(title: "PLの骨格", subtitle: "覚えるのはこの4つだけ")
             GuidePLStep(
                 order: 1,
                 title: "売上高 − 売上原価 ＝ 売上総利益（粗利）",
@@ -734,12 +736,18 @@ struct GuideProfitLossLessonView: View {
             GuidePLStep(
                 order: 2,
                 title: "粗利 − 販売管理費 ＝ 営業利益",
-                detail: "人件費・賃料・広告費・店舗固定費・減価償却・支払利息。台数が増えてもここが重いと黒字になりません。",
+                detail: "人件費・賃料・広告費・店舗固定費・減価償却。売れない月も出ていく固定費が多いので、ここが重いと不況に弱くなります。",
                 color: GameTheme.orange
             )
             GuidePLStep(
                 order: 3,
-                title: "営業利益 ≠ 現金",
+                title: "営業利益 − 支払利息 ＝ 経常利益",
+                detail: "営業利益は本業の稼ぎ、経常利益は借入の負担まで引いた会社の稼ぎ。借りすぎや金利の上昇は、ここに出ます。",
+                color: GameTheme.goldDark
+            )
+            GuidePLStep(
+                order: 4,
+                title: "利益 ≠ 現金",
                 detail: "在庫の仕入れは費用ではなく資産の入れ替えです。黒字でも仕入れすぎれば現金は減ります。",
                 color: GameTheme.navy
             )
@@ -758,7 +766,6 @@ struct GuideProfitLossLessonView: View {
             GuidePLRow(title: "広告費", value: -finance.advertising, note: "自店が選ばれる確率を上げる投資", negative: true)
             GuidePLRow(title: "店舗・設備固定費", value: -finance.fixedCosts, note: "設備の維持費", negative: true)
             GuidePLRow(title: "減価償却", value: -finance.depreciation, note: "建物・設備の価値の目減り", negative: true)
-            GuidePLRow(title: "支払利息", value: -finance.interest, note: "借入金にかかる金利", negative: true)
             if finance.customerClaims > 0 {
                 GuidePLRow(title: "販売後補償", value: -finance.customerClaims, note: "納車後の不具合対応", negative: true)
             }
@@ -769,6 +776,9 @@ struct GuideProfitLossLessonView: View {
                 total: true,
                 negative: finance.operatingProfit < 0
             )
+            GuidePLRow(title: "支払利息", value: -finance.interest, note: "借入金にかかる金利", negative: true)
+            GuidePLRow(title: "経常利益", value: finance.ordinaryProfit, note: "利息を払った後に残る利益",
+                       total: true, negative: finance.ordinaryProfit < 0)
         }
         .gameCard()
     }
@@ -778,17 +788,20 @@ struct GuideProfitLossLessonView: View {
         if let month {
             VStack(alignment: .leading, spacing: 9) {
                 SectionTitle(title: "何台売れば黒字か", subtitle: "\(month.month)月の数字で計算しています")
-                if month.sales > 0, grossProfit > 0 {
-                    let needed = (operatingExpenses * month.sales + grossProfit - 1) / grossProfit
+                if let figures, let needed = figures.breakEvenUnits {
+                    let perCar = (figures.contributionProfit - figures.serviceGrossProfit) / figures.sales
                     HStack {
-                        MetricView(title: "1か月の経費", value: operatingExpenses.currency)
-                        MetricView(title: "1台の粗利", value: (grossProfit / month.sales).currency)
+                        MetricView(title: "1か月の固定費", value: figures.totalFixedCosts.currency)
+                        MetricView(title: "1台の限界利益", value: perCar.currency)
                         MetricView(title: "必要な台数", value: "\(needed)台", tint: GameTheme.teal)
                     }
                     Text(month.sales >= needed
-                         ? "\(month.sales)台売れたので、経費を払えました。"
+                         ? "\(month.sales)台売れたので、固定費を払えました。"
                          : "\(month.sales)台では、あと\(needed - month.sales)台分の粗利が足りませんでした。")
                         .font(.subheadline.bold()).foregroundStyle(GameTheme.navy)
+                    Text("限界利益は、粗利から販売の歩合と補償を引いた、固定費の支払いに回せる額です。車検などの粗利があれば、先に固定費に充てています。")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else if let expected = game.expectedGrossProfitPerCar {
                     let needed = (operatingExpenses + expected - 1) / expected
                     HStack {

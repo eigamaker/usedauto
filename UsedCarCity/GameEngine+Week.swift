@@ -67,7 +67,7 @@ extension GameEngine {
         let isFirstTutorialMonth = tutorialStep == .runFirstMonth
         let wasPreparingToOpen = isPreparingToOpen
         let reportYear = year, reportMonth = month, reportWeek = weekOfMonth
-        var totalSales = 0, revenue = 0, costOfSales = 0, personnel = 0, rent = 0, ads = 0, depreciation = 0
+        var totalSales = 0, revenue = 0, costOfSales = 0, personnel = 0, commission = 0, rent = 0, ads = 0, depreciation = 0
         var revenueToCollect = 0
         var weeklyNegotiations = 0
         var weeklyTradeIns = 0
@@ -171,7 +171,7 @@ extension GameEngine {
             stores[index].pendingCustomizationCOGS = 0
             stores[index].pendingManualNegotiations = 0
             stores[index].pendingPurchaseNegotiations = 0
-            totalSales += sales; revenue += storeRevenue; costOfSales += storeCOGS; personnel += staffCost; rent += storeRent; ads += weeklyAdvertising; depreciation += storeDepreciation
+            totalSales += sales; revenue += storeRevenue; costOfSales += storeCOGS; personnel += staffCost; commission += automatic.commission; rent += storeRent; ads += weeklyAdvertising; depreciation += storeDepreciation
         }
 
         progressEmployeeCareers(notes: &notes)
@@ -186,13 +186,14 @@ extension GameEngine {
 
         let fixed = stores.filter(\.isOperational).reduce(0) { $0 + weeklyShare(ofMonthly: monthlyOverheadCost(for: $1)) }
         let interest = weeklyShare(ofMonthly: monthlyInterest(on: debt))
-        let operatingProfit = revenue - costOfSales - personnel - rent - ads - depreciation - fixed - interest - claimCosts
-        var cashChange = revenueToCollect - personnel - rent - ads - fixed - interest - claimCosts
-        cash += cashChange
+        let operatingProfit = revenue - costOfSales - personnel - rent - ads - depreciation - fixed - claimCosts
+        let ordinaryProfit = operatingProfit - interest
+        cash += revenueToCollect - personnel - rent - ads - fixed - interest - claimCosts
         finance = FinanceSnapshot(
             revenue: revenue,
             costOfSales: costOfSales,
             personnel: personnel,
+            commission: commission,
             rent: rent,
             advertising: ads,
             depreciation: depreciation,
@@ -204,7 +205,7 @@ extension GameEngine {
             buildingAssets: finance.buildingAssets,
             inventoryAssets: inventoryAssetValue(),
             debt: debt,
-            operatingCF: operatingProfit + depreciation,
+            operatingCF: ordinaryProfit + depreciation,
             investingCF: 0,
             financingCF: -interest
         )
@@ -236,12 +237,10 @@ extension GameEngine {
         generateCorporateOpportunities()
         unlockFinanceDetails(notes: &notes)
         recalculateAssets()
-        companyValue = assessedCompanyValue(latestProfit: operatingProfit)
-        recordCareerProgress(year: reportYear, sales: totalSales, revenue: revenue, operatingProfit: operatingProfit)
-        let cashBeforeMilestones = cash
+        companyValue = assessedCompanyValue(latestProfit: ordinaryProfit)
+        recordCareerProgress(year: reportYear, sales: totalSales, revenue: revenue, operatingProfit: operatingProfit, ordinaryProfit: ordinaryProfit)
         let achievedMilestones = evaluateMilestones(notes: &notes)
-        cashChange += cash - cashBeforeMilestones
-        companyValue = assessedCompanyValue(latestProfit: operatingProfit)
+        companyValue = assessedCompanyValue(latestProfit: ordinaryProfit)
         if cash < -GameTuning.StoreCosts.bankruptcyOverdraft {
             financialDistressWeeks += 1
             notes.append("資金危機\(financialDistressWeeks)/2週。融資余力\(max(0, borrowingLimit - debt).currency)、在庫売却、店舗固定費を確認してください")
@@ -257,8 +256,8 @@ extension GameEngine {
         else if wasPreparingToOpen { headline = "開店まであと\(openingWeeksRemaining)週間。仕入れと整備を進めましょう" }
         else if let milestone = achievedMilestones.first { headline = "目標達成：\(milestone.title)" }
         else if claimCosts > 0 { headline = "販売後クレームが発生。査定と告知体制を見直しましょう" }
-        else if operatingProfit > 100 { headline = "好調な一週間。次の仕入れを考えましょう" }
-        else if operatingProfit >= 0 { headline = "黒字を確保。店舗ごとの差を確認しましょう" }
+        else if ordinaryProfit > 100 { headline = "好調な一週間。次の仕入れを考えましょう" }
+        else if ordinaryProfit >= 0 { headline = "黒字を確保。店舗ごとの差を確認しましょう" }
         else { headline = "赤字です。原因を確認して手を打ちましょう" }
         if !wasPreparingToOpen, totalInventory < stores.count * 5 { notes.append("在庫が少なく、販売機会を逃す店舗があります") }
         let averageInventoryWeeks = averageInventoryWeeks()
@@ -280,6 +279,7 @@ extension GameEngine {
             costOfSales: costOfSales,
             grossProfit: revenue - costOfSales,
             personnel: personnel,
+            commission: commission,
             rent: rent,
             advertising: ads,
             depreciation: depreciation,
@@ -287,7 +287,7 @@ extension GameEngine {
             interest: interest,
             customerClaims: claimCosts,
             operatingProfit: operatingProfit,
-            cashChange: cashChange,
+            cashChange: cash - cashAtLastClose,
             serviceGrossProfit: serviceGrossProfit,
             averageInventoryWeeks: averageInventoryWeeks,
             headline: headline,
@@ -315,6 +315,7 @@ extension GameEngine {
             vehicleTransactions: vehicleTransactions
         )
         reports.insert(report, at: 0); lastReport = report
+        cashAtLastClose = cash
         pendingVehicleTransactions.removeAll()
         let newspaperIssue = makeMarketNewspaperIssue()
         newspaperIssues.insert(newspaperIssue, at: 0)
@@ -384,12 +385,12 @@ extension GameEngine {
         notes.append("PL・BS・CFの詳細が解放されました")
     }
 
-    private func recordCareerProgress(year: Int, sales: Int, revenue: Int, operatingProfit: Int) {
+    private func recordCareerProgress(year: Int, sales: Int, revenue: Int, operatingProfit: Int, ordinaryProfit: Int) {
         careerStatistics.totalSales += sales
         careerStatistics.totalRevenue += revenue
         careerStatistics.totalOperatingProfit += operatingProfit
         careerStatistics.bestWeeklySales = max(careerStatistics.bestWeeklySales, sales)
-        if operatingProfit > 0 {
+        if ordinaryProfit > 0 {
             careerStatistics.profitableWeeks += 1
         }
         careerStatistics.salesByYear[year, default: 0] += sales

@@ -109,7 +109,7 @@ final class GameEngineTests: XCTestCase {
         }
         return MonthlyReport(
             id: UUID(), year: 2_000, month: 1, week: 1, sales: sales, revenue: 0, costOfSales: 0, grossProfit: 0, personnel: 0,
-            rent: 0, advertising: 0, depreciation: 0, fixedCosts: 0, interest: 0, customerClaims: claims, operatingProfit: profit,
+            commission: 0, rent: 0, advertising: 0, depreciation: 0, fixedCosts: 0, interest: 0, customerClaims: claims, operatingProfit: profit,
             cashChange: 0, serviceGrossProfit: 0, averageInventoryWeeks: 0, headline: "", notes: [], procurement: [],
             storeResults: [StoreWeeklyResult(
                 storeID: store.id, storeName: store.name, sales: sales, revenue: 1, operatingProfit: 1, causes: []
@@ -3278,6 +3278,7 @@ final class GameEngineTests: XCTestCase {
         game.careerStatistics.salesByYear[game.year] = 24
         game.stores[0].pendingManualSales = 1
         let cashBefore = game.cash
+        game.cashAtLastClose = cashBefore
 
         game.advanceWeek()
 
@@ -4885,7 +4886,7 @@ final class GameEngineTests: XCTestCase {
                 return sum + game.weeklyShare(ofMonthly: monthly)
             }, monthly)
             let store = try XCTUnwrap(game.fourWeekForecast(for: game.stores[0].id))
-            XCTAssertEqual(store.operatingProfitHigh - game.companyFourWeekForecast.operatingProfitHigh, monthly)
+            XCTAssertEqual(store.ordinaryProfitHigh - game.companyFourWeekForecast.ordinaryProfitHigh, monthly)
         }
         XCTAssertGreaterThan(game.monthlyInterest(on: 500), 0)
 
