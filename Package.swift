@@ -34,6 +34,7 @@ let package = Package(
                 "GameEngine+Opening.swift",
                 "GameEngine+Measures.swift",
                 "GameEngine+Delegation.swift",
+                "GameEngine+Proposals.swift",
                 "GameEngine+Signboard.swift",
                 "GridMapModels.swift",
                 "Models.swift",

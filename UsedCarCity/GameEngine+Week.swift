@@ -289,6 +289,7 @@ extension GameEngine {
             notes.append("12週超の滞留在庫が\(agingInventory)台あります。値引き販売や在庫構成の見直しを検討しましょう")
         }
         let vehicleTransactions = pendingVehicleTransactions
+        progressProposals(soldThisWeek: vehicleTransactions, notes: &notes)
         let bulkUnits = vehicleTransactions.reduce(0) { total, record in
             guard case .sale(_, _, _, _, _, _, _, _, let count, let detail) = record,
                   detail.channel == VehicleSaleChannel.bulk else { return total }

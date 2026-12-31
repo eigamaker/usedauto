@@ -4846,11 +4846,24 @@ struct ManagementScenario: Hashable {
     var borrowing = 0
     /// 来店の増減。景気の変化を仮に当てはめる。
     var visitChangePercent = 0
+    /// 相場に対する売値の百分率。書いていない店は今のまま。
+    var prices: [UUID: Int] = [:]
+    /// 新しく雇う販売担当。接客は社員に任せる。
+    var hires: [UUID: StoreEmployee] = [:]
+    var addedStock: [UUID: [InventoryBatch]] = [:]
+    var policies: [UUID: StoreMarketPolicy] = [:]
 
     func applied(to store: Store) -> Store {
         var changed = store
         if let amount = advertising[store.id] { changed.advertising = amount }
         changed.employees.removeAll { dismissedEmployees.contains($0.id) }
+        if let percent = prices[store.id] { changed.priceIndex = Double(percent) / 100 }
+        if let person = hires[store.id] {
+            changed.employees.append(person)
+            changed.salesControlMode = .employee
+        }
+        if let cars = addedStock[store.id] { changed.inventory += cars }
+        if let policy = policies[store.id] { changed.marketPolicy = policy }
         return changed
     }
 }

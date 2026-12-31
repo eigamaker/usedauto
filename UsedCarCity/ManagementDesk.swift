@@ -30,6 +30,11 @@ struct ManagementDesk: View {
         return parts.joined(separator: " ・ ")
     }
 
+    private var proposalSummary: String {
+        let open = game.openProposals.count, running = game.runningProposals.count
+        return "届いている提案 \(open)件 ・ 結果待ち \(running)件"
+    }
+
     private var goalSummary: String {
         guard let next = game.milestoneStatuses.first(where: { !$0.isCompleted }) else { return "すべて達成しました" }
         return "次は\(next.id.title)（\(next.progressText)）"
@@ -42,6 +47,11 @@ struct ManagementDesk: View {
             NavigationLink { GoalsPage() } label: {
                 DeskLink(art: "MonthCelebrate", title: "目標", subtitle: goalSummary)
             }.buttonStyle(.gamePress)
+            if !game.proposals.isEmpty || game.stores.contains(where: { $0.staff > 0 }) {
+                NavigationLink { ProposalsPage() } label: {
+                    DeskLink(art: "WeekHandover", title: "社員からの提案", subtitle: proposalSummary)
+                }.buttonStyle(.gamePress)
+            }
             HStack(spacing: 5) {
                 ForEach(DeskPage.allCases) { page in
                     let selected = active == page

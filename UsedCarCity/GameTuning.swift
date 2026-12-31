@@ -511,6 +511,36 @@ enum GameTuning {
         static let minimumSalesRecord = 3
     }
 
+    /// 社員からの提案。
+    enum Proposals {
+        static let maximumPerStore = 2
+        static let maximumOpen = 5
+        /// 返事のない提案を引っ込めるまでの週数。
+        static let openWeeks = 4
+        /// 同じ店で、同じ種類の提案を続けない週数。
+        static let sameKindIntervalWeeks = 12
+        /// 採用してから、結果を見込みと比べるまでの週数。
+        static let observationWeeks = 8
+        static let keptResults = 60
+
+        /// 見込みのかたより。正なら強気。能力60の人は、担当と人柄を足した値の0.8倍になる。
+        static let roleLean = (sales: 0.18, procurement: 0.08, service: -0.08, manager: -0.10)
+        static let personalLean = 0.20
+        static let skillOffset = 1.4
+        /// 件数の見込みの幅。
+        static let minimumSpread = 0.15
+        static let maximumSpread = 0.40
+        /// 粗利の増減は件数より読みにくいので、かたよりも幅も大きい。
+        static let moneyLeanMultiplier = 2.0
+        static let moneySpread = 0.30
+
+        static let agedStockWeeks = 12
+        static let maximumClearance = 5
+        static let stockIncrease = 4
+        static let advertisingIncrease = 100
+        static let advertisingDecrease = 60
+    }
+
     enum StaffBuying {
         /// 仕入れに使わず手元に残す額。全店の月の支出の、何週分か。
         static let operatingReserveWeeks = 12

@@ -1089,7 +1089,11 @@ extension GameEngine {
     }
 
     func retailSales(weeks: Int) -> [RetailSale] {
-        reports.prefix(weeks).flatMap(\.vehicleTransactions).flatMap { record -> [RetailSale] in
+        retailSales(in: reports.prefix(weeks).flatMap(\.vehicleTransactions))
+    }
+
+    func retailSales(in records: [VehicleTransactionRecord]) -> [RetailSale] {
+        records.flatMap { record -> [RetailSale] in
             guard case .sale(_, _, let storeID, _, _, _, _, _, let count, let detail) = record,
                   !VehicleSaleChannel.awayFromDisplay.contains(detail.channel) else { return [] }
             let sale = RetailSale(

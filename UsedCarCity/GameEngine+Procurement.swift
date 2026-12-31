@@ -728,12 +728,17 @@ extension GameEngine {
         /// 看板の車種と、1車種あたりにそろえる台数。総合の店は空。
         var signboard: Set<VehicleCategory> = []
         var signboardTarget = 0
+        /// 社長が採用した提案で、決めた台数までそろえる車種。
+        var orders: [VehicleCategory: Int] = [:]
 
         func weight(category: VehicleCategory, retail: Int, cost: Int, units: Int = 1) -> Double {
             let held = stock[category, default: 0]
             let offers = budgets[category, default: []]
             let prospects = offers.filter { $0 * 110 / 100 >= retail }.count
-            if signboard.contains(category) { return signboardWeight(held: held, units: units, prospects: prospects, cost: cost, isAging: aging.contains(category)) }
+            if signboard.contains(category) || orders[category] != nil {
+                let goal = max(orders[category] ?? 0, signboard.contains(category) ? signboardTarget : 0)
+                return plannedWeight(goal: goal, held: held, units: units, prospects: prospects, cost: cost, isAging: aging.contains(category))
+            }
             let base = signboard.isEmpty ? GameTuning.StaffBuying.baseStockPerCategory : GameTuning.StaffBuying.otherStockPerCategory
             let target = base + min(GameTuning.StaffBuying.maximumExtraStockPerCategory, prospects)
             if held + units > target || (aging.contains(category) && held >= max(1, prospects)) { return 0 }
@@ -744,9 +749,9 @@ extension GameEngine {
             return ((1 - skill) * 0.4 + skill * fit) * (signboard.isEmpty ? 1 : GameTuning.StaffBuying.otherStockWeight)
         }
 
-        /// 看板の車は、今週の見込み客がいなくても、決めた台数まで先にそろえる。
-        private func signboardWeight(held: Int, units: Int, prospects: Int, cost: Int, isAging: Bool) -> Double {
-            let target = max(signboardTarget, min(prospects, GameTuning.StaffBuying.signboardStock))
+        /// 看板の車と、採用した提案の車は、今週の見込み客がいなくても、決めた台数まで先にそろえる。
+        private func plannedWeight(goal: Int, held: Int, units: Int, prospects: Int, cost: Int, isAging: Bool) -> Double {
+            let target = max(goal, min(prospects, GameTuning.StaffBuying.signboardStock))
             if held + units > target || (isAging && held >= max(target / 2, prospects)) { return 0 }
             let turnover = 1.3 + Double(min(2, prospects)) * 0.35 - 0.6 * Double(held) / Double(max(1, target))
             let affordable = min(1, GameTuning.StaffBuying.affordableUnitCost / Double(max(1, cost)))
@@ -758,7 +763,8 @@ extension GameEngine {
         var plan = BuyingPlan(
             skill: interpolatedEmployeeEffect(score: handler.procurementComposite, low: GameTuning.StaffBuying.stockJudgement.low, high: GameTuning.StaffBuying.stockJudgement.high),
             funds: automaticProcurementFunds,
-            signboard: store.marketPolicy.priorityCategories
+            signboard: store.marketPolicy.priorityCategories,
+            orders: stockOrders(at: store.id)
         )
         if !plan.signboard.isEmpty {
             let stock = min(Double(GameTuning.StaffBuying.signboardStock), Double(store.type.capacity) * GameTuning.StaffBuying.signboardCapacityShare)

@@ -65,9 +65,11 @@
 		A1C0DE000000000000000401 /* GameEngine+Measures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000402 /* GameEngine+Measures.swift */; };
 		A1C0DE000000000000000701 /* GameEngine+Signboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000702 /* GameEngine+Signboard.swift */; };
 		A1C0DE000000000000000801 /* GameEngine+Delegation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000802 /* GameEngine+Delegation.swift */; };
+		A1C0DE000000000000000A01 /* GameEngine+Proposals.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000A02 /* GameEngine+Proposals.swift */; };
 		A1C0DE000000000000000501 /* MeasuresView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000502 /* MeasuresView.swift */; };
 		A1C0DE000000000000000601 /* SignboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000602 /* SignboardView.swift */; };
 		A1C0DE000000000000000901 /* DelegationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000902 /* DelegationView.swift */; };
+		A1C0DE000000000000000B01 /* ProposalsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000B02 /* ProposalsView.swift */; };
 		C01DACAB305E7954E49CA4FA /* LongTermSimulationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BC34FACD26F52467A60837 /* LongTermSimulationTests.swift */; };
 		C12475F7972B43622615DBCE /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1FAE8B5F6C57CDB708261A /* Theme.swift */; };
 		D6A336DCFEE02987CA024ACC /* GameEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CBDC247994254299B87FD5B /* GameEngineTests.swift */; };
@@ -108,9 +110,11 @@
 		A1C0DE000000000000000402 /* GameEngine+Measures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Measures.swift"; sourceTree = "<group>"; };
 		A1C0DE000000000000000702 /* GameEngine+Signboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Signboard.swift"; sourceTree = "<group>"; };
 		A1C0DE000000000000000802 /* GameEngine+Delegation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Delegation.swift"; sourceTree = "<group>"; };
+		A1C0DE000000000000000A02 /* GameEngine+Proposals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameEngine+Proposals.swift"; sourceTree = "<group>"; };
 		A1C0DE000000000000000502 /* MeasuresView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeasuresView.swift; sourceTree = "<group>"; };
 		A1C0DE000000000000000602 /* SignboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignboardView.swift; sourceTree = "<group>"; };
 		A1C0DE000000000000000902 /* DelegationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelegationView.swift; sourceTree = "<group>"; };
+		A1C0DE000000000000000B02 /* ProposalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProposalsView.swift; sourceTree = "<group>"; };
 		0DDF85F1F83A9866196A31F9 /* SuihamaCityMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuihamaCityMap.swift; sourceTree = "<group>"; };
 		1CBDC247994254299B87FD5B /* GameEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameEngineTests.swift; sourceTree = "<group>"; };
 		1FA4CC3DEDC94DD77917EFE0 /* BuildStoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildStoreView.swift; sourceTree = "<group>"; };
@@ -256,9 +260,11 @@
 				A1C0DE000000000000000402 /* GameEngine+Measures.swift */,
 				A1C0DE000000000000000702 /* GameEngine+Signboard.swift */,
 				A1C0DE000000000000000802 /* GameEngine+Delegation.swift */,
+				A1C0DE000000000000000A02 /* GameEngine+Proposals.swift */,
 				A1C0DE000000000000000502 /* MeasuresView.swift */,
 				A1C0DE000000000000000602 /* SignboardView.swift */,
 				A1C0DE000000000000000902 /* DelegationView.swift */,
+				A1C0DE000000000000000B02 /* ProposalsView.swift */,
 				9818ABA4195147A46D2CA15C /* RootView.swift */,
 				7096782B05120F5807D91227 /* StoreCommandCenterView.swift */,
 				BA9B7D17B2D5B77BC11CDD5B /* StoreDioramaView.swift */,
@@ -426,9 +432,11 @@
 				A1C0DE000000000000000401 /* GameEngine+Measures.swift in Sources */,
 				A1C0DE000000000000000701 /* GameEngine+Signboard.swift in Sources */,
 				A1C0DE000000000000000801 /* GameEngine+Delegation.swift in Sources */,
+				A1C0DE000000000000000A01 /* GameEngine+Proposals.swift in Sources */,
 				A1C0DE000000000000000501 /* MeasuresView.swift in Sources */,
 				A1C0DE000000000000000601 /* SignboardView.swift in Sources */,
 				A1C0DE000000000000000901 /* DelegationView.swift in Sources */,
+				A1C0DE000000000000000B01 /* ProposalsView.swift in Sources */,
 				379C75F3E29895381B88D9E5 /* RootView.swift in Sources */,
 				F9E799A1E5129EEF6F13897A /* StoreCommandCenterView.swift in Sources */,
 				DFDBF363DD54CDA379F46FDB /* StoreDioramaView.swift in Sources */,
