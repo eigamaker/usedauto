@@ -105,11 +105,15 @@ struct SignboardPage: View {
                     SectionTitle(title: "看板を選ぶ", subtitle: "いつでも、何度でも替えられます")
                     Text("絞ると、その車を探す客が増え、ほかの客は減ります。流行や景気が逆に動くと、まとめて影響を受けます。")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    ForEach(Signboard.allCases) { row($0, store: store) }
+                    ForEach(Signboard.allCases) { board in
+                        row(board, store: store)
+                        if board == chosen { decision(board, store: store) }
+                    }
                 }.gameCard(padding: 14)
-                if let chosen { decision(chosen, store: store) }
-                Text("来店は、今の景気、競合、広告が続くとした計算です。約束ではありません。「そろえた場合」は、店頭の\(game.signboardComparisonStock(of: store))台のうち約7割を看板の車にした姿です。")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if store.isOperational {
+                    Text("来店は、今の景気、競合、広告が続くとした計算です。約束ではありません。「入れ替えた場合」は、店頭を\(game.signboardComparisonStock(of: store))台とし、約7割を看板の車、残りをほかの車種で均等にした姿です。今の在庫より減ることもあります。")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 IllustratedNote(art: "ShopBuilding", title: "店舗が見つかりません", notes: [])
             }
@@ -126,8 +130,13 @@ struct SignboardPage: View {
             customer = policy.targetPurpose
         }
         outlooks = Dictionary(uniqueKeysWithValues: Signboard.allCases.map { board in
-            (board, game.signboardOutlook(of: store, signboard: board, customer: board == chosen ? customer : board.customers[0]))
+            (board, game.signboardOutlook(of: store, signboard: board, customer: board == chosen ? customer : usualCustomer(of: board, at: store)))
         })
+    }
+
+    /// 今の看板や、次の週からの看板なら、店が決めているお客様。ほかの看板は標準のお客様。
+    private func usualCustomer(of board: Signboard, at store: Store) -> CustomerPurpose {
+        [store.pendingMarketPolicy, store.marketPolicy].compactMap { $0 }.first { $0.signboard == board }?.targetPurpose ?? board.customers[0]
     }
 
     private func row(_ board: Signboard, store: Store) -> some View {
@@ -135,8 +144,7 @@ struct SignboardPage: View {
         let shape = RoundedRectangle(cornerRadius: 12)
         return Button {
             chosen = board
-            let policy = store.pendingMarketPolicy ?? store.marketPolicy
-            customer = policy.signboard == board ? policy.targetPurpose : board.customers[0]
+            customer = usualCustomer(of: board, at: store)
             load()
         } label: {
             VStack(alignment: .leading, spacing: 5) {
@@ -152,7 +160,7 @@ struct SignboardPage: View {
                         : "この地区で探す人 \(Int((outlook.demandShare * 100).rounded()))%・店頭 \(game.signboardStock(of: store, categories: board.categories).units)台")
                         .font(.caption).foregroundStyle(.secondary)
                     if let now = outlook.visitsWithCurrentStock, let stocked = outlook.visitsWhenStocked {
-                        Text("週の来店  今の在庫 \(visits(now))・そろえた場合 \(visits(stocked))")
+                        Text("週の来店  今の在庫 \(visits(now))・入れ替えた場合 \(visits(stocked))")
                             .font(.caption.bold().monospacedDigit())
                     }
                 }
@@ -202,7 +210,7 @@ struct SignboardPage: View {
                     Button("やめる", role: .cancel) {}
                 } message: { Text("広告も、社員の仕入れも、この看板に合わせて動きます。今ある在庫はそのまま残ります。") }
             }
-        }.gameCard(padding: 14)
+        }.padding(.horizontal, 10).padding(.bottom, 12)
     }
 
     private func options(_ board: Signboard) -> [CustomerPurpose] {
