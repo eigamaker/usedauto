@@ -1761,7 +1761,7 @@ private struct StorePurchasePolicyEditor: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("キャンセル") { dismiss() }
+                    Button("キャンセル") { dismiss() }.foregroundStyle(.white)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
@@ -1771,7 +1771,7 @@ private struct StorePurchasePolicyEditor: View {
                         store.marketPolicy.acceptedConditions = conditions
                         game.updateStore(store)
                         dismiss()
-                    }
+                    }.foregroundStyle(.white)
                 }
             }
         }
@@ -2014,7 +2014,7 @@ private struct ProcurementInstructionEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("キャンセル") { dismiss() }
+                    Button("キャンセル") { dismiss() }.foregroundStyle(.white)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
@@ -2034,7 +2034,7 @@ private struct ProcurementInstructionEditor: View {
                             )
                         }
                         dismiss()
-                    }
+                    }.foregroundStyle(.white)
                 }
             }
         }

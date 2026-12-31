@@ -97,7 +97,7 @@ extension GameEngine {
         let sold = retailSales(weeks: 4).filter { $0.storeID == store.id }.count
         let target: Int
         let reason: String
-        if Double(aged) >= Double(count) * Rule.slowStockShare {
+        if aged >= Rule.slowStockMinimum, Double(aged) >= Double(count) * Rule.slowStockShare {
             target = max(store.managerMandate.priceFloorPercent, percent - Rule.priceStepPercent)
             guard target < percent else { return nil }
             reason = "\(Rule.slowStockWeeks)週を過ぎた車が\(aged)台"

@@ -500,6 +500,8 @@ enum GameTuning {
         /// この週数を過ぎた車が、店頭のこの割合を占めたら売値を下げる。
         static let slowStockWeeks = 8
         static let slowStockShare = 0.30
+        /// 1台だけの売れ残りでは、店の売値を動かさない。
+        static let slowStockMinimum = 2
         /// 4週で、並んでいる台数のこの割合が売れたら売値を上げる。
         static let fastSalesShare = 0.60
         static let advertisingStep = 40

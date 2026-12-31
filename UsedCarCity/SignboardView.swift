@@ -213,7 +213,7 @@ struct SignboardPage: View {
                         load()
                     }
                     Button("やめる", role: .cancel) {}
-                } message: { Text("広告も、社員の仕入れも、この看板に合わせて動きます。今ある在庫はそのまま残ります。") }
+                } message: { Text(keepsCurrent ? "来店も品ぞろえも、今の看板のまま続きます。" : "広告も、社員の仕入れも、この看板に合わせて動きます。今ある在庫はそのまま残ります。") }
             }
         }.padding(.horizontal, 10).padding(.bottom, 12)
     }
