@@ -168,7 +168,8 @@ struct AdvanceWeekButton: View {
 
     /// ガイドが「1週間進める」を案内している最中だけ、ボタンを目立たせます。
     private var highlightsAdvance: Bool {
-        [.weeklyReport, .bidResult, .openStore].contains(game.currentGuideLesson?.id) || game.tutorialStep == .runFirstMonth
+        guard let lesson = game.currentGuideLesson else { return game.tutorialStep == .runFirstMonth }
+        return [.weeklyReport, .bidResult, .openStore].contains(lesson.id)
     }
 
     var body: some View {

@@ -292,7 +292,7 @@ private struct WeekSummary: View {
                     }
                     .multilineTextAlignment(.leading).padding(.trailing,4).gameCard(padding: 8)
                 }.buttonStyle(.gamePress)
-            } else {
+            } else if !report.headline.hasPrefix("開店まで") {
                 NavigationLink(value: ResultPage.sales) {
                     HStack(spacing: 12) {
                         Image(decorative: "ActionSales").resizable().scaledToFill()
@@ -486,7 +486,7 @@ private struct TradeSlip: View {
                     MetricView(title: "想定粗利",value: purchase.expectedGrossProfit.currency,tint: purchase.expectedGrossProfit < 0 ? GameTheme.danger : profitInk)
                 }
                 if let arrival = purchase.arrivalTurn {
-                    Label("第\(arrival)週処理後に納入予定",systemImage: "truck.box.fill").font(.caption.bold())
+                    Label("第\(arrival)週の終わりに届く予定",systemImage: "truck.box.fill").font(.caption.bold())
                 }
             }
         }.gameCard(padding: 12)

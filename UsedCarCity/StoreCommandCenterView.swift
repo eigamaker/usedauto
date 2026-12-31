@@ -62,7 +62,7 @@ struct StoreCommandCenterView: View {
            let plot = game.plot(id: store.plotID) {
             VStack(spacing: 14) {
                 StoreSceneHeader(store: store, plot: plot) { panel = .details }
-                GuideInlineCard(showing: [.research, .firstBid, .bidResult, .stockUp, .openStore, .negotiate, .buying, .service, .agedStock, .advertising, .staffing])
+                GuideInlineCard(showing: [.research, .firstBid, .bidResult, .stockUp, .openStore, .negotiate, .buying, .service, .agedStock, .advertising, .staffing], perform: guideShortcut)
                 if store.isOperational {
                     operations(store)
                 } else if game.isPreparingToOpen {
@@ -222,6 +222,16 @@ struct StoreCommandCenterView: View {
             .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(GameTheme.panelLip.opacity(0.7)))
         }
         .buttonStyle(.gamePress)
+    }
+
+    /// 開店前の案内のうち、この画面の中で開けるもの。
+    private var guideShortcut: ((GuideAction) -> Void)? {
+        guard game.isPreparingToOpen else { return nil }
+        switch game.currentGuideLesson?.action {
+        case .openMarketSurvey: return { _ in showSurvey = true }
+        case .openStore(panel: .auction): return { _ in panel = .auction }
+        default: return nil
+        }
     }
 
     private func applyGuidePanelRequest() {

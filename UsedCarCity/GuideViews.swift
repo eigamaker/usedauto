@@ -281,6 +281,8 @@ struct GuideInlineCard: View {
     let showing: [GuideLessonID]
     /// してもらうことだけを1行で見せます。操作する場所が隠れないようにするためです。
     var isCompact = false
+    /// 渡すと、案内の行き先を開くボタンも出します。
+    var perform: ((GuideAction) -> Void)? = nil
 
     var body: some View {
         if let lesson = game.currentGuideLesson, isCompact, showing.contains(lesson.id) {
@@ -300,7 +302,7 @@ struct GuideInlineCard: View {
                     Spacer()
                 }
                 .padding(.bottom, 8)
-                GuideMessageBody(lesson: lesson, showsActionButton: false, perform: { _ in })
+                GuideMessageBody(lesson: lesson, showsActionButton: perform != nil, perform: perform ?? { _ in })
             }
             .padding(13)
             .background(GameTheme.mint.opacity(0.22))

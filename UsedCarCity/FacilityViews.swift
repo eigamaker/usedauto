@@ -595,7 +595,7 @@ private struct AuctionBidRow: View {
             }
             result(
                 accepted
-                    ? "上限\(maxPrice.currency)で入札しました。結果は次の週間処理で確定します"
+                    ? "上限\(maxPrice.currency)で入札しました。1週間進めると結果が出ます"
                     : "入庫枠を確保できません"
             )
         }
