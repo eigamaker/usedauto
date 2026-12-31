@@ -28,6 +28,9 @@ final class OwnerOperations {
     /// 売れる車があるのに、社長の工数が足りず対応できなかった客の数。週ごと。
     private(set) var waitingCustomers: [Int] = []
 
+    /// 看板の車種。先に仕入れる。空なら、どの車種も同じに扱う。
+    var focus: Set<VehicleCategory> = []
+
     init(game: GameEngine) { self.game = game }
 
     static func targetStock(for type: StoreType) -> Int {
@@ -171,7 +174,7 @@ final class OwnerOperations {
         for unit in store.inventory { stock[unit.category, default: 0] += unit.count }
         for unit in game.inboundShipments where unit.storeID == storeID { stock[unit.category, default: 0] += unit.count }
         let weights = Dictionary(uniqueKeysWithValues: VehicleCategory.allCases.map {
-            ($0, game.vehicleDemand($0, in: district) / Double(1 + stock[$0, default: 0]))
+            ($0, game.vehicleDemand($0, in: district) / Double(1 + stock[$0, default: 0]) * (focus.contains($0) ? 4 : 1))
         })
         return { category, profit in Double(profit) * (weights[category] ?? 1) }
     }
