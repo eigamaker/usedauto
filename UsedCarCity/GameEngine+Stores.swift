@@ -38,10 +38,10 @@ extension GameEngine {
         )
     }
 
-    /// 創業前でも空き区画なら計画に進めます。ガイドの有無で出店可否は変わりません。
+    /// 最初の店は空き地だけ。次の店は、最初の店が開店してから。ガイドの有無では変わりません。
     func canPlanStore(on plot: LandPlot) -> Bool {
-        if !stores.isEmpty { return true }
-        return isAvailable(plot.occupant) && plot.development == nil
+        if stores.isEmpty { return isFoundingLot(plot) }
+        return !isPreparingToOpen
     }
 
     func inventoryCount(modelID: String, storeID: UUID? = nil) -> Int {
@@ -110,10 +110,10 @@ extension GameEngine {
         facilities: Set<StoreFacility> = [],
         loanAmount: Int
     ) -> Bool {
-        // 1店舗目は創業店として即日開店します（案内の有無では変わりません）。
+        // 1店舗目は、店の広さに関係なく8週間の準備をしてから開店します（案内の有無では変わりません）。
         let isFoundingStore = stores.isEmpty
         let footprint = footprintPlots(startingAt: plot, type: type, mode: mode)
-        guard stores.count < 5,
+        guard stores.count < 5, !isPreparingToOpen,
               footprint.count == type.requiredGridCells,
               facilities.allSatisfy({ $0.minimumGridCells <= type.requiredGridCells }) else { return false }
         let total = totalBuildCost(for: footprint, type: type, mode: mode, facilities: facilities)
@@ -139,7 +139,7 @@ extension GameEngine {
             marketPolicy: marketPolicy,
             facilities: facilities,
             inventory: [],
-            openingMonthsRemaining: isFoundingStore ? nil : type.constructionMonths
+            openingMonthsRemaining: isFoundingStore ? GameTuning.Opening.preparationWeeks : type.constructionMonths
         )
         stores.append(store)
         for cell in footprint {
@@ -149,9 +149,9 @@ extension GameEngine {
         }
         synchronizeParcelUse(for: store)
         if isFoundingStore {
-            tutorialStep = .purchaseInventory
-            generateWeeklyCustomerLeads(forceTutorialStoreID: store.id)
-            recordCityEvent(CityEvent(turn: turn, kind: .storeGrowth, title: "創業店がオープン", detail: "既存建物を解体し、\(store.plotIDs.count)セルを使った\(store.name)が営業を開始しました", district: plot.district, plotID: plot.id))
+            tutorialStep = .prepareOpening
+            stores[0].advisedCategories = recommendedOpeningCategories(for: stores[0])
+            recordCityEvent(CityEvent(turn: turn, kind: .storeGrowth, title: "創業店の建設を開始", detail: "\(store.name)の開店は\(GameTuning.Opening.preparationWeeks)週間後です", district: plot.district, plotID: plot.id))
         }
         recalculateAssets()
         assertGridOccupancyIntegrity()
@@ -446,7 +446,8 @@ extension GameEngine {
 
     func progressStoreProjects(notes: inout [String]) {
         for index in stores.indices {
-            if let remaining = stores[index].openingMonthsRemaining {
+            // 創業店の準備は、週の最後に `progressOpeningPreparation` で進める。
+            if !isPreparingToOpen, let remaining = stores[index].openingMonthsRemaining {
                 let next = remaining - 1
                 if next <= 0 {
                     stores[index].openingMonthsRemaining = nil

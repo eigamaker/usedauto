@@ -268,7 +268,7 @@ enum GameTuning {
     }
 
     enum StoreCosts {
-        /// 開始時の現金と借入。創業店を建てても仕入れの資金が残る額なので、建設費を変えるときは合わせて見直す。
+        /// 開始時の現金と借入。創業店を建てても、開店までの仕入れの資金が残る額なので、建設費を変えるときは合わせて見直す。
         static let startingCash = 7_700
         static let startingDebt = 3_000
         /// 現金がこの額より大きく不足する週が2週続くと倒産する。
@@ -476,6 +476,23 @@ enum GameTuning {
         static let maximumExtraStockPerCategory = 2
         /// この金額より高い車は、資金を寝かせる分だけ優先度を下げる。
         static let affordableUnitCost = 280.0
+    }
+
+    /// 創業店の契約から開店まで。
+    enum Opening {
+        /// 契約から開店までの週数。店の広さに関係なく同じ。
+        static let preparationWeeks = 8
+        /// 開店までにそろえる台数の目安。6台より少ないと、週報の「在庫不足」に当たる。
+        static let stockTarget = 6
+        /// 秘書が勧める車種の数と、週ごとに勧める出品の数。
+        static let focusCategories = 2
+        static let auctionPicks = 3
+        /// 近くの競合が置いている車種を、勧める順番でどれだけ下げるか。
+        static let rivalStockDiscount = 0.7
+        /// 開店後の費用として、手元に残すよう勧める月数。
+        static let reserveMonths = 3
+        /// 入札した車が開店に間に合う、残り週数の下限。落札に1週、入庫に1週かかる。
+        static let lastBidWeeks = 2
     }
 
     /// 場面が来た時だけ出すガイドの条件。

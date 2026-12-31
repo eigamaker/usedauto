@@ -60,6 +60,7 @@ extension GameEngine {
             .map { $0.reduce(0) { $0 + $1.averageCost } }
     }
 
+    /// 卸値でその場で仕入れる。画面からは使わず、デモとテストの準備だけが使う。
     func buyInventory(category: VehicleCategory, count: Int, storeID: UUID) -> Bool {
         guard count > 0,
               let index = stores.firstIndex(where: { $0.id == storeID }),
@@ -94,12 +95,6 @@ extension GameEngine {
         ))
         stores[index].expertise.add(category: category, purpose: stores[index].marketPolicy.targetPurpose, source: .auction, points: 1)
         companyExpertise.add(category: category, purpose: stores[index].marketPolicy.targetPurpose, source: .auction, points: 1)
-        if tutorialStep == .purchaseInventory {
-            if turn == 0, let first = inventory.first {
-                ensureOpeningBuyer(for: first, storeIndex: index)
-            }
-            tutorialStep = .runFirstMonth
-        }
         recalculateAssets()
         save()
         return true

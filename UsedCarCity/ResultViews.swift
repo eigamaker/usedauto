@@ -17,6 +17,7 @@ extension MonthlyReport {
 
     fileprivate var message: String {
         if headline.hasPrefix("資金危機") || headline.hasPrefix("目標達成") || customerClaims > 0 { return headline }
+        if headline.hasPrefix("開店") { return headline }
         if sales == 0 {
             if salesSummary.missedBuyers > 0 { return "成約のない週でした。見送ったお客様の希望に合う車を探してみましょう。" }
             return "静かな一週間でした。お店の品ぞろえと広告を見直してみましょう。"
@@ -291,7 +292,7 @@ private struct WeekSummary: View {
                     }
                     .multilineTextAlignment(.leading).padding(.trailing,4).gameCard(padding: 8)
                 }.buttonStyle(.gamePress)
-            } else {
+            } else if !report.headline.hasPrefix("開店まで") {
                 NavigationLink(value: ResultPage.sales) {
                     HStack(spacing: 12) {
                         Image(decorative: "ActionSales").resizable().scaledToFill()
@@ -485,7 +486,7 @@ private struct TradeSlip: View {
                     MetricView(title: "想定粗利",value: purchase.expectedGrossProfit.currency,tint: purchase.expectedGrossProfit < 0 ? GameTheme.danger : profitInk)
                 }
                 if let arrival = purchase.arrivalTurn {
-                    Label("第\(arrival)週処理後に納入予定",systemImage: "truck.box.fill").font(.caption.bold())
+                    Label("第\(arrival)週の終わりに届く予定",systemImage: "truck.box.fill").font(.caption.bold())
                 }
             }
         }.gameCard(padding: 12)

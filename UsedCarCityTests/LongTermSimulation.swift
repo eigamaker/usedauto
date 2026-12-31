@@ -617,7 +617,8 @@ final class LongTermSimulationRunner {
         hiresStaff: Bool = true,
         isEligible: (LandPlot) -> Bool = { _ in true }
     ) -> Bool {
-        let candidates = ([game.recommendedFoundingPlot].compactMap { $0 } + game.foundingCandidatePlots)
+        let selection = game.anyLotFoundingSelection
+        let candidates = [selection.recommended].compactMap { $0 } + selection.candidates
         let foundingStoreType = storeType ?? businessType?.storeType ?? .standard
         guard let plot = candidates.first(where: {
             game.footprintPlots(startingAt: $0, type: foundingStoreType, mode: .lease).count
@@ -651,8 +652,7 @@ final class LongTermSimulationRunner {
         let loan = min(availableBorrowing, extraLoan ?? desiredLoan)
         guard game.cash + loan >= buildCost else { return false }
 
-        game.selectFoundingPlot(plot.id)
-        guard game.buildStore(
+        guard game.buildOpenedStore(
             on: plot,
             type: foundingStoreType,
             mode: .lease,
@@ -662,7 +662,7 @@ final class LongTermSimulationRunner {
         ), let storeID = game.stores.first?.id else { return false }
 
         for category in categories {
-            _ = game.buyInventory(category: category, count: 2, storeID: storeID)
+            _ = game.buyOpeningInventory(category: category, count: 2, storeID: storeID)
         }
         game.completeTutorial()
         if hiresStaff {

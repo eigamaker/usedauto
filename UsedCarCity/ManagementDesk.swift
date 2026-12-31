@@ -189,7 +189,7 @@ struct DeskLink: View {
 private struct BeforeOpeningNote: View {
     var body: some View {
         IllustratedNote(art: "DetailEstate", title: "まだ店がありません",
-                        notes: ["地図の「創業候補」の札から区画を選ぶと、店を開けます。"])
+                        notes: ["地図の「創業候補」の札から空き地を選ぶと、開店の準備を始められます。"])
     }
 }
 

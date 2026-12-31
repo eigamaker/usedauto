@@ -26,7 +26,7 @@ struct AuctionSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    GuideInlineCard(showing: [.buying])
+                    GuideInlineCard(showing: [.firstBid, .bidResult, .stockUp, .buying])
                     AuctionContent()
                 }.padding(15)
             }
@@ -228,6 +228,9 @@ struct AuctionContent: View {
                 }
                 .gameCard()
             }
+            if game.isPreparingToOpen, let store = selectedStore {
+                openingPicks(for: store, estimates: estimates)
+            }
             VStack(alignment: .leading, spacing: 11) {
                 HStack {
                     SectionTitle(title: "出品車両")
@@ -293,7 +296,7 @@ struct AuctionContent: View {
                     }
                 }.gameCard()
             }
-            if let store = selectedStore {
+            if let store = selectedStore, store.isOperational {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionTitle(title: "自社在庫を出品", subtitle: "手取りは手数料を引いた目安です。検査で金額が変わることがあります。流札した車は店に戻ります。")
                     ForEach(store.inventory.filter { $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }) { batch in
@@ -362,6 +365,32 @@ struct AuctionContent: View {
         }
         .onAppear { if selectedStoreID == nil { selectedStoreID = game.stores.first?.id } }
         .alert("仕入れ・出品", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK") { message = nil } } message: { Text(message ?? "") }
+    }
+
+    /// 開店前に、秘書が選んだ今週の車。
+    @ViewBuilder private func openingPicks(for store: Store, estimates: AuctionEstimates) -> some View {
+        let picks = game.openingAuctionPicks(for: store) { estimates.estimate(for: $0).chance(at: $0.marketPrice) }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                GuideAvatarView(expression: .point, size: 44).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("ナオのおすすめ").font(.subheadline.weight(.heavy))
+                    Text(picks.isEmpty
+                         ? "今週は、\(store.advisedCategoryNames)に粗利の残る車がありません。来週の出品を待ちましょう。"
+                         : "\(store.advisedCategoryNames)から、粗利が残り、落札しやすい車を選びました。上限は落札相場に合わせてあります。")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if game.openingWeeksRemaining < GameTuning.Opening.lastBidWeeks {
+                Label("今週入札した車が届くのは、開店の翌週です。", systemImage: "clock.fill")
+                    .font(.caption.bold()).foregroundStyle(GameTheme.orange)
+            }
+            ForEach(picks) { listing in
+                Divider()
+                AuctionBidRow(listing: listing, storeID: store.id, estimate: estimates.estimate(for: listing)) { message = $0 }
+            }
+        }
+        .gameCard()
     }
 
     private func auctionFilterLabel(_ text: String, icon: String, active: Bool) -> some View {
@@ -560,10 +589,13 @@ private struct AuctionBidRow: View {
         let workEffort = game.transactionWorkEffort(for: listing.category)
         return Button(reserved ? "入札額を変更" : "この上限で入札（\(workEffort)工数）") {
             let accepted = game.reserveBid(listingID: listing.id, storeID: storeID, maxPrice: maxPrice)
-            if accepted { game.recordGuide(.buying) }
+            if accepted {
+                game.recordGuide(.firstBid)
+                game.recordGuide(.buying)
+            }
             result(
                 accepted
-                    ? "上限\(maxPrice.currency)で入札しました。結果は次の週間処理で確定します"
+                    ? "上限\(maxPrice.currency)で入札しました。1週間進めると結果が出ます"
                     : "入庫枠を確保できません"
             )
         }

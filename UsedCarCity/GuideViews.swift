@@ -281,6 +281,8 @@ struct GuideInlineCard: View {
     let showing: [GuideLessonID]
     /// してもらうことだけを1行で見せます。操作する場所が隠れないようにするためです。
     var isCompact = false
+    /// 渡すと、案内の行き先を開くボタンも出します。
+    var perform: ((GuideAction) -> Void)? = nil
 
     var body: some View {
         if let lesson = game.currentGuideLesson, isCompact, showing.contains(lesson.id) {
@@ -300,7 +302,7 @@ struct GuideInlineCard: View {
                     Spacer()
                 }
                 .padding(.bottom, 8)
-                GuideMessageBody(lesson: lesson, showsActionButton: false, perform: { _ in })
+                GuideMessageBody(lesson: lesson, showsActionButton: perform != nil, perform: perform ?? { _ in })
             }
             .padding(13)
             .background(GameTheme.mint.opacity(0.22))
@@ -457,9 +459,9 @@ struct GuideIntroView: View {
                     .padding(.top, 30)
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("「はじめまして。中古車店の立ち上げを担当する、翠浜商工会の浜岡です。」")
+                        Text("「はじめまして。社長の秘書になりました、浜岡です。」")
                             .font(.callout.weight(.medium))
-                        Text("「最初の1か月は、仕入れ、整備、販売、週報を一緒に練習しましょう。人を雇う話や店を広げる話は、その時が来たらお伝えします。」")
+                        Text("「開店までの8週間は、周りの調査とオークションの仕入れに同行します。開店したら、販売、整備、週報を一緒に練習しましょう。人を雇う話や店を広げる話は、その時が来たらお伝えします。」")
                             .font(.callout.weight(.medium))
                     }
                     .foregroundStyle(GameTheme.ink)
@@ -627,7 +629,7 @@ struct GuideSettingsSection: View {
     }
 }
 
-/// 12回の案内を、進み具合に関係なく読み返す一覧。
+/// 全部の案内を、進み具合に関係なく読み返す一覧。
 private struct GuideArchiveView: View {
     var body: some View {
         List {

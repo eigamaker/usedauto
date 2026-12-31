@@ -54,7 +54,7 @@ extension GameEngine {
         buyerLeads.filter { $0.storeID == storeID }
     }
 
-    // 最初の仕入れで商談を試せるようにする。成否は通常の価格・車両条件で判定する。
+    // 開店した週に商談を試せるようにする。成否は通常の価格・車両条件で判定する。
     func ensureOpeningBuyer(for first: InventoryBatch, storeIndex: Int) {
         let store = stores[storeIndex]
         guard let district = plot(id: store.plotID)?.district else { return }
@@ -2050,7 +2050,7 @@ extension GameEngine {
     }
 
     /// 来店客が希望する車種の割合。合計は1とは限らない。
-    private func leadCategoryWeights(in kind: DistrictKind) -> [(VehicleCategory, Double)] {
+    func leadCategoryWeights(in kind: DistrictKind) -> [(VehicleCategory, Double)] {
         guard let district = districts.first(where: { $0.kind == kind }) else { return [(.compact, 1)] }
         return VehicleCategory.allCases.map { category -> (VehicleCategory, Double) in
             let demand = district.demands[category] ?? 0.42

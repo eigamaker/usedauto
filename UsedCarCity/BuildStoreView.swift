@@ -47,10 +47,16 @@ private struct StorePlanEditor: View {
     @State private var foundingBuildCompleted = false
 
     private var footprint: [LandPlot] { plans[mode, type] }
+    private var isFounding: Bool { game.stores.isEmpty || foundingBuildCompleted }
+    /// 最初の店は、使う区画がすべて空き地になる広さだけ。
     private var availableTypes: [StoreType] {
         StorePlans.types.filter {
-            plans[mode, $0].count == $0.requiredGridCells
+            let cells = plans[mode, $0]
+            return cells.count == $0.requiredGridCells && (!isFounding || cells.allSatisfy(game.isFoundingLot))
         }
+    }
+    private func constructionWeeks(of type: StoreType) -> Int {
+        isFounding ? GameTuning.Opening.preparationWeeks : type.constructionMonths
     }
     private var landCost: Int { landCost(for: mode) }
     /// 選択中かどうかに関わらず、その取得方法を選んだ場合の土地費用。
@@ -106,13 +112,13 @@ private struct StorePlanEditor: View {
             .navigationTitle("出店計画")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
-            .alert(foundingBuildCompleted ? "創業店がオープンしました" : "新店舗の建設を開始しました", isPresented: $completed) {
+            .alert(foundingBuildCompleted ? "開店の準備を始めました" : "新店舗の建設を開始しました", isPresented: $completed) {
                 Button(foundingBuildCompleted ? "店舗を開く" : "閉じる") { dismiss() }
             } message: {
                 if foundingBuildCompleted {
-                    Text("既存建物を解体し、\(footprintDescription)に\(type.name)を開業しました。在庫はまだ0台です。")
+                    Text("\(type.name)の開店は\(GameTuning.Opening.preparationWeeks)週間後です。それまでに、オークションで売る車を仕入れましょう。")
                 } else {
-                    Text("\(footprintDescription)の既存建物を解体し、\(type.name)を着工しました。完成まで\(type.constructionMonths)週間です。")
+                    Text("\(footprintDescription)に\(type.name)を着工しました。完成まで\(type.constructionMonths)週間です。")
                 }
             }
             .onAppear {
@@ -131,11 +137,11 @@ private struct StorePlanEditor: View {
 
     private var acquisitionSection: some View {
         VStack(spacing: 12) {
-            SectionTitle(title: "物件取得と解体")
+            SectionTitle(title: demolitionCost > 0 ? "物件取得と解体" : "土地の契約")
             HStack(spacing: 10) {
                 Image(systemName: plot.structure.icon).foregroundStyle(plot.district.color)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("現在：\(structureText)").font(.subheadline.bold())
+                    Text("現在：\(plot.currentUse.isVacant ? "空き地" : structureText)").font(.subheadline.bold())
                     Text("\(type.name)は\(footprintDescription)を使用します").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -143,8 +149,10 @@ private struct StorePlanEditor: View {
             .gameCard()
             ChoiceCard(title: "借地", subtitle: "\(footprintDescription)分の保証金 \(landCost(for: .lease).currency)・建替え可能", icon: "key.fill", selected: mode == .lease) { mode = .lease }
             ChoiceCard(title: "購入", subtitle: "\(footprintDescription)合計 \(landCost(for: .purchase).currency)・土地を資産保有", icon: "building.columns.fill", selected: mode == .purchase) { mode = .purchase }
-            Label("解体費 \(demolitionCost.currency) は初期投資に含まれます", systemImage: "hammer.fill")
-                .font(.subheadline.bold()).foregroundStyle(GameTheme.orange)
+            if demolitionCost > 0 {
+                Label("解体費 \(demolitionCost.currency) は初期投資に含まれます", systemImage: "hammer.fill")
+                    .font(.subheadline.bold()).foregroundStyle(GameTheme.orange)
+            }
             Text(mode == .purchase ? "多額の現金を使いますが、土地を資産として保有し融資枠を広げられます。" : "初期資金を守りながら出店でき、撤退もしやすい一方、毎月の賃料が利益を圧迫します。")
                 .font(.subheadline).foregroundStyle(.secondary).gameCard()
         }
@@ -152,7 +160,7 @@ private struct StorePlanEditor: View {
 
     private var storeTypeSection: some View {
         VStack(spacing: 10) {
-            SectionTitle(title: "店舗の広さ")
+            SectionTitle(title: "店舗の広さ", subtitle: isFounding && availableTypes == [.small] ? "この空き地は1区画です。開店した後に、隣の区画へ広げられます" : nil)
             ForEach(availableTypes) { item in
                 Button { type = item } label: {
                     HStack(spacing: 11) {
@@ -162,7 +170,7 @@ private struct StorePlanEditor: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).font(.headline.weight(.heavy))
                             Text("\(footprintDescription(for: item))・展示\(item.capacity)台")
-                            Text("\(item.buildCost.currency)・工期\(item.constructionMonths)週間")
+                            Text("\(item.buildCost.currency)・\(isFounding ? "開店まで" : "工期")\(constructionWeeks(of: item))週間")
                         }.font(.caption.bold()).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         Image(systemName: type == item ? "checkmark.circle.fill" : "circle")

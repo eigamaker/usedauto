@@ -36,13 +36,15 @@ extension GameEngine {
 
     func beginWeeklyPresentationSequence(
         includesWeeklyReport: Bool,
-        includesMonthlyPL: Bool
+        includesMonthlyPL: Bool,
+        isOpeningDay: Bool = false
     ) {
-        var stages: [WeeklyPresentationStage] = []
+        // 開店した週は、準備中の週報の代わりに開店の画面を出す。
+        var stages: [WeeklyPresentationStage] = isOpeningDay ? [.opening] : []
         if newspaperIssues.first?.isBreaking == true {
             stages.append(.newspaper)
         }
-        if includesWeeklyReport { stages.append(.weeklyReport) }
+        if includesWeeklyReport, !isOpeningDay { stages.append(.weeklyReport) }
         if includesMonthlyPL { stages.append(.monthlyPL) }
         // 新しい週の市況は、自動週次レポート設定に関係なく必ず知らせる。
         if newspaperIssues.first?.isBreaking != true {
@@ -63,6 +65,7 @@ extension GameEngine {
         }
         // ガイドは助言のみで、週の進行や画面操作を禁止しません。
         let isFirstTutorialMonth = tutorialStep == .runFirstMonth
+        let wasPreparingToOpen = isPreparingToOpen
         let reportYear = year, reportMonth = month, reportWeek = weekOfMonth
         var totalSales = 0, revenue = 0, costOfSales = 0, personnel = 0, rent = 0, ads = 0, depreciation = 0
         var revenueToCollect = 0
@@ -226,7 +229,8 @@ extension GameEngine {
         }
         applyPendingMarketPolicies()
         updateSpecialtyCertifications(notes: &notes)
-        generateWeeklyCustomerLeads()
+        let didOpen = progressOpeningPreparation(notes: &notes)
+        if didOpen { welcomeFirstCustomers() } else { generateWeeklyCustomerLeads() }
         generateAuctionListings()
         generateNetworkAuctionListings()
         generateCorporateOpportunities()
@@ -249,12 +253,14 @@ extension GameEngine {
         }
         let headline: String
         if financialDistressWeeks > 0 { headline = "資金危機です。次週までに資金繰りを立て直してください" }
+        else if didOpen { headline = "開店の日を迎えました。最初のお客様をお迎えしましょう" }
+        else if wasPreparingToOpen { headline = "開店まであと\(openingWeeksRemaining)週間。仕入れと整備を進めましょう" }
         else if let milestone = achievedMilestones.first { headline = "目標達成：\(milestone.title)" }
         else if claimCosts > 0 { headline = "販売後クレームが発生。査定と告知体制を見直しましょう" }
         else if operatingProfit > 100 { headline = "好調な一週間。次の仕入れを考えましょう" }
         else if operatingProfit >= 0 { headline = "黒字を確保。店舗ごとの差を確認しましょう" }
         else { headline = "赤字です。原因を確認して手を打ちましょう" }
-        if totalInventory < stores.count * 5 { notes.append("在庫が少なく、販売機会を逃す店舗があります") }
+        if !wasPreparingToOpen, totalInventory < stores.count * 5 { notes.append("在庫が少なく、販売機会を逃す店舗があります") }
         let averageInventoryWeeks = averageInventoryWeeks()
         let agingInventory = stores.flatMap(\.inventory).reduce(0) { total, batch in
             total + (inventoryAgeWeeks(for: batch) > 12 ? batch.count : 0)
@@ -321,15 +327,15 @@ extension GameEngine {
             monthlyReports.insert(completedMonth, at: 0)
             lastMonthlyReport = completedMonth
         }
-        if isFirstTutorialMonth || (tutorialStep != nil && tutorialStep != .completed && !stores.isEmpty) {
-            tutorialStep = .completed
-        }
+        if isFirstTutorialMonth { tutorialStep = .completed }
         let automaticallyShowReport = persistenceEnabled
             ? UserDefaults.standard.object(forKey: "settings.autoShowWeeklyReport") as? Bool ?? true
             : false
         beginWeeklyPresentationSequence(
             includesWeeklyReport: automaticallyShowReport,
-            includesMonthlyPL: automaticallyShowReport && reportWeek == 4
+            // 開店前の月は利息しか動かないので、月の損益は出さない。
+            includesMonthlyPL: automaticallyShowReport && reportWeek == 4 && !wasPreparingToOpen,
+            isOpeningDay: didOpen
         )
         if financialDistressWeeks >= 2 { gameOver = true }
         if turn >= maxTurns { gameOver = true }

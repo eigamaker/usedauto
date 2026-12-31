@@ -7,7 +7,11 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if CommandLine.arguments.contains("-demo-competition") {
+            if CommandLine.arguments.contains("-demo-survey"), let store = game.stores.first {
+                MarketSurveyView(storeID: store.id)
+            } else if CommandLine.arguments.contains("-demo-opening-day") {
+                OpeningDayView()
+            } else if CommandLine.arguments.contains("-demo-competition") {
                 CompetitionDemoView()
             } else if CommandLine.arguments.contains("-demo-ending") {
                 GameEndView()
@@ -43,6 +47,8 @@ struct RootView: View {
                     onDismiss: game.advanceWeeklyPresentationSequence
                 ) { stage in
                     switch stage {
+                    case .opening:
+                        OpeningDayView()
                     case .weeklyReport:
                         if let report = game.lastReport {
                             MonthlyReportView(report: report)
@@ -157,11 +163,13 @@ struct AdvanceWeekButton: View {
     @AppStorage("settings.confirmWeeklyAdvance") private var confirmWeeklyAdvance = true
     @State private var confirmAdvance = false
     @State private var warnBeforeFirstStore = false
+    @State private var chooseOpeningAdvance = false
     @State private var pulse = false
 
     /// ガイドが「1週間進める」を案内している最中だけ、ボタンを目立たせます。
     private var highlightsAdvance: Bool {
-        game.currentGuideLesson?.id == .weeklyReport || game.tutorialStep == .runFirstMonth
+        guard let lesson = game.currentGuideLesson else { return game.tutorialStep == .runFirstMonth }
+        return [.weeklyReport, .bidResult, .openStore].contains(lesson.id)
     }
 
     var body: some View {
@@ -220,16 +228,26 @@ struct AdvanceWeekButton: View {
         } message: {
             Text("仕入・価格・広告など、現在の設定を使って販売結果を計算します。")
         }
+        .confirmationDialog("開店まであと\(game.openingWeeksRemaining)週間です", isPresented: $chooseOpeningAdvance, titleVisibility: .visible) {
+            Button("1週間進める") { game.advanceWeek() }
+            if game.openingWeeksRemaining > 1 {
+                Button("開店まで進める（\(game.openingWeeksRemaining)週間）") { game.advanceToOpening() }
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text(game.openingReadinessMessage)
+        }
         .confirmationDialog("まだ店舗がありません", isPresented: $warnBeforeFirstStore, titleVisibility: .visible) {
             Button("それでも1週間進める") { game.advanceWeek() }
             Button("先に創業する", role: .cancel) {}
         } message: {
-            Text("店舗がない状態で週を進めると、売上のないまま1週間が過ぎます。マップで区画を選んで創業できます。")
+            Text("店舗がない状態で週を進めると、売上のないまま1週間が過ぎます。マップで空き地を選んで創業できます。")
         }
     }
 
     private func advanceWeek() {
         if game.stores.isEmpty { warnBeforeFirstStore = true }
+        else if game.isPreparingToOpen { chooseOpeningAdvance = true }
         else if confirmWeeklyAdvance { confirmAdvance = true }
         else { game.advanceWeek() }
     }

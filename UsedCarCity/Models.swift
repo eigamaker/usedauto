@@ -44,7 +44,8 @@ enum DistrictKind: String, Codable, CaseIterable, Identifiable {
 enum TutorialStep: String, Codable, CaseIterable, Identifiable {
     case chooseLocation
     case buildStore
-    case purchaseInventory
+    /// 創業店の契約から開店まで。
+    case prepareOpening
     case setPrice
     case runFirstMonth
     case reviewFirstResult
@@ -3603,6 +3604,8 @@ struct Store: Identifiable, Codable, Hashable {
     var employees: [StoreEmployee]
     /// 担当ごとに置くと決めた人数。退職で下回った分が欠員になる。
     var staffingPlan: [EmployeeAssignment: Int] = [:]
+    /// 開店前の調査で、秘書が最初の仕入れに勧めた車種。勧めた順。来店や集客の計算には使わない。
+    var advisedCategories: [VehicleCategory] = []
     var managerMandate = ManagerMandate()
     var managerActivities: [ManagerActivity] = []
     var advertising: Int
