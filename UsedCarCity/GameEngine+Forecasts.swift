@@ -203,6 +203,12 @@ extension GameEngine {
         let salesHigh = min(sellableUnits, Int((Double(meetings) * closeHigh).rounded(.up)))
         let expectedSales = min(Double(sellableUnits), Double(meetings) * closeRate)
 
+        // 仮の条件が4週とも効いたときの台数。小さな差も比べられるように、来店を整数に丸めない。
+        let steadyVisits = ((arrivals.ordinary + arrivals.specialty) * 4 + expectedReplacementVisits(to: store, weeks: 4))
+            * (1 + Double(scenario.visitChangePercent) / 100)
+        let steadyMeetings = min(steadyVisits, weeklySalesWorkCapacity * 4 / Double(max(1, averageSalesEffort)))
+        let steadySales = min(Double(sellableUnits), steadyMeetings * closeRate)
+
         let sale = expectedSale(
             at: store, cars: displayed.map(\.car) + incoming, fourWeekSales: expectedSales,
             weeklyWorkCapacity: weeklySalesWorkCapacity
@@ -269,7 +275,9 @@ extension GameEngine {
             endingCashHigh: endingCashHigh,
             inventoryCapital: inventoryCapital,
             estimatedInventoryMarketValue: estimatedInventoryMarketValue,
-            bottleneck: bottleneck
+            bottleneck: bottleneck,
+            steadySales: steadySales,
+            steadyGrossProfit: steadySales * sale.gross
         )
     }
 
@@ -1089,7 +1097,11 @@ extension GameEngine {
     }
 
     func retailSales(weeks: Int) -> [RetailSale] {
-        reports.prefix(weeks).flatMap(\.vehicleTransactions).flatMap { record -> [RetailSale] in
+        retailSales(in: reports.prefix(weeks).flatMap(\.vehicleTransactions))
+    }
+
+    func retailSales(in records: [VehicleTransactionRecord]) -> [RetailSale] {
+        records.flatMap { record -> [RetailSale] in
             guard case .sale(_, _, let storeID, _, _, _, _, _, let count, let detail) = record,
                   !VehicleSaleChannel.awayFromDisplay.contains(detail.channel) else { return [] }
             let sale = RetailSale(

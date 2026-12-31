@@ -2,7 +2,7 @@ import Foundation
 
 /// 店の看板。力を入れる車種を1か所で決め、来店、広告、社員の仕入れがそれに合わせて動く。
 /// 保存するのは `StoreMarketPolicy` の重点車種と用途だけで、看板はそこから読む。
-enum Signboard: String, CaseIterable, Identifiable, Hashable {
+enum Signboard: String, Codable, CaseIterable, Identifiable, Hashable {
     case general, small, minivan, suv, sedan, sports
 
     var id: String { rawValue }

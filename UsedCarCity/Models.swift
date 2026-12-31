@@ -4823,6 +4823,9 @@ struct FourWeekForecast: Hashable {
     let inventoryCapital: Int
     let estimatedInventoryMarketValue: Int
     let bottleneck: String
+    /// 今の条件が4週とも続いたときの、丸めない台数と粗利。店ごとの見通しにだけ入り、打ち手の前後の小さな差を比べるときに使う。
+    var steadySales = 0.0
+    var steadyGrossProfit = 0.0
 
     var expensesAtSalesHigh: Int { fixedCosts + consignmentLoss + commissionAtSalesHigh }
     var ordinaryProfitLow: Int { operatingProfitLow - interest }
@@ -4846,11 +4849,29 @@ struct ManagementScenario: Hashable {
     var borrowing = 0
     /// 来店の増減。景気の変化を仮に当てはめる。
     var visitChangePercent = 0
+    /// 相場に対する売値の百分率。書いていない店は今のまま。
+    var prices: [UUID: Int] = [:]
+    /// 新しく雇う販売担当。接客は社員に任せる。
+    var hires: [UUID: StoreEmployee] = [:]
+    var addedStock: [UUID: [InventoryBatch]] = [:]
+    var policies: [UUID: StoreMarketPolicy] = [:]
+    /// 作業中の車が、すべて店頭に並んだ姿で見積もる。
+    var finishesWorkshop = false
 
     func applied(to store: Store) -> Store {
         var changed = store
         if let amount = advertising[store.id] { changed.advertising = amount }
         changed.employees.removeAll { dismissedEmployees.contains($0.id) }
+        if let percent = prices[store.id] { changed.priceIndex = Double(percent) / 100 }
+        if let person = hires[store.id] {
+            changed.employees.append(person)
+            changed.salesControlMode = .employee
+        }
+        if finishesWorkshop {
+            for index in changed.inventory.indices { changed.inventory[index].workshopProject = nil }
+        }
+        if let cars = addedStock[store.id] { changed.inventory += cars }
+        if let policy = policies[store.id] { changed.marketPolicy = policy }
         return changed
     }
 }
