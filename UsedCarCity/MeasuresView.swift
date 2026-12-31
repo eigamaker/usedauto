@@ -29,6 +29,9 @@ struct MeasuresDesk: View {
             MeasureLink("別の場所へ移る", "店の型、社員、在庫はそのまま移します") { RelocationPage() }
             MeasureLink("店を売る、たたむ", "競合に丸ごと売るか、別々に売ります") { StoreExitPage() }
         }
+        MeasureGroup(title: "稼ぎ方を変える", art: "DetailGarage") {
+            MeasureLink("看板を変える", stores.isEmpty ? "店を開けると使えます" : stores.map { "\($0.name)は\($0.marketPolicy.signboard.name)" }.joined(separator: "、")) { SignboardsPage() }
+        }
         MeasureGroup(title: "資金を守る", art: "ShopBuilding") {
             MeasureLink("返済を相談する", game.measures.isDeferringInterest ? "あと\(game.measures.deferralWeeksRemaining)週、利息を待ってもらっています"
                         : "利息 月\(game.monthlyInterest(on: game.debt).currency)") { DeferralPage() }

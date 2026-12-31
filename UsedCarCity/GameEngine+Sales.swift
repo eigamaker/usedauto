@@ -888,9 +888,10 @@ extension GameEngine {
         return factor
     }
 
-    func buyerAttractionFactor(for store: Store, category: VehicleCategory?, origin: VehicleOrigin? = nil, purpose: CustomerPurpose? = nil) -> Double {
+    func buyerAttractionFactor(for store: Store, category: VehicleCategory?, origin: VehicleOrigin? = nil, purpose: CustomerPurpose? = nil, isNiche: Bool = false) -> Double {
         let expertise = category.map { 1 + effectiveCategoryExpertise(for: store, category: $0) * 0.0018 } ?? 1
-        return policyBuyerFactor(store.marketPolicy, category: category)
+        let signboard = isNiche ? policyBuyerFactor(store.marketPolicy, category: category) : signboardFactor(of: store, category: category)
+        return signboard
             * policyOriginFactor(store.marketPolicy, origin: origin)
             * facilityBuyerFactor(store, category: category, origin: origin, purpose: purpose) * expertise
     }
@@ -1827,7 +1828,7 @@ extension GameEngine {
             ? GameTuning.Visits.regionalLeaderMultiplier : 1.0
         let specialtyBrand = specialtyBrandAttractionMultiplier(for: store, key: desiredKey)
         return visit
-            * buyerAttractionFactor(for: store, category: desiredCategory, purpose: buyerPurpose)
+            * buyerAttractionFactor(for: store, category: desiredCategory, purpose: buyerPurpose, isNiche: buyerProductKind?.isNiche == true)
             * (store.marketPolicy.targetPurpose == buyerPurpose
                 ? GameTuning.Visits.purposeMultiplier.matching : GameTuning.Visits.purposeMultiplier.other)
             * nicheReadiness

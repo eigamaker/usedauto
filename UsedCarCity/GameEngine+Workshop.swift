@@ -483,22 +483,23 @@ extension GameEngine {
         store.pendingMarketPolicy.map { receivesOrders($0, for: shop) } == true
     }
 
-    /// 狙う用途と重点車種だけを、専門店に合わせて変える。
+    /// 看板と主なお客様だけを、専門店に合わせて変える。
     func focused(_ policy: StoreMarketPolicy, on shop: SpecialtyShop) -> StoreMarketPolicy {
         guard !receivesOrders(policy, for: shop) else { return policy }
-        var focused = policy
-        if !shop.orderPurposes.contains(policy.targetPurpose) { focused.targetPurpose = shop.orderPurposes[0] }
-        focused.priorityCategories = Set(specialtyCategories(for: shop).prefix(3))
-        focused.normalize()
-        return focused
+        // 今の看板のままで足りるなら、お客様だけを変える。
+        let boards = [policy.signboard] + Signboard.allCases
+        for board in boards where !board.categories.isDisjoint(with: specialtyCategories(for: shop)) {
+            if let customer = board.customers.first(where: shop.orderPurposes.contains) {
+                return board.policy(for: customer, from: policy)
+            }
+        }
+        return policy
     }
 
     /// 店の方針を専門店に合わせる。反映は次週から。
     func focusStore(_ storeID: UUID, on shop: SpecialtyShop) {
         guard let index = stores.firstIndex(where: { $0.id == storeID }) else { return }
-        let policy = focused(stores[index].pendingMarketPolicy ?? stores[index].marketPolicy, on: shop)
-        stores[index].pendingMarketPolicy = policy == stores[index].marketPolicy ? nil : policy
-        save()
+        stagePolicy(focused(stores[index].pendingMarketPolicy ?? stores[index].marketPolicy, on: shop), at: index)
     }
 
     func specialtyProgress(for store: Store, shop: SpecialtyShop) -> SpecialtyProgress {
