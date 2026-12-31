@@ -191,7 +191,12 @@ extension GameEngine {
         changed.marketPolicy.normalize()
         changed.priceIndex = min(1.10, max(0.90, changed.priceIndex))
         changed.automaticServiceTargetQuality = min(95, max(70, changed.automaticServiceTargetQuality))
-        if changed.marketPolicy != stores[index].marketPolicy {
+        var conditionsOnly = stores[index].marketPolicy
+        conditionsOnly.acceptedConditions = changed.marketPolicy.acceptedConditions
+        if changed.marketPolicy == conditionsOnly {
+            // 買い取る車の状態だけなら、看板は変わらないので、すぐに変える。
+            changed.pendingMarketPolicy?.acceptedConditions = conditionsOnly.acceptedConditions
+        } else {
             changed.pendingMarketPolicy = changed.marketPolicy
             changed.marketPolicy = stores[index].marketPolicy
         }

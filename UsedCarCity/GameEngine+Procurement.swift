@@ -725,27 +725,45 @@ extension GameEngine {
         var budgets: [VehicleCategory: [Int]] = [:]
         let skill: Double
         let funds: Int
+        /// 看板の車種と、1車種あたりにそろえる台数。総合の店は空。
+        var signboard: Set<VehicleCategory> = []
+        var signboardTarget = 0
 
         func weight(category: VehicleCategory, retail: Int, cost: Int, units: Int = 1) -> Double {
             let held = stock[category, default: 0]
             let offers = budgets[category, default: []]
             let prospects = offers.filter { $0 * 110 / 100 >= retail }.count
-            let target = GameTuning.StaffBuying.baseStockPerCategory
-                + min(GameTuning.StaffBuying.maximumExtraStockPerCategory, prospects)
+            if signboard.contains(category) { return signboardWeight(held: held, units: units, prospects: prospects, cost: cost, isAging: aging.contains(category)) }
+            let base = signboard.isEmpty ? GameTuning.StaffBuying.baseStockPerCategory : GameTuning.StaffBuying.otherStockPerCategory
+            let target = base + min(GameTuning.StaffBuying.maximumExtraStockPerCategory, prospects)
             if held + units > target || (aging.contains(category) && held >= max(1, prospects)) { return 0 }
             // 高額車の額面粗利だけでなく、資金効率と見込み客の数を重視する。
             let turnover = 1 + Double(min(2, prospects)) * 0.55 - Double(held) * 0.18
             let affordable = min(1, GameTuning.StaffBuying.affordableUnitCost / Double(max(1, cost)))
             let fit = max(0.1, turnover) * affordable * (prospects == 0 ? 0.68 : 1)
-            return (1 - skill) * 0.4 + skill * fit
+            return ((1 - skill) * 0.4 + skill * fit) * (signboard.isEmpty ? 1 : GameTuning.StaffBuying.otherStockWeight)
+        }
+
+        /// 看板の車は、今週の見込み客がいなくても、決めた台数まで先にそろえる。
+        private func signboardWeight(held: Int, units: Int, prospects: Int, cost: Int, isAging: Bool) -> Double {
+            let target = max(signboardTarget, min(prospects, GameTuning.StaffBuying.signboardStock))
+            if held + units > target || (isAging && held >= max(target / 2, prospects)) { return 0 }
+            let turnover = 1.3 + Double(min(2, prospects)) * 0.35 - 0.6 * Double(held) / Double(max(1, target))
+            let affordable = min(1, GameTuning.StaffBuying.affordableUnitCost / Double(max(1, cost)))
+            return (1 - skill) * 0.4 + skill * turnover * affordable
         }
     }
 
     private func buyingPlan(for store: Store, handler: StoreEmployee) -> BuyingPlan {
         var plan = BuyingPlan(
             skill: interpolatedEmployeeEffect(score: handler.procurementComposite, low: GameTuning.StaffBuying.stockJudgement.low, high: GameTuning.StaffBuying.stockJudgement.high),
-            funds: automaticProcurementFunds
+            funds: automaticProcurementFunds,
+            signboard: store.marketPolicy.priorityCategories
         )
+        if !plan.signboard.isEmpty {
+            let stock = min(Double(GameTuning.StaffBuying.signboardStock), Double(store.type.capacity) * GameTuning.StaffBuying.signboardCapacityShare)
+            plan.signboardTarget = Int((stock / Double(plan.signboard.count)).rounded(.up))
+        }
         for unit in store.inventory {
             plan.stock[unit.category, default: 0] += unit.count
             if inventoryAgeWeeks(for: unit) >= 12 { plan.aging.insert(unit.category) }

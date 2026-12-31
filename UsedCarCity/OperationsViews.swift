@@ -221,13 +221,6 @@ struct StoreSettingsView: View {
     @State private var confirmClose = false
     @State private var renovationMessage: String?
 
-    /// 客層や車種の絞り込みは、専門店の方針に変えた店だけに出す。ふつうの店が絞ると来店が減る。
-    private var narrowsCustomers: Bool {
-        guard let store = game.stores.first(where: { $0.id == storeID }) else { return false }
-        return !store.certifiedSpecialties.isEmpty
-            || (store.pendingMarketPolicy ?? store.marketPolicy) != StoreMarketPolicy()
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -250,61 +243,6 @@ struct StoreSettingsView: View {
                                 .padding(13)
                                 .background(GameTheme.orange.opacity(0.16))
                                 .clipShape(RoundedRectangle(cornerRadius: 13))
-                        }
-                        if narrowsCustomers {
-                            VStack(alignment: .leading, spacing: 13) {
-                                SectionTitle(title: "専門店の方針", subtitle: "保存した変更は次週の来店配分から反映されます")
-                                if store.wrappedValue.pendingMarketPolicy != nil {
-                                    Label("次週反映予定の方針があります", systemImage: "clock.arrow.circlepath")
-                                        .font(.caption).foregroundStyle(GameTheme.orange)
-                                }
-                                Picker("狙う用途", selection: store.marketPolicy.targetPurpose) {
-                                    ForEach(CustomerPurpose.allCases) { Text($0.name).tag($0) }
-                                }.pickerStyle(.menu)
-                                Text("重点車種（最大3車種）").font(.caption.bold())
-                                ForEach(VehicleCategory.allCases) { category in
-                                    Button {
-                                        if store.wrappedValue.marketPolicy.priorityCategories.contains(category) {
-                                            store.wrappedValue.marketPolicy.priorityCategories.remove(category)
-                                        } else if store.wrappedValue.marketPolicy.priorityCategories.count < 3 {
-                                            store.wrappedValue.marketPolicy.priorityCategories.insert(category)
-                                        }
-                                    } label: {
-                                        Label(category.name, systemImage: store.wrappedValue.marketPolicy.priorityCategories.contains(category) ? "checkmark.circle.fill" : "circle")
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                Text("産地ラベル").font(.caption.bold())
-                                HStack(spacing: 12) {
-                                    ForEach(VehicleOrigin.allCases) { origin in
-                                        Button {
-                                            if store.wrappedValue.marketPolicy.priorityOrigins.contains(origin) {
-                                                store.wrappedValue.marketPolicy.priorityOrigins.remove(origin)
-                                            } else {
-                                                store.wrappedValue.marketPolicy.priorityOrigins.insert(origin)
-                                            }
-                                        } label: {
-                                            Label(origin.name, systemImage: store.wrappedValue.marketPolicy.priorityOrigins.contains(origin) ? "checkmark.circle.fill" : "circle")
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                Text("受け入れる車両状態").font(.caption.bold())
-                                ForEach(VehicleConditionBand.allCases) { condition in
-                                    Button {
-                                        guard condition != .normal else { return }
-                                        if store.wrappedValue.marketPolicy.acceptedConditions.contains(condition) {
-                                            store.wrappedValue.marketPolicy.acceptedConditions.remove(condition)
-                                        } else {
-                                            store.wrappedValue.marketPolicy.acceptedConditions.insert(condition)
-                                        }
-                                    } label: {
-                                        Label(condition.name, systemImage: store.wrappedValue.marketPolicy.acceptedConditions.contains(condition) ? "checkmark.circle.fill" : "circle")
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .gameCard()
                         }
                         VStack(alignment: .leading, spacing: 13) {
                             SectionTitle(title: "設備")

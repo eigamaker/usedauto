@@ -56,6 +56,7 @@ struct StoreCommandCenterView: View {
     @State private var panel = StorePanel.initial
     @State private var showSettings = false
     @State private var showSurvey = false
+    @State private var showSignboard = false
 
     var body: some View {
         if let store = game.stores.first(where: { $0.id == storeID }),
@@ -77,6 +78,7 @@ struct StoreCommandCenterView: View {
             }
             .sheet(isPresented: $showSettings) { StoreSettingsView(storeID: storeID) }
             .sheet(isPresented: $showSurvey) { MarketSurveyView(storeID: storeID) }
+            .sheet(isPresented: $showSignboard) { SignboardSheet(storeID: storeID) }
             .onAppear(perform: applyGuidePanelRequest)
             .onChange(of: game.guideStorePanelRequest) { _, _ in applyGuidePanelRequest() }
         }
@@ -91,8 +93,9 @@ struct StoreCommandCenterView: View {
                 action("仕入れ", "入札中 \(game.bidReservations.count)台", .auction, "ActionAuction")
                 action("在庫・整備", "\(store.inventoryCount) / \(store.type.capacity)台", .inventory, "ActionService")
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)) {
                 shortcut("周りの調査", "map.fill") { showSurvey = true }
+                shortcut("看板", "signpost.right.fill") { showSignboard = true }
                 shortcut("設備", "wrench.and.screwdriver.fill") { showSettings = true }
             }
             .gameCard(padding: 7)
@@ -124,7 +127,8 @@ struct StoreCommandCenterView: View {
             }
             suggestion(store, buyers: buyers, sellers: sellers, open: open)
             StoreNewsLink()
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize.isAccessibilitySize ? 2 : 4)) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize.isAccessibilitySize ? 2 : 5)) {
+                shortcut("看板", "signpost.right.fill") { showSignboard = true }
                 shortcut("店員", "person.3.fill") { panel = .team }
                 shortcut("市場", "chart.pie.fill") { panel = .market }
                 shortcut("経営", "chart.line.uptrend.xyaxis") { panel = .finance }
@@ -1717,6 +1721,7 @@ private struct StorePurchasePolicyEditor: View {
     @Environment(\.dismiss) private var dismiss
     let storeID: UUID
     @State private var policy: StorePurchasePolicy
+    @State private var conditions: Set<VehicleConditionBand> = [.normal]
 
     init(storeID: UUID) {
         self.storeID = storeID
@@ -1757,7 +1762,16 @@ private struct StorePurchasePolicyEditor: View {
                     Text("社員は修繕費の上限と売値の下振れを見込みます。最低粗利を上げると、減額提示や見送りが増えます。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Section("対象カテゴリ") {
+                Section("買い取る車の状態") {
+                    ForEach(VehicleConditionBand.allCases) { condition in
+                        Toggle(condition.name, isOn: Binding(
+                            get: { conditions.contains(condition) },
+                            set: { if $0 { conditions.insert(condition) } else if conditions.count > 1 { conditions.remove(condition) } }
+                        ))
+                    }
+                }
+                Section {
+                    DisclosureGroup("買い取る車種を限る（\(policy.categories.count == VehicleCategory.allCases.count ? "限らない" : "\(policy.categories.count)種類")）") {
                     ForEach(VehicleCategory.allCases) { category in
                         Toggle(category.name, isOn: Binding(
                             get: { policy.categories.contains(category) },
@@ -1774,6 +1788,9 @@ private struct StorePurchasePolicyEditor: View {
                             }
                         ))
                     }
+                    }
+                } footer: {
+                    Text("看板の車は、ここで限らなくても、社員が先にそろえます。")
                 }
                 Section("対象車種（任意）") {
                     if !policy.modelIDs.isEmpty {
@@ -1803,6 +1820,7 @@ private struct StorePurchasePolicyEditor: View {
             .onAppear {
                 if let store = game.stores.first(where: { $0.id == storeID }) {
                     policy = store.storePurchasePolicy
+                    conditions = store.marketPolicy.acceptedConditions
                 }
             }
             .toolbar {
@@ -1814,6 +1832,7 @@ private struct StorePurchasePolicyEditor: View {
                         guard var store = game.stores.first(where: { $0.id == storeID }) else { return }
                         policy.spentBudget = min(policy.spentBudget, policy.weeklyBudget)
                         store.storePurchasePolicy = policy
+                        store.marketPolicy.acceptedConditions = conditions
                         game.updateStore(store)
                         dismiss()
                     }
@@ -2015,7 +2034,8 @@ private struct ProcurementInstructionEditor: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                Section("対象カテゴリ") {
+                Section {
+                    DisclosureGroup("探す車種を限る（\(categories.count == VehicleCategory.allCases.count ? "限らない" : "\(categories.count)種類")）") {
                     ForEach(VehicleCategory.allCases) { category in
                         Toggle(category.name, isOn: Binding(
                             get: { categories.contains(category) },
@@ -2028,6 +2048,9 @@ private struct ProcurementInstructionEditor: View {
                             }
                         ))
                     }
+                    }
+                } footer: {
+                    Text("看板の車は、ここで限らなくても、社員が先にそろえます。")
                 }
                 Section("対象車種（任意）") {
                     if !modelIDs.isEmpty {
@@ -2133,7 +2156,7 @@ private struct OperationControlCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(title: "業務の運用", subtitle: "店舗方針を誰が実行するか指定します")
+            SectionTitle(title: "業務の運用", subtitle: "だれが実行するかを決めます")
             modeRow("販売", icon: "person.line.dotted.person.fill", keyPath: \.salesControlMode)
             modeRow("仕入", icon: "car.badge.gearshape", keyPath: \.procurementControlMode)
             modeRow("整備", icon: "wrench.and.screwdriver.fill", keyPath: \.serviceControlMode)
@@ -2488,6 +2511,7 @@ private struct ProcurementPanel: View {
 
     var body: some View {
         VStack(spacing: 14) {
+            SignboardLink(store: store)
             VStack(alignment: .leading, spacing: 11) {
                 HStack {
                     SectionTitle(title: "店舗買取方針")
@@ -2782,8 +2806,9 @@ private struct StoreFinancePanel: View {
     var body: some View {
         VStack(spacing: 14) {
             StorePerformanceSummary(store: store)
+            SignboardLink(store: store)
             VStack(alignment: .leading, spacing: 13) {
-                SectionTitle(title: "店舗方針", subtitle: "社員運用時もこの指示に沿って業務を行います")
+                SectionTitle(title: "値段と広告", subtitle: "社員運用時もこの指示に沿って業務を行います")
                 PolicySlider(value: store.priceIndex, range: 0.90...1.10, step: 0.01, tint: GameTheme.teal,
                              commit: { binding(\.priceIndex).wrappedValue = $0 }) { price in
                     Text(priceInstructionText(price)).font(.subheadline.bold())
@@ -2808,7 +2833,7 @@ private struct StoreFinancePanel: View {
                     Text("広告予算  \(Int(budget).currency)/月").font(.subheadline.bold())
                 }
                 .id("budget-\(store.id)")
-                Text("広告で販売客と買取客を呼び込みます。工数が余っている週に増やすと効きます。")
+                Text("広告で販売客と買取客を呼び込みます。看板を絞った店の広告は、看板の車を探す客に強く、ほかの客に弱く効きます。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Divider()

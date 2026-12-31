@@ -1060,7 +1060,7 @@ extension GameEngine {
         assumedInventory(of: Array(recommendedCategories(for: kind).prefix(3)), count: count)
     }
 
-    private func assumedInventory(of categories: [VehicleCategory], count: Int) -> [InventoryBatch] {
+    func assumedInventory(of categories: [VehicleCategory], count: Int) -> [InventoryBatch] {
         categories.enumerated().compactMap { offset, category in
             let units = count / categories.count + (offset < count % categories.count ? 1 : 0)
             guard units > 0 else { return nil }

@@ -792,7 +792,7 @@ private struct StorePerformanceDetail: View {
                         NavigationLink {
                             StoreWorkspace(storeID: store.id, page: .finance)
                         } label: {
-                            DeskLink(art: "DetailLedger", title: "店舗方針を変更", subtitle: "価格・広告予算・整備目標")
+                            DeskLink(art: "DetailLedger", title: "値段と広告を変更", subtitle: "価格・広告予算・整備目標")
                         }.buttonStyle(.gamePress)
                     }
                     NavigationLink {

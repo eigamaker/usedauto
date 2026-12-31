@@ -43,16 +43,25 @@ enum GameTuning {
         static let nicheWithoutStockMultiplier = (fittingPolicy: 0.32, otherPolicy: 0.05)
         /// 普通の車を探す客から見た倍率。
         static let standardWithoutStockMultiplier = 0.65
-        static let standardWithStockMultiplier = 1.18
-        static let standardLiftPerMatchingCar = 0.03
-        static let standardMaximumStockLift = 0.15
+        static let standardWithStockMultiplier = 1.10
+        static let standardLiftPerMatchingCar = 0.045
+        static let standardMaximumStockLift = 0.28
         /// 店が狙う用途と、客の用途が合うときと合わないときの倍率。
         static let purposeMultiplier = (matching: 1.18, other: 0.92)
         /// 方針を変えた直後の2週間の倍率。
         static let repositioningMultiplier = (firstWeek: 0.60, secondWeek: 0.80)
         static let regionalLeaderMultiplier = 1.10
 
+        /// 専門の車を探す客から見た、看板の車種と、そのほかの倍率。
         static let buyerPriorityCategoryMultiplier = (matching: 1.20, other: 0.90)
+        /// 普通の車を探す客から見た看板の効き目。看板の車をこの台数、店頭のこの割合までそろえると、上乗せが満ちる。
+        /// 車種を1つに絞った看板は、2つの看板より客が少ない分、目立つ。
+        static let signboardFullStock = 10
+        static let signboardFullShare = 0.60
+        static let signboardMaximumLift = (oneCategory: 2.10, moreCategories: 0.90)
+        static let signboardOtherMultiplier = 0.85
+        /// 看板を絞った店の広告が、看板の車を探す客とそのほかの客に効く強さ。総合の店は1倍ずつ。
+        static let signboardAdvertisingEffect = (matching: 2.0, other: 0.6)
         static let priorityOriginMultiplier = (matching: 1.20, other: 0.90)
         static let buyerFacilityMultiplier = (kidsSpace: 1.18, corporateDesk: 1.22, importLounge: 1.18)
         static let sellerPriorityCategoryMultiplier = (matching: 1.75, other: 0.35)
@@ -527,6 +536,12 @@ enum GameTuning {
         /// 同じ車種区分をそろえる台数。見込み客の人数に応じて増やす。
         static let baseStockPerCategory = 2
         static let maximumExtraStockPerCategory = 2
+        /// 看板を絞った店で、看板の車をそろえる台数と、展示できる台数に対する上限の割合。
+        static let signboardStock = 14
+        static let signboardCapacityShare = 0.70
+        /// 看板を絞った店が、そのほかの車をそろえる台数と、優先度に掛ける割合。
+        static let otherStockPerCategory = 1
+        static let otherStockWeight = 0.5
         /// この金額より高い車は、資金を寝かせる分だけ優先度を下げる。
         static let affordableUnitCost = 280.0
     }

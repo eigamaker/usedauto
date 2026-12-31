@@ -89,7 +89,7 @@ struct SpecialtyStudy: View {
                         Button { plan.select(item) } label: {
                             StoreChoiceRow(
                                 art: item.type.storefront, title: item.name,
-                                detail: "\(item.type.name)・\(item.marketPolicy.targetPurpose.name)狙い",
+                                detail: "\(item.type.name)・看板は\(item.marketPolicy.signboard.name)",
                                 note: game.activeSpecialty(of: item).map { "\($0.shop.name) 認定Lv.\($0.tier)" },
                                 selected: item.id == plan.storeID
                             )
@@ -179,11 +179,11 @@ struct SpecialtyStudy: View {
         if progress.isCertified {
             return progress.tier < 3
                 ? "認定Lv.\(progress.tier)です。知名度が\(progress.tier == 1 ? 60 : 80)に届くと次の段階へ進み、指名客と持ち込みがさらに増えます。"
-                : "最高の認定Lv.3です。方針と設備、整備担当を保てば、遠方からの指名客が続きます。"
+                : "最高の認定Lv.3です。看板と設備、整備担当を保てば、遠方からの指名客が続きます。"
         }
         switch progress.next?.kind {
         case .policy:
-            return "まず店の方針を合わせましょう。切り替えてから2週間は来店が減り、ほかの用途の客も少し離れます。"
+            return "まず看板を合わせましょう。切り替えてから2週間は来店が減り、ほかの用途の客も少し離れます。"
         case .projects where progress.shop == .classic:
             return "まず在庫の車をリストアで仕上げましょう。技術が\(SpecialtyShop.classicOrderExpertise)に届くと、旧車の持ち込みが届き始めます。"
         case .projects, .sales:
@@ -330,7 +330,7 @@ struct SpecialtyProgressCard: View {
                     Text(hint(item.kind)).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if lacksOrders {
-                    Text(game.isPreparing(shop, at: store) ? "次の週から、持ち込みの依頼が届く方針に変わります" : "持ち込みの依頼は、狙う用途が\(shop.orderPurposes.map { "「\($0.name)」" }.joined(separator: "か"))の店に届きます")
+                    Text(game.isPreparing(shop, at: store) ? "次の週から、持ち込みの依頼が届く看板に変わります" : "持ち込みの依頼は、主なお客様が\(shop.orderPurposes.map { "「\($0.name)」" }.joined(separator: "か"))の店に届きます")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -364,7 +364,7 @@ struct SpecialtyProgressCard: View {
 
     private func title(_ kind: SpecialtyRequirement.Kind) -> String {
         switch kind {
-        case .policy: "店の方針"
+        case .policy: "看板"
         case .projects: shop == .classic ? "リストアの実績" : "改装の実績"
         case .sales: "改装車の販売"
         case .classicStock: "希少旧車の在庫"
@@ -406,13 +406,12 @@ struct SpecialtyProgressCard: View {
     private var ordersStart: String {
         shop == .classic
             ? "技術が\(SpecialtyShop.classicOrderExpertise)に届くと、持ち込みの依頼が届き始めます。"
-            : "方針と整備担当がそろえば、次の週から持ち込みの依頼が届きます。"
+            : "看板と整備担当がそろえば、次の週から持ち込みの依頼が届きます。"
     }
 
     private var policyChange: String {
-        let purpose = (store.pendingMarketPolicy ?? store.marketPolicy).targetPurpose
-        return (shop.orderPurposes.contains(purpose) ? "" : "狙う用途を「\(shop.orderPurposes[0].name)」に、")
-            + "重点車種を\(categoryNames)に変え"
+        let next = game.focused(store.pendingMarketPolicy ?? store.marketPolicy, on: shop)
+        return "看板を「\(next.signboard.name)」、主なお客様を「\(next.signboard.customerName(next.targetPurpose))」に変え"
     }
 
     private var categoryNames: String {
@@ -420,7 +419,7 @@ struct SpecialtyProgressCard: View {
     }
 
     private var confirmTitle: String {
-        confirming == .policy ? "\(store.name)の方針を変えますか？" : "\(shop.facility.name)を設置しますか？"
+        confirming == .policy ? "\(store.name)の看板を変えますか？" : "\(shop.facility.name)を設置しますか？"
     }
 
     private func confirmMessage(_ kind: SpecialtyRequirement.Kind) -> String {
