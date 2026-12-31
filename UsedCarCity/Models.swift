@@ -4361,6 +4361,8 @@ struct MonthlyReport: Identifiable, Codable, Hashable, ProfitStatement {
     let customerClaims: Int
     let operatingProfit: Int
     var extraordinaryProfit: Int = 0
+    /// 利息のうち、支払いを待ってもらって借入に足した額。
+    var deferredInterest: Int = 0
     /// 前の週の締めから今週の締めまでの、現金残高の差。仕入れ、投資、借入も入る。
     let cashChange: Int
     /// 売上総利益のうち、固定客の車検・点検・修理で得た分。

@@ -344,7 +344,7 @@ extension GameEngine {
             removedFacilities: facilities, constructionCost: cost, weeks: type.renovationMonths(from: store.type),
             outcome: MeasureOutcome(
                 cash: (land?.cash ?? 0) + removals.reduce(0) { $0 + $1.cash } - cost,
-                extraordinary: (land?.extraordinary ?? 0) + removals.reduce(0) { $0 + $1.extraordinary } - writeOff
+                extraordinary: (land?.extraordinary ?? 0) + removals.reduce(0) { $0 + $1.extraordinary } - writeOff - cost
             ),
             monthlySaving: monthlyOverheadCost(for: store) + monthlyRent(for: store) + depreciationCost(of: store, weeks: 4)
                 - monthlyOverheadCost(for: smaller) - monthlyRent(for: smaller) - depreciationCost(of: smaller, weeks: 4),

@@ -1291,7 +1291,7 @@ private struct StoreSceneHeader: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
         VStack(spacing: 0) {
-            IllustratedBanner(asset: store.isOperational && !store.isRenovating ? store.type.storefront : "ShopBuilding")
+            IllustratedBanner(asset: store.openingMonthsRemaining == nil && !store.isRenovating ? store.type.storefront : "ShopBuilding")
                 .accessibilityLabel(store.type.name)
                 .overlay(alignment: .topLeading) {
                     Label(plot.district.name, systemImage: plot.district.symbol)
@@ -1302,6 +1302,8 @@ private struct StoreSceneHeader: View {
                 .overlay(alignment: .topTrailing) {
                     if let remaining = store.renovationMonthsRemaining {
                         CapsuleLabel(text: "改装中・あと\(remaining)週", color: GameTheme.orange, icon: "hammer.fill").padding(8)
+                    } else if store.idleReason == .suspended {
+                        CapsuleLabel(text: "休業中", color: GameTheme.panelEdge, icon: "moon.zzz.fill").padding(8)
                     } else if store.isOperational {
                         CapsuleLabel(text: store.trafficLevel.name, color: store.trafficLevel.color, icon: store.trafficLevel.icon).padding(8)
                     }

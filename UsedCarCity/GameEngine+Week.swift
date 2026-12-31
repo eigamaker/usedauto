@@ -314,6 +314,7 @@ extension GameEngine {
             customerClaims: claimCosts,
             operatingProfit: operatingProfit,
             extraordinaryProfit: extraordinaryProfit,
+            deferredInterest: interest - interestPaid,
             cashChange: cash - cashAtLastClose,
             serviceGrossProfit: serviceGrossProfit,
             averageInventoryWeeks: averageInventoryWeeks,

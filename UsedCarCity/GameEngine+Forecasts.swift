@@ -282,14 +282,15 @@ extension GameEngine {
         let grossLow = forecasts.reduce(0) { $0 + $1.grossProfitLow }
         let grossHigh = forecasts.reduce(0) { $0 + $1.grossProfitHigh }
         let interest = monthlyInterest(on: max(0, debt + scenario.borrowing))
+        let interestPaid = interest - interest * min(4, measures.deferralWeeksRemaining) / 4
         // 休業中と移転中の店は、見通しの台数には入らないが、費用はかかる。
         let idle = stores.filter(\.isIdle).map(monthlyIdleCost)
         let idleFixed = idle.reduce(0) { $0 + $1.fixedCosts }
         let idleCash = idle.reduce(0) { $0 + $1.cash }
         let profitLow = forecasts.reduce(0) { $0 + $1.operatingProfitLow } - idleFixed
         let profitHigh = forecasts.reduce(0) { $0 + $1.operatingProfitHigh } - idleFixed
-        let cashDeltaLow = forecasts.reduce(0) { $0 + ($1.endingCashLow - cash) } - interest - idleCash + scenario.borrowing
-        let cashDeltaHigh = forecasts.reduce(0) { $0 + ($1.endingCashHigh - cash) } - interest - idleCash + scenario.borrowing
+        let cashDeltaLow = forecasts.reduce(0) { $0 + ($1.endingCashLow - cash) } - interestPaid - idleCash + scenario.borrowing
+        let cashDeltaHigh = forecasts.reduce(0) { $0 + ($1.endingCashHigh - cash) } - interestPaid - idleCash + scenario.borrowing
         let inventoryCapital = forecasts.reduce(0) { $0 + $1.inventoryCapital }
         let marketValue = forecasts.reduce(0) { $0 + $1.estimatedInventoryMarketValue }
         let bottleneck = forecasts.first(where: { !$0.bottleneck.contains("概ね均衡") })?.bottleneck

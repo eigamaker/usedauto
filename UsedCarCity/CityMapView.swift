@@ -379,7 +379,7 @@ private struct MapDock: View {
                                         Text("販売 \(buyers)組・買取 \(sellers)件・在庫 \(store.inventoryCount)台")
                                     }
                                 } icon: {
-                                    Image(systemName: store.isOperational ? "storefront.fill" : "hammer.fill")
+                                    Image(systemName: store.isOperational ? "storefront.fill" : store.idleReason == .suspended ? "moon.zzz.fill" : "hammer.fill")
                                 }
                             }
                         }

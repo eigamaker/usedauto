@@ -13,6 +13,7 @@ struct ManagementFigures: ProfitStatement {
     let depreciation: Int
     let fixedCosts: Int
     let interest: Int
+    let deferredInterest: Int
     let customerClaims: Int
     let operatingProfit: Int
     let extraordinaryProfit: Int
@@ -34,6 +35,7 @@ struct ManagementFigures: ProfitStatement {
         depreciation = total(\.depreciation)
         fixedCosts = total(\.fixedCosts)
         interest = total(\.interest)
+        deferredInterest = total(\.deferredInterest)
         customerClaims = total(\.customerClaims)
         operatingProfit = total(\.operatingProfit)
         extraordinaryProfit = total(\.extraordinaryProfit)
@@ -44,7 +46,7 @@ struct ManagementFigures: ProfitStatement {
     }
 
     /// 期間中に現金で払った、車の仕入れのほかの経費と利息。
-    var cashExpenses: Int { personnel + rent + advertising + fixedCosts + customerClaims + interest }
+    var cashExpenses: Int { personnel + rent + advertising + fixedCosts + customerClaims + interest - deferredInterest }
     /// 車検などの粗利で払えない固定費を、車の限界利益で払い切るのに要る台数。
     var breakEvenUnits: Int? {
         let contribution = contributionProfit - serviceGrossProfit
@@ -61,10 +63,12 @@ struct MonthlyCommitment {
     var overhead = 0
     var depreciation = 0
     var interest = 0
+    /// 支払いを待ってもらっている間の利息。費用にはなるが、現金は出ない。
+    var deferredInterest = 0
 
     var fixedCosts: Int { payroll + rent + advertising + overhead + depreciation }
     /// 減価償却は現金が出ないので除き、利息を足す。
-    var cash: Int { payroll + rent + advertising + overhead + interest }
+    var cash: Int { payroll + rent + advertising + overhead + interest - deferredInterest }
 }
 
 extension GameEngine {
@@ -182,6 +186,7 @@ extension GameEngine {
 
     var monthlyCommitment: MonthlyCommitment {
         var total = MonthlyCommitment(interest: monthlyInterest(on: debt))
+        total.deferredInterest = total.interest * min(4, measures.deferralWeeksRemaining) / 4
         for store in stores where store.isOperational {
             total.payroll += monthlyPersonnelCost(for: store)
             total.rent += monthlyRent(for: store)

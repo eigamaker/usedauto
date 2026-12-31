@@ -24,7 +24,7 @@ struct MeasuresDesk: View {
             MeasureLink("店を休む、再開する", "営業中 \(stores.filter(\.isOperational).count)店・休業中 \(stores.filter { $0.idleReason == .suspended }.count)店") { SuspensionPage() }
         }
         MeasureGroup(title: "縮小して現金にする", art: "DetailEstate") {
-            MeasureLink("土地を売って借りる、借地を買う", "持っている土地 \(game.finance.landAssets.currency)") { LandPage() }
+            MeasureLink("土地を売って借りる", "持っている土地 \(game.finance.landAssets.currency)・借りている土地の買い取りもここで") { LandPage() }
             MeasureLink("小さい店に変える", "標準店と大型店でできます") { ShrinkPage() }
             MeasureLink("別の場所へ移る", "店の型、社員、在庫はそのまま移します") { RelocationPage() }
             MeasureLink("店を売る、たたむ", "競合に丸ごと売るか、別々に売ります") { StoreExitPage() }
@@ -70,7 +70,7 @@ private struct MeasureLabel: View {
             Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(GameTheme.panelEdge)
         }
         .padding(.vertical, 8).frame(minHeight: 44).contentShape(Rectangle())
-        .overlay(alignment: .top) { Divider() }
+        .overlay(alignment: .top) { Rectangle().fill(GameTheme.panelEdge.opacity(0.25)).frame(height: 1) }
     }
 }
 
@@ -323,7 +323,7 @@ private struct WagesPage: View {
             IllustratedNote(art: "WeekQuiet", title: "社員がいません", notes: ["社員を雇うと、給料が毎月の固定費になります。"])
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(title: "全員の月給を下げる", subtitle: "\(GameTuning.Measures.wageCutWeeks)週の間は、どの社員も辞めやすくなります")
+                SectionTitle(title: "全員の月給を下げる", subtitle: "店長の手当は変わりません。\(GameTuning.Measures.wageCutWeeks)週の間は、どの社員も辞めやすくなります")
                 if active > 0 {
                     Obstacle(text: "\(game.measures.wageCutPercent)%下げた後です。あと\(active)週は、続けて下げられません")
                 } else {
@@ -338,7 +338,7 @@ private struct WagesPage: View {
                     }
                 }
             }.gameCard(padding: 14)
-            Fact("解雇には、手当として1か月分の給料がかかります。特別損失になり、翌月から給料がなくなります。")
+            Fact("解雇には、手当として1か月分の給料がかかり、特別損失になります。入って2週までの人には、手当はかかりません。")
             ForEach(game.stores.filter { !$0.employees.isEmpty }) { store in
                 VStack(alignment: .leading, spacing: 10) {
                     StoreHeading(store: store)
@@ -554,7 +554,8 @@ private struct ShrinkPage: View {
         ForEach(shops) { store in
             VStack(alignment: .leading, spacing: 10) {
                 StoreHeading(store: store)
-                ForEach(StoreType.allCases.filter { $0.requiredGridCells < store.type.requiredGridCells }) { type in
+                if let obstacle = game.idleObstacle(for: store) { Obstacle(text: obstacle) }
+                ForEach(game.idleObstacle(for: store) != nil ? [] : StoreType.allCases.filter { $0.requiredGridCells < store.type.requiredGridCells }) { type in
                     if let quote = game.shrinkQuote(storeID: store.id, to: type) {
                         Divider()
                         Text("\(type.name)に変える").font(.subheadline.weight(.heavy))
