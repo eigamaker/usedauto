@@ -162,7 +162,7 @@ extension GameEngine {
 
         if turn.isMultiple(of: 12), activeEconomicEvents.isEmpty {
             let direction = gasolineChange >= 0 ? "上昇" : "下落"
-            let detail = "ガソリン\(gasolinePricePerLiter)円/L・日経平均\(nikkeiAverageYen.formatted())円・中古車需要\(marketDemandPercentage)%"
+            let detail = "ガソリン\(gasolinePricePerLiter)円/L、日経平均\(nikkeiAverageYen.formatted())円、中古車の需要は平年の\(marketDemandPercentage)%です。"
             recordCityEvent(CityEvent(turn: turn + 1, kind: .fuelPrice, title: "市場トレンド：燃料価格が\(direction)", detail: detail, isPositive: gasolinePrice <= Self.gasolineBaseline))
         }
     }

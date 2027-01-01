@@ -447,8 +447,8 @@ private struct ProfitDrivers: View {
                 .accessibilityElement(children: .combine)
             }
             if let previous {
-                Text("前の営業利益 \(previous.figures.profit.currency)　→　\(total.profit.currency)")
-                    .font(.caption.bold()).foregroundStyle(GameTheme.navy)
+                SpecGrid([SpecCell("前の営業利益", previous.figures.profit.currency),
+                          SpecCell("今の営業利益", total.profit.currency)], columns: 2)
             }
         }.gameCard(padding: 14)
         if let key = drivers.max(by: { abs($0.amount) < abs($1.amount) }), key.amount != 0, previous != nil {

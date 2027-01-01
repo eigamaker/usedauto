@@ -207,6 +207,8 @@ struct GuideLesson: Identifiable {
     /// 開店したら意味がなくなる回。開店した時点で終わりにする。
     var endsAtOpening = false
     var skipTitle = "スキップ"
+    /// 「1週間進める」を使う回。ボタンは地図にしかないので、ほかの画面では地図へ戻るボタンを添える。
+    var advancesFromMap: Bool { [.bidResult, .stockUp, .openStore, .weeklyReport].contains(id) }
 }
 
 // MARK: - カリキュラム
@@ -280,9 +282,10 @@ enum GuideCurriculum {
             title: "入札の結果を見る",
             speech: [
                 "入札の結果は、1週間進めると出ます。落札した車は、その次の週に店へ届きます。",
-                "一度に何台か入札しておくと、いくつか負けても車がそろいます。落札できた分だけ、現金が減ります。"
+                "一度に何台か入札しておくと、いくつか負けても車がそろいます。落札できた分だけ、現金が減ります。",
+                "週を進めると、街の新聞「翠浜カー通信」も届きます。景気や流行の記事が載っているので、次に仕入れる車を考える材料になります。"
             ],
-            objective: "右下の「1週間進める」で、1週間だけ進めてください。",
+            objective: "地図の右下にある「1週間進める」で、1週間だけ進めてください。",
             tip: "結果は、週間レポートと「仕入れ」の画面で確かめられます。",
             expression: .neutral,
             goal: .bidResolved,
@@ -299,7 +302,7 @@ enum GuideCurriculum {
                 "現金は使い切らないでください。開店すると、売れない月も賃料と維持費が出ていきます。\(GameTuning.Opening.reserveMonths)か月分は残しましょう。",
                 "届いた車に傷みがあれば、開店までに「在庫・整備」で直せます。費用と売値の上がり方を比べて決めましょう。"
             ],
-            objective: "入札と「1週間進める」をくり返して、\(GameTuning.Opening.stockTarget)台そろえてください。",
+            objective: "入札と、地図の右下にある「1週間進める」をくり返して、\(GameTuning.Opening.stockTarget)台そろえてください。",
             tip: "落札に1週、入庫に1週かかります。開店の\(GameTuning.Opening.lastBidWeeks)週前までの入札が、開店に間に合います。",
             expression: .think,
             goal: .openingStockReady,
@@ -314,7 +317,7 @@ enum GuideCurriculum {
                 "売る車の用意ができました。もう少し仕入れてもかまいませんし、このまま開店の日まで進めることもできます。"
             ],
             objective: "準備ができたら、開店まで進めてください。",
-            tip: "右下の「1週間進める」からも、開店まで進められます。",
+            tip: "地図の右下にある「1週間進める」からも、開店まで進められます。",
             expression: .cheer,
             goal: .storeOpened,
             action: .advanceToOpening
@@ -339,7 +342,7 @@ enum GuideCurriculum {
             chapter: .weekly,
             title: "1週間進めて週報を読む",
             speech: [
-                "右下の「1週間進める」を押すと、その週の結果が週間レポートで届きます。",
+                "地図の右下にある「1週間進める」を押すと、その週の結果が週間レポートで届きます。",
                 "最初に見るのは、売れた台数と営業利益です。次に「お金の動き」で、現金が増えた理由と減った理由を確かめます。",
                 "車を仕入れた週は、黒字でも現金が減ります。車が売れると戻ってきます。"
             ],

@@ -66,9 +66,8 @@ struct ShowroomCard: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(batch.vehicleName).font(.subheadline.weight(.heavy))
                     .lineLimit(1).minimumScaleFactor(0.65)
-                Text("\(String(batch.modelYear))年式 ・ \(batch.mileage.formatted())km")
-                    .font(.caption.weight(.medium)).foregroundStyle(GameTheme.panelEdge)
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                SpecGrid([SpecCell("年式", "\(String(batch.modelYear))年"),
+                          SpecCell("走行距離", "\(batch.mileage.formatted())km")], columns: 2)
                 HStack(spacing: 5) {
                     if let price {
                         Image(systemName: "yensign.circle.fill").foregroundStyle(GameTheme.goldDark)

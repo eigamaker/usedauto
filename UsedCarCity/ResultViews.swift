@@ -308,8 +308,8 @@ private struct WeekSummary: View {
                             .frame(width: 96, height: 68,alignment: .trailing).clipped().clipShape(RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading,spacing: 5) {
                             Text("今週の商談").font(.headline.weight(.heavy))
-                            Text("\(report.salesSummary.negotiations)件の商談  ・  \(report.salesSummary.missedBuyers)人が見送り")
-                                .font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
+                            SpecGrid([SpecCell("商談", "\(report.salesSummary.negotiations)件"),
+                                      SpecCell("見送った客", "\(report.salesSummary.missedBuyers)人")], columns: 2)
                         }
                         Spacer(minLength: 0)
                         Image(systemName:"chevron.right").font(.caption.bold())
@@ -482,27 +482,25 @@ private struct TradeSlip: View {
                 VStack(alignment: .leading,spacing: 3) {
                     Text(car.vehicleName).font(.headline)
                     Text(car.storeName).font(.caption).foregroundStyle(GameTheme.panelEdge)
-                    switch car {
-                    case .sale(_,_,_,_,_,_,let power,let state,let count,let sale):
-                        Text("\(power.name)・\(state.name)・\(sale.channel)・\(count)台")
-                    case .acquisition(_,_,_,_,_,_,let power,let count,let purchase):
-                        Text("\(power.name)・\(purchase.source.name)・\(purchase.dispositionPlan.name)・\(count)台")
-                    }
                 }.font(.caption.bold())
             }
             switch car {
-            case .sale(_,_,_,_,_,_,_,_,_,let sale):
-                HStack {
-                    MetricView(title: "販売単価",value: sale.salePrice.currency)
-                    MetricView(title: "原価",value: sale.bookCost.currency)
-                    MetricView(title: "粗利",value: sale.grossProfit.currency,tint: sale.grossProfit < 0 ? GameTheme.danger : profitInk)
-                }
-            case .acquisition(_,_,_,_,_,_,_,_,let purchase):
-                HStack {
-                    MetricView(title: "仕入単価",value: purchase.paidAmount.currency)
-                    MetricView(title: "想定売価",value: purchase.expectedSalePrice.currency)
-                    MetricView(title: "想定粗利",value: purchase.expectedGrossProfit.currency,tint: purchase.expectedGrossProfit < 0 ? GameTheme.danger : profitInk)
-                }
+            case .sale(_,_,_,_,_,_,let power,let state,let count,let sale):
+                SpecGrid([SpecCell("動力", power.name), SpecCell("仕様", state.name),
+                          SpecCell("販売先", "\(sale.channel)"), SpecCell("台数", "\(count)台")], columns: 2)
+                SpecGrid([
+                    SpecCell("販売単価", sale.salePrice.currency),
+                    SpecCell("原価", sale.bookCost.currency),
+                    SpecCell("粗利", sale.grossProfit.currency, tint: sale.grossProfit < 0 ? GameTheme.danger : profitInk)
+                ])
+            case .acquisition(_,_,_,_,_,_,let power,let count,let purchase):
+                SpecGrid([SpecCell("動力", power.name), SpecCell("仕入れ先", purchase.source.name),
+                          SpecCell("用途", purchase.dispositionPlan.name), SpecCell("台数", "\(count)台")], columns: 2)
+                SpecGrid([
+                    SpecCell("仕入単価", purchase.paidAmount.currency),
+                    SpecCell("想定売価", purchase.expectedSalePrice.currency),
+                    SpecCell("想定粗利", purchase.expectedGrossProfit.currency, tint: purchase.expectedGrossProfit < 0 ? GameTheme.danger : profitInk)
+                ])
                 if purchase.expectedCustomizationCost > 0 {
                     Text("想定粗利は、修理や改造の見込み \(purchase.expectedCustomizationCost.currency)を引いた額です。")
                         .font(.caption).foregroundStyle(.secondary)

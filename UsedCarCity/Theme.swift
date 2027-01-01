@@ -376,6 +376,111 @@ struct MetricView: View {
     }
 }
 
+/// 見出しと値の1組。別々の情報を、空白や「・」でつながずに並べるための部品。
+struct SpecCell: View {
+    let title: String
+    let value: String
+    var tint: Color = GameTheme.ink
+
+    init(_ title: String, _ value: String, tint: Color = GameTheme.ink) {
+        self.title = title
+        self.value = value
+        self.tint = tint
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(GameTheme.panelEdge)
+                .lineLimit(2)
+            Text(value)
+                .font(.caption.weight(.heavy).monospacedDigit())
+                .foregroundStyle(tint)
+                // 短い値は途中で折らずに縮める。幅のある値（〜でつなぐ範囲など）だけ2行にする。
+                .lineLimit(value.count > 11 || value.contains("〜") ? 2 : 1)
+                .minimumScaleFactor(0.6)
+        }
+        .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 車や店員のデータを、罫線で区切った表に収める。最後の行は、余った幅を分け合う。
+struct SpecGrid: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    let cells: [SpecCell]
+    var columns: Int
+
+    init(_ groups: [SpecCell]..., columns: Int = 3) {
+        cells = groups.flatMap { $0 }
+        self.columns = columns
+    }
+
+    var body: some View {
+        let width = textSize.isAccessibilitySize ? 1 : max(1, columns)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        VStack(spacing: 1) {
+            ForEach(Array(stride(from: 0, to: cells.count, by: width)), id: \.self) { start in
+                HStack(spacing: 1) {
+                    ForEach(start..<min(start + width, cells.count), id: \.self) { index in
+                        cells[index]
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .background(Color.white)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .background(GameTheme.sand)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(GameTheme.sand, lineWidth: 1))
+    }
+}
+
+/// 同じ項目が何行も続くときの表。見出しは1回だけ出す。
+struct SpecTable: View {
+    let headers: [String]
+    let rows: [[String]]
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        VStack(spacing: 1) {
+            line(headers)
+                .font(.caption2.weight(.semibold)).foregroundStyle(GameTheme.panelEdge)
+                .background(GameTheme.cream)
+            ForEach(rows.indices, id: \.self) { index in
+                line(rows[index])
+                    .font(.caption.weight(.heavy).monospacedDigit()).foregroundStyle(GameTheme.ink)
+                    .background(Color.white)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(zip(headers, rows[index]).map { "\($0) \($1)" }.joined(separator: "、"))
+            }
+        }
+        .background(GameTheme.sand)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(GameTheme.sand, lineWidth: 1))
+    }
+
+    /// 最初の列は左に、数字の入るほかの列は右にそろえる。
+    private func line(_ values: [String]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(values.indices, id: \.self) { index in
+                Text(values[index]).lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, alignment: index == 0 ? .leading : .trailing)
+            }
+        }
+        .padding(.horizontal, 9).padding(.vertical, 6)
+    }
+}
+
+@MainActor extension VehicleConditionProfile {
+    var specCells: [SpecCell] {
+        [SpecCell("外装", "\(exterior)"), SpecCell("内装", "\(interior)"), SpecCell("機関", "\(mechanical)")]
+    }
+}
+
 struct SectionTitle: View {
     let title: String
     var subtitle: String? = nil

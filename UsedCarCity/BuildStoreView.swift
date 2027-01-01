@@ -169,8 +169,12 @@ private struct StorePlanEditor: View {
                             .clipShape(RoundedRectangle(cornerRadius: 11))
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).font(.headline.weight(.heavy))
-                            Text("\(footprintDescription(for: item))・展示\(item.capacity)台")
-                            Text("\(item.buildCost.currency)・\(isFounding ? "開店まで" : "工期")\(constructionWeeks(of: item))週間")
+                            SpecGrid([
+                                SpecCell("広さ", footprintDescription(for: item)),
+                                SpecCell("展示", "\(item.capacity)台"),
+                                SpecCell("建設費", item.buildCost.currency),
+                                SpecCell(isFounding ? "開店まで" : "工期", "\(constructionWeeks(of: item))週間")
+                            ], columns: 2)
                         }.font(.caption.bold()).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         Image(systemName: type == item ? "checkmark.circle.fill" : "circle")
@@ -203,8 +207,9 @@ private struct StorePlanEditor: View {
                             Image(systemName: facility.icon).foregroundStyle(GameTheme.teal).frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(facility.name).font(.subheadline.bold())
-                                Text("設置 \(facility.installationCost.currency)・月\(facility.monthlyCost.currency)　\(facility.summary)")
-                                    .font(.caption2).foregroundStyle(.secondary)
+                                Text(facility.summary).font(.caption2).foregroundStyle(.secondary)
+                                SpecGrid([SpecCell("設置費", facility.installationCost.currency),
+                                          SpecCell("月の費用", facility.monthlyCost.currency)], columns: 2)
                             }
                             Spacer()
                             Image(systemName: facilities.contains(facility) ? "checkmark.circle.fill" : "circle")

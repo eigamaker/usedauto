@@ -177,8 +177,7 @@ struct BidExposure: View {
                     .tint(free < 0 ? GameTheme.danger : GameTheme.orange)
                     .accessibilityLabel("手元資金に対する入札額")
                 if online > 0 {
-                    Text("会場 \(venue.currency) ・ ネット \(online.currency)")
-                        .font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
+                    SpecGrid([SpecCell("会場の入札", venue.currency), SpecCell("ネットの入札", online.currency)], columns: 2)
                 }
             }
             if free < 0 {
@@ -215,7 +214,7 @@ private struct CashFlowCard: View {
             let payments = weeks.reduce(0) { $0 + $1.vehicleCashSummary.acquisitionCashPaid }
             let peak = max(abs(receipts), abs(payments), 1)
             VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(title: "車両取引の収支", subtitle: "確定した直近\(weeks.count)週 ・ 店舗の車両明細から集計")
+                SectionTitle(title: "車両取引の収支", subtitle: "確定した直近\(weeks.count)週を、店舗の車両明細から集計")
                 FinanceRow(title: "販売の受取額", value: receipts, negative: receipts < 0)
                 SignedBar(value: receipts, limit: peak)
                 FinanceRow(title: "仕入れの支払額", value: -payments, negative: payments > 0)

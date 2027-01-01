@@ -167,17 +167,17 @@ struct InventoryCustomizationSheet: View {
                         Text("故障も一緒に直します。施工費のうち\(preview.faultRepairCost.currency)が修理の分です。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    HStack {
-                        Text("外装")
-                        Text("\(car.condition.exterior) → \(preview.resultingCondition.exterior)")
-                        Spacer()
-                        Label(preview.fulfillmentMode.name, systemImage: "wrench.and.screwdriver")
-                    }
-                    .font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
+                    SpecGrid([
+                        SpecCell("今の外装", "\(car.condition.exterior)"),
+                        SpecCell("施工後の外装", "\(preview.resultingCondition.exterior)", tint: GameTheme.teal),
+                        SpecCell("施工する所", preview.fulfillmentMode.name)
+                    ])
                     DisclosureGroup("車両状態と施工方法") {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("現在　\(car.condition.displayText)")
-                            Text("完了時　\(preview.resultingCondition.displayText)")
+                            Text("現在").fontWeight(.bold)
+                            SpecGrid(car.condition.specCells)
+                            Text("完了時").fontWeight(.bold)
+                            SpecGrid(preview.resultingCondition.specCells)
                             Text("整備担当と設備が空いていれば内製し、それ以外は外注します。")
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 5)
                     }

@@ -84,9 +84,13 @@ struct StoreNewsLink: View {
                     .resizable().scaledToFill().frame(width: 87, height: 56).clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 9))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(urgent ? "号外  •  翠浜カー通信" : "今週のニュース  •  翠浜カー通信")
-                        .font(.caption.weight(.heavy)).foregroundStyle(urgent ? GameTheme.danger : GameTheme.hudTop)
-                    Text(issue?.leadHeadline ?? "開店特集　街の相場をチェック")
+                    HStack(spacing: 6) {
+                        Text(urgent ? "号外" : "新聞").font(.caption2.weight(.black)).foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(urgent ? GameTheme.danger : PressStyle.ink)
+                        Text("翠浜カー通信").mincho(13, .caption).foregroundStyle(PressStyle.ink)
+                    }
+                    Text(issue?.leadHeadline ?? "開店特集。街の相場をチェック")
                         .font(.subheadline.bold()).foregroundStyle(GameTheme.ink).lineLimit(2)
                 }
                 Spacer(minLength: 0)
@@ -94,17 +98,147 @@ struct StoreNewsLink: View {
             }
             .multilineTextAlignment(.leading)
             .padding(8).padding(.trailing, 4)
-            .background(GameTheme.panel, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(GameTheme.panelLip))
+            .background(PressStyle.paper)
+            .overlay(Rectangle().strokeBorder(PressStyle.ink.opacity(0.55)))
         }
         .buttonStyle(.gamePress)
         .sheet(isPresented: $open) { MarketNewspaperView() }
     }
 }
 
+/// 新聞だけに使う紙と活字。ゲームの画面（角丸の札と丸い文字）と見分けるため、ほかの画面では使わない。
+enum PressStyle {
+    static let paper = Color(red: 0.945, green: 0.94, blue: 0.915)
+    static let ink = Color(red: 0.11, green: 0.10, blue: 0.09)
+
+}
+
+private extension View {
+    /// アプリ全体の丸い文字（`fontDesign(.rounded)`）を外さないと、明朝にならない。
+    func mincho(_ size: CGFloat, _ style: Font.TextStyle) -> some View {
+        font(.custom("HiraMinProN-W6", size: size, relativeTo: style)).fontDesign(nil)
+    }
+}
+
+/// 新聞の太い線と細い線。
+private struct PressRule: View {
+    var body: some View {
+        VStack(spacing: 2) {
+            Rectangle().frame(height: 3)
+            Rectangle().frame(height: 1)
+        }
+        .foregroundStyle(PressStyle.ink).accessibilityHidden(true)
+    }
+}
+
+/// 白黒の報道写真。
+private struct PressPhoto: View {
+    let asset: String
+
+    var body: some View {
+        IllustratedBanner(asset: asset)
+            .grayscale(1).contrast(1.12)
+            .overlay(Rectangle().strokeBorder(PressStyle.ink, lineWidth: 1))
+    }
+}
+
+/// 新聞の題字。日付と号の種類を、題字の下の枠に分けて入れる。
+private struct PressMasthead: View {
+    let issue: MarketNewspaperIssue
+    let isPreview: Bool
+
+    var body: some View {
+        VStack(spacing: 7) {
+            PressRule()
+            Text("翠浜カー通信")
+                .mincho(40, .largeTitle).tracking(4)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 0) {
+                Text("街の新聞").frame(maxWidth: .infinity)
+                Divider().overlay(PressStyle.ink)
+                Text(issue.edition).frame(maxWidth: .infinity)
+                Divider().overlay(PressStyle.ink)
+                Text(isPreview ? "創刊準備号" : issue.isBreaking ? "号外" : "週刊")
+                    .fontWeight(.black)
+                    .foregroundStyle(issue.isBreaking ? .white : PressStyle.ink)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(issue.isBreaking ? GameTheme.danger : .clear)
+            }
+            .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
+            .frame(height: 26)
+            .overlay(Rectangle().strokeBorder(PressStyle.ink, lineWidth: 1))
+        }
+        .foregroundStyle(PressStyle.ink)
+    }
+}
+
+/// 週を進めた後、紙面の前に出す。新聞が届いたことと、読まずに閉じられることを伝える。
+private struct PressArrival: View {
+    let issue: MarketNewspaperIssue
+    let isFirst: Bool
+    let read: () -> Void
+    let later: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Label(issue.isBreaking ? "号外が届きました" : "新聞が届きました", systemImage: "newspaper.fill")
+                    .font(.title2.weight(.black)).foregroundStyle(.white)
+                Button(action: read) {
+                    VStack(alignment: .leading, spacing: 11) {
+                        PressMasthead(issue: issue, isPreview: false)
+                        Text(issue.leadHeadline).mincho(23, .title2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        PressPhoto(asset: issue.articles.first?.cover ?? "PressEconomy")
+                    }
+                    .foregroundStyle(PressStyle.ink)
+                    .padding(15)
+                    .background(PressStyle.paper)
+                    .rotationEffect(.degrees(-1.5))
+                    .shadow(color: .black.opacity(0.5), radius: 10, y: 7)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("翠浜カー通信、\(issue.leadHeadline)")
+                .accessibilityHint("新聞を読む")
+                if isFirst {
+                    HStack(alignment: .top, spacing: 11) {
+                        GuideAvatarView(expression: .point, size: 50).accessibilityHidden(true)
+                        Text("街の新聞は、週が進むたびに届きます。景気や流行、競合の動きが載っています。今読まなくても、地図の「新聞」からいつでも読めます。")
+                            .font(.subheadline).lineSpacing(3)
+                            .foregroundStyle(GameTheme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(GameTheme.panel, in: RoundedRectangle(cornerRadius: 14))
+                }
+                VStack(spacing: 11) {
+                    Button(action: read) {
+                        Text("新聞を読む").font(.headline).frame(maxWidth: .infinity)
+                    }.buttonStyle(.gamePrimary).tint(GameTheme.orange)
+                    Button(action: later) {
+                        Text("読まずに閉じる").font(.subheadline.bold()).frame(maxWidth: .infinity)
+                    }.buttonStyle(.gameSecondary).tint(GameTheme.navy)
+                }
+            }
+            .padding(.horizontal, 24).padding(.vertical, 28)
+        }
+        .background(
+            LinearGradient(colors: [Color(red: 0.36, green: 0.22, blue: 0.12), Color(red: 0.18, green: 0.10, blue: 0.05)],
+                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+        )
+    }
+}
+
 struct MarketNewspaperView: View {
     @EnvironmentObject private var game: GameEngine
     @Environment(\.dismiss) private var dismiss
+    /// 週を進めて届いたとき。紙面の前に、届いたことを知らせる。
+    var arrives = false
+    @State private var opened = false
     @State private var selectedIssueID: UUID?
     @State private var preview: MarketNewspaperIssue?
     @State private var desk = "一面"
@@ -116,31 +250,43 @@ struct MarketNewspaperView: View {
     }
 
     var body: some View {
+        if arrives, !opened, let latest = game.newspaperIssues.first {
+            PressArrival(issue: latest, isFirst: game.newspaperIssues.count == 1,
+                         read: { withAnimation(.easeInOut(duration: 0.25)) { opened = true } },
+                         later: { dismiss() })
+        } else {
+            paper
+        }
+    }
+
+    private var paper: some View {
         NavigationStack {
             Group {
                 if let issue {
-                    VStack(spacing: 0) {
-                        masthead(issue)
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 15) {
-                                if charts {
-                                    MarketCharts(facts: issue.facts)
-                                } else {
-                                    frontPage(issue)
-                                }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 15) {
+                            PressMasthead(issue: issue, isPreview: game.newspaperIssues.isEmpty)
+                            desks(issue)
+                            if charts {
+                                MarketCharts(facts: issue.facts)
+                            } else {
+                                frontPage(issue)
                             }
-                            .padding(15)
                         }
-                        .id(charts ? "市況" : desk + issue.id.uuidString)
+                        .padding(15)
                     }
+                    .id(issue.id)
                 } else {
                     ProgressView()
                 }
             }
-            .foregroundStyle(GameTheme.ink)
-            .background(GameTheme.cream)
-            .navigationTitle("翠浜カー通信")
+            .foregroundStyle(PressStyle.ink)
+            .background(PressStyle.paper)
+            .navigationTitle("新聞")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PressStyle.ink, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if game.newspaperIssues.count > 1 {
@@ -151,7 +297,7 @@ struct MarketNewspaperView: View {
                                     desk = "一面"
                                     charts = false
                                 } label: {
-                                    Label(item.edition + (item.id == game.newspaperIssues.first?.id ? "  最新" : ""),
+                                    Label(item.edition + (item.id == game.newspaperIssues.first?.id ? "（最新）" : ""),
                                           systemImage: item.id == issue?.id ? "checkmark" : "newspaper")
                                 }
                             }
@@ -173,93 +319,86 @@ struct MarketNewspaperView: View {
         }
     }
 
-    private func masthead(_ issue: MarketNewspaperIssue) -> some View {
-        VStack(spacing: 7) {
-            HStack {
-                Label(game.newspaperIssues.isEmpty ? "創刊準備号" : issue.isBreaking ? "号外" : "週刊", systemImage: "newspaper.fill")
-                    .font(.caption.weight(.black)).foregroundStyle(.white)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(issue.isBreaking ? GameTheme.danger : GameTheme.navy, in: Capsule())
-                Text(issue.edition).font(.subheadline.bold())
-                Spacer(minLength: 4)
-                Button { charts.toggle() } label: {
-                    Label(charts ? "記事に戻る" : "相場を見る", systemImage: charts ? "text.alignleft" : "chart.xyaxis.line")
-                        .font(.caption.bold()).foregroundStyle(GameTheme.hudTop).padding(.vertical, 9)
-                }
-            }
-            if !charts {
-                let desks = ["一面"] + ["景気・燃料","専門市場","街の動き","競合レポート"]
-                    .filter { section in issue.articles.contains { $0.section == section } }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
-                        ForEach(desks, id: \.self) { title in
-                            Button { desk = title } label: {
-                                Text(title == "競合レポート" ? "競合" : title)
-                                    .font(.subheadline.weight(.heavy))
-                                    .foregroundStyle(desk == title ? .white : GameTheme.navy)
-                                    .padding(.horizontal, 11).frame(minHeight: 35)
-                                    .background(desk == title ? GameTheme.navy : GameTheme.cream, in: Capsule())
-                            }
-                            .accessibilityAddTraits(desk == title ? .isSelected : [])
-                        }
+    /// 紙面の切り替え。「相場」も面の1つとして並べる。
+    private func desks(_ issue: MarketNewspaperIssue) -> some View {
+        let sections = ["一面"] + ["景気・燃料", "専門市場", "街の動き", "競合レポート"]
+            .filter { section in issue.articles.contains { $0.section == section } }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(sections, id: \.self) { title in
+                    deskTab(title == "競合レポート" ? "競合" : title, selected: !charts && desk == title) {
+                        desk = title
+                        charts = false
                     }
                 }
+                deskTab("相場の表", selected: charts) { charts = true }
             }
+            .overlay(Rectangle().strokeBorder(PressStyle.ink, lineWidth: 1))
         }
-        .padding(.horizontal, 15).padding(.vertical, 8)
-        .background(GameTheme.panel).overlay(alignment: .bottom) { Divider() }
+    }
+
+    private func deskTab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .mincho(15, .subheadline)
+                .foregroundStyle(selected ? PressStyle.paper : PressStyle.ink)
+                .padding(.horizontal, 12).frame(minHeight: 38)
+                .background(selected ? PressStyle.ink : .clear)
+                .overlay(alignment: .trailing) { Rectangle().fill(PressStyle.ink).frame(width: 1) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder private func frontPage(_ issue: MarketNewspaperIssue) -> some View {
         let items = issue.articles.filter { desk == "一面" || $0.section == desk }
         if let lead = items.first {
             Button { story = lead } label: {
-                VStack(alignment: .leading, spacing: 0) {
-                    IllustratedBanner(asset: lead.cover)
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
-                            Text(lead.topic).foregroundStyle(GameTheme.panelEdge)
-                            Spacer()
-                            Label("記事を読む", systemImage: "arrow.right.circle.fill").foregroundStyle(GameTheme.hudTop)
-                        }.font(.caption.weight(.heavy))
-                        Text(lead.headline).font(.title3.weight(.black)).minimumScaleFactor(0.84)
-                        Text(lead.summary).lineLimit(3).font(.subheadline).foregroundStyle(GameTheme.ink.opacity(0.79))
-                    }.padding(13)
+                VStack(alignment: .leading, spacing: 9) {
+                    topic(lead)
+                    Text(lead.headline).mincho(27, .title)
+                        .fixedSize(horizontal: false, vertical: true)
+                    PressPhoto(asset: lead.cover)
+                    Text(lead.summary).font(.subheadline).lineSpacing(4).lineLimit(4)
+                    Text("続きを読む").font(.caption.bold()).underline()
                 }
                 .multilineTextAlignment(.leading)
-                .background(GameTheme.panel)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(GameTheme.navy, lineWidth: 1.5))
-                .shadow(color: GameTheme.panelEdge.opacity(0.22),radius: 0,y: 3)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.gamePress)
+            .buttonStyle(.plain)
         }
         if items.count > 1 {
-            Text(desk == "一面" ? "今週のトピック" : "関連記事").font(.headline.weight(.black))
+            PressRule()
             VStack(spacing: 0) {
                 ForEach(items.dropFirst()) { item in
                     Button { story = item } label: {
-                        HStack(spacing: 11) {
-                            Image(decorative: item.cover).resizable().scaledToFill()
-                                .frame(width: 96, height: 66).clipped().clipShape(RoundedRectangle(cornerRadius: 11))
-                            VStack(alignment: .leading,spacing: 4) {
-                                Text(item.topic).font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
-                                Text(item.headline).font(.subheadline.weight(.heavy)).lineLimit(3)
+                        HStack(alignment: .top, spacing: 11) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                topic(item)
+                                Text(item.headline).mincho(17, .headline)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(GameTheme.panelEdge)
+                            Image(decorative: item.cover).resizable().scaledToFill()
+                                .frame(width: 96, height: 66).clipped().grayscale(1).contrast(1.12)
+                                .overlay(Rectangle().strokeBorder(PressStyle.ink, lineWidth: 1))
                         }
-                        .contentShape(Rectangle()).padding(10).multilineTextAlignment(.leading)
+                        .contentShape(Rectangle()).padding(.vertical, 11).multilineTextAlignment(.leading)
                     }
-                    .buttonStyle(.gamePress)
-                    if item.id != items.last?.id { Divider().padding(.horizontal, 10) }
+                    .buttonStyle(.plain)
+                    if item.id != items.last?.id { Rectangle().fill(PressStyle.ink.opacity(0.5)).frame(height: 1) }
                 }
             }
-            .background(GameTheme.panel, in: RoundedRectangle(cornerRadius: 15))
         }
     }
-}
 
+    private func topic(_ article: NewspaperArticle) -> some View {
+        Text(article.topic).font(.caption2.weight(.black))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .overlay(Rectangle().strokeBorder(PressStyle.ink, lineWidth: 1))
+    }
+}
 
 private struct PressStoryView: View {
     @EnvironmentObject private var game: GameEngine
@@ -301,14 +440,15 @@ private struct PressStoryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                IllustratedBanner(asset: article.cover).clipShape(RoundedRectangle(cornerRadius: 16))
+                PressRule()
                 HStack {
-                    Text(article.topic).font(.caption.weight(.heavy)).foregroundStyle(.white)
-                        .padding(.horizontal,10).padding(.vertical,5).background(GameTheme.navy,in: Capsule())
+                    Text(article.topic).font(.caption.weight(.heavy)).foregroundStyle(PressStyle.paper)
+                        .padding(.horizontal, 10).padding(.vertical, 5).background(PressStyle.ink)
                     Spacer()
-                    Text(issue.edition).font(.caption.bold()).foregroundStyle(GameTheme.panelEdge)
+                    Text(issue.edition).font(.caption.bold())
                 }
-                Text(article.headline).font(.title2.weight(.black)).minimumScaleFactor(0.84)
+                Text(article.headline).mincho(27, .title).fixedSize(horizontal: false, vertical: true)
+                PressPhoto(asset: article.cover)
                 Text(article.body).lineSpacing(6).fixedSize(horizontal: false, vertical: true)
                 if current {
                     if let challenge {
@@ -326,10 +466,13 @@ private struct PressStoryView: View {
             }
             .padding(16)
         }
-        .foregroundStyle(GameTheme.ink)
-        .background(GameTheme.cream)
+        .foregroundStyle(PressStyle.ink)
+        .background(PressStyle.paper)
         .navigationTitle(article.section)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(PressStyle.ink, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
         .alert("翠浜カー通信", isPresented: Binding(get: { message != nil },set: { if !$0 { message = nil } })) {
             Button("OK") { message = nil }
         } message: { Text(message ?? "") }
@@ -341,7 +484,7 @@ private struct MarketCharts: View {
     let facts: [NewspaperMarketFact]
 
     var body: some View {
-        Text("相場の動き").font(.title2.weight(.black))
+        Text("相場の動き").mincho(25, .title2)
         ForEach(facts) { fact in
             let tint = fact.severity >= .major ? GameTheme.danger : GameTheme.hudTop
             VStack(alignment: .leading, spacing: 8) {
@@ -367,9 +510,11 @@ private struct MarketCharts: View {
                     .chartYScale(domain: .automatic(includesZero: false))
                     .chartXAxis(.hidden).chartYAxis(.hidden).frame(height: 52)
                     HStack { Text("\(fact.history.count-1)週前"); Spacer(); Text("発行時") }
-                        .font(.caption2.bold()).foregroundStyle(GameTheme.panelEdge)
+                        .font(.caption2.bold())
                 }
-            }.gameCard(padding: 13)
+            }
+            .padding(12)
+            .overlay(Rectangle().strokeBorder(PressStyle.ink, lineWidth: 1))
         }
     }
 }

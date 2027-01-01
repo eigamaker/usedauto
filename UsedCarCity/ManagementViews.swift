@@ -116,6 +116,19 @@ struct CompetitorsCard: View {
     @State private var selectedOffer: CompetitorAcquisitionOffer?
     @State private var resultMessage: String?
 
+    /// 同じ車種と種類の在庫は、1行に合計する。
+    private func stockRows(_ stock: [(category: String, kind: String, count: Int)]) -> [[String]] {
+        var totals: [(category: String, kind: String, count: Int)] = []
+        for item in stock where item.count > 0 {
+            if let index = totals.firstIndex(where: { $0.category == item.category && $0.kind == item.kind }) {
+                totals[index].count += item.count
+            } else {
+                totals.append(item)
+            }
+        }
+        return totals.map { [$0.category, $0.kind, "\($0.count)台"] }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "競合企業", subtitle: "実在庫・価格・広告・設備・資金と、利益市場への追随状況")
@@ -130,7 +143,7 @@ struct CompetitorsCard: View {
                                     CapsuleLabel(text: "新規参入", color: .purple, icon: "sparkles")
                                 }
                             }
-                            Text("\(competitor.strategy)・\(competitor.plotIDs.count)店舗・勢力\(Int(competitor.strength * 100))")
+                            Text(competitor.strategy)
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -139,59 +152,56 @@ struct CompetitorsCard: View {
                     let cashRange = game.competitorEstimateRange(value: competitor.cash, seed: competitor.name.count)
                     let inventoryCount = competitor.branches.reduce(0) { $0 + $1.inventoryCount }
                     let inventoryRange = game.competitorEstimateRange(value: inventoryCount, seed: competitor.name.count + 19)
-                    Text("推定現金 \(cashRange.lowerBound.currency)〜\(cashRange.upperBound.currency)・在庫 \(inventoryRange.lowerBound)〜\(inventoryRange.upperBound)台・誤差±\(Int(GameTuning.MarketInformation.errorRate * 100))%")
-                        .font(.caption2.bold()).foregroundStyle(GameTheme.navy)
+                    SpecGrid([
+                        SpecCell("店舗", "\(competitor.plotIDs.count)店"),
+                        SpecCell("勢力", "\(Int(competitor.strength * 100))"),
+                        SpecCell("見積もりの誤差", "±\(Int(GameTuning.MarketInformation.errorRate * 100))%"),
+                        SpecCell("推定の現金", "\(cashRange.lowerBound.currency)〜\(cashRange.upperBound.currency)"),
+                        SpecCell("推定の在庫", "\(inventoryRange.lowerBound)〜\(inventoryRange.upperBound)台")
+                    ])
                     ForEach(competitor.branches) { branch in
                         let district = game.plot(id: branch.plotID)?.district ?? .suburb
-                        let categoryText = branch.inventory.filter { $0.count > 0 }.map {
-                            "\($0.category.name)/\($0.marketProductKind.name) \($0.count)"
-                        }.joined(separator: "・")
+                        let stock = stockRows(branch.inventory.map { ($0.category.name, $0.marketProductKind.name, $0.count) })
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text("\(district.shortName)店｜シェア\(Int(game.competitorMarketShare(competitor, in: district) * 100))%")
-                                Spacer()
-                                Text("価格\(Int(branch.priceIndex * 100))・広告\(branch.advertising.currency)")
+                            Text("\(district.shortName)店").font(.caption.bold()).foregroundStyle(GameTheme.ink)
+                            SpecGrid([
+                                SpecCell("シェア", "\(Int(game.competitorMarketShare(competitor, in: district) * 100))%"),
+                                SpecCell("価格の水準", "\(Int(branch.priceIndex * 100))"),
+                                SpecCell("広告", branch.advertising.currency),
+                                SpecCell("直近の売上", branch.lastRevenue.currency),
+                                SpecCell("直近の利益", branch.lastProfit.currency)
+                            ])
+                            if stock.isEmpty {
+                                LedgerLine("在庫", "なし")
+                            } else {
+                                SpecTable(headers: ["在庫の車種", "種類", "台数"], rows: stock)
                             }
-                            Text("在庫 \(categoryText.isEmpty ? "なし" : categoryText)｜設備 \(branch.facilities.map(\.name).joined(separator: "・"))")
-                            Text("直近 売上\(branch.lastRevenue.currency)・利益\(branch.lastProfit.currency)")
+                            LedgerLine("設備", branch.facilities.isEmpty ? "なし" : branch.facilities.map(\.name).joined(separator: "、"))
                             if !branch.productizationQueue.isEmpty {
-                                Text(
-                                    "商品化中 "
-                                        + branch.productizationQueue.map {
-                                            "\($0.marketProductKind.name) \($0.outsourced ? "外注" : "内製")・残\($0.weeksRemaining)週"
-                                        }.joined(separator: "／")
-                                )
-                                .foregroundStyle(.purple)
+                                SpecTable(headers: ["商品化中", "作業", "残り"], rows: branch.productizationQueue.map {
+                                    [$0.marketProductKind.name, $0.outsourced ? "外注" : "内製", "\($0.weeksRemaining)週"]
+                                })
                             }
                         }
                         .font(.caption2).foregroundStyle(.secondary)
                     }
                     let following = competitor.segmentResponseWeeks.filter { $0.value >= 4 }.sorted { $0.value > $1.value }
                     if !following.isEmpty {
-                        Label(
-                            "追随段階："
-                                + following.prefix(3).map {
-                                    let phase = $0.value >= 12 ? "設備投資" : $0.value >= 8 ? "広告・商品化" : "検証中"
-                                    return "\($0.key.category.name)/\($0.key.productKind.name) \(phase)"
-                                }.joined(separator: "・"),
-                            systemImage: "eye.trianglebadge.exclamationmark.fill"
-                        )
-                            .font(.caption2.bold()).foregroundStyle(GameTheme.orange)
-                        Text(
-                            following.prefix(3).map { item in
-                                let records = competitor.segmentRecords[item.key] ?? []
-                                let revenue = records.suffix(4).reduce(0) { $0 + $1.competitorRevenue }
-                                let cost = records.suffix(4).reduce(0) { $0 + $1.competitorCost }
-                                let companySales = records.suffix(4).reduce(0) { $0 + $1.competitorSales }
-                                let marketSales = game.segmentMarkets[item.key]?.recentFourWeeks.reduce(0) {
-                                    $0 + $1.fulfilled
-                                } ?? 0
-                                let share = marketSales > 0 ? companySales * 100 / marketSales : 0
-                                return "\(item.key.productKind.name)：4週粗利\((revenue - cost).currency)・成約シェア\(share)%"
-                            }.joined(separator: "／")
-                        )
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        Label("流行を追いかけている分野", systemImage: "eye.trianglebadge.exclamationmark.fill")
+                            .font(.caption.bold()).foregroundStyle(GameTheme.orange)
+                        ForEach(following.prefix(3), id: \.key) { item in
+                            let records = (competitor.segmentRecords[item.key] ?? []).suffix(4)
+                            let gross = records.reduce(0) { $0 + $1.competitorRevenue - $1.competitorCost }
+                            let companySales = records.reduce(0) { $0 + $1.competitorSales }
+                            let marketSales = game.segmentMarkets[item.key]?.recentFourWeeks.reduce(0) { $0 + $1.fulfilled } ?? 0
+                            SpecGrid([
+                                SpecCell("車種", item.key.category.name),
+                                SpecCell("種類", item.key.productKind.name),
+                                SpecCell("段階", item.value >= 12 ? "設備投資" : item.value >= 8 ? "広告と商品化" : "検証中"),
+                                SpecCell("4週の粗利", gross.currency),
+                                SpecCell("成約のシェア", "\(marketSales > 0 ? companySales * 100 / marketSales : 0)%")
+                            ])
+                        }
                     }
                     if let offer = game.competitorAcquisitionOffers.first(where: { $0.competitorID == competitor.id }),
                        let targetPlot = game.plot(id: offer.plotID) {
@@ -268,8 +278,9 @@ struct CompetitiveBattleCard: View {
                         )
                         VStack(alignment: .leading, spacing: 2) {
                             Text(offer.employee.name).font(.subheadline.bold())
-                            Text("\(game.competitorName(for: offer.competitorID))・販売\(offer.employee.salesSkill) / 仕入\(offer.employee.procurementSkill)")
-                                .font(.caption2).foregroundStyle(.secondary)
+                            Text(game.competitorName(for: offer.competitorID)).font(.caption).foregroundStyle(.secondary)
+                            SpecGrid([SpecCell("販売", "\(offer.employee.salesSkill)"),
+                                      SpecCell("仕入", "\(offer.employee.procurementSkill)")], columns: 2)
                         }
                         Spacer()
                         Button("獲得 \(offer.signingCost.currency)") {

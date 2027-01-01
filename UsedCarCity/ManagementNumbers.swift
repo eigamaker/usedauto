@@ -347,8 +347,8 @@ struct ScenarioPlanner: View {
                                 )) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(employee.name).font(.subheadline.bold())
-                                        Text("\(store.name)・\(employee.assignment.name)・月\(employee.monthlySalary.currency)")
-                                            .font(.caption).foregroundStyle(.secondary)
+                                        SpecGrid([SpecCell("店", store.name), SpecCell("担当", employee.assignment.name),
+                                                  SpecCell("月給", employee.monthlySalary.currency)])
                                     }
                                 }.tint(GameTheme.teal).padding(.trailing, 4)
                             }

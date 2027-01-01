@@ -96,6 +96,8 @@ final class GameEngine: ObservableObject {
     var lastFinishedGuideLesson: GuideLessonID?
     /// ガイドから店舗画面の特定タブへ誘導するためのリクエスト。
     @Published var guideStorePanelRequest: GuideStorePanel?
+    /// 増えるたびに、開いている画面を閉じて地図へ戻る。
+    @Published var mapReturnRequest = 0
     @Published var unlockedFeatures: Set<String> = ["仕入", "価格設定", "出店"]
     @Published var regionalOperations: [RegionalOperation] = []
     @Published var intercityShipments: [IntercityShipment] = []
@@ -747,6 +749,10 @@ final class GameEngine: ObservableObject {
 
     func requestGuideStorePanel(_ panel: GuideStorePanel) {
         guideStorePanelRequest = panel
+    }
+
+    func returnToMap() {
+        mapReturnRequest += 1
     }
 
     /// 誘導ボタンの行き先が、もう開ける状態か。
