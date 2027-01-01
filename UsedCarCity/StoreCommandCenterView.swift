@@ -54,6 +54,7 @@ struct StoreCommandCenterView: View {
     @EnvironmentObject private var game: GameEngine
     @Environment(\.dynamicTypeSize) private var textSize
     let storeID: UUID
+    var onWorkspace: (Bool) -> Void = { _ in }
     @State private var panel = StorePanel.initial
     @State private var showSettings = false
     @State private var showSurvey = false
@@ -63,7 +64,7 @@ struct StoreCommandCenterView: View {
         if let store = game.stores.first(where: { $0.id == storeID }),
            let plot = game.plot(id: store.plotID) {
             VStack(spacing: 14) {
-                StoreSceneHeader(store: store, plot: plot) { panel = .details }
+                StoreSceneHeader(store: store) { panel = .details }
                 GuideInlineCard(showing: [.research, .firstBid, .bidResult, .stockUp, .openStore, .negotiate, .buying, .service, .agedStock, .advertising, .staffing], perform: guideShortcut)
                 if store.isOperational {
                     operations(store)
@@ -81,6 +82,7 @@ struct StoreCommandCenterView: View {
             .sheet(isPresented: $showSurvey) { MarketSurveyView(storeID: storeID) }
             .sheet(isPresented: $showSignboard) { SignboardSheet(storeID: storeID) }
             .onAppear(perform: applyGuidePanelRequest)
+            .onChange(of: panel) { _, page in onWorkspace(page != nil) }
             .onChange(of: game.guideStorePanelRequest) { _, _ in applyGuidePanelRequest() }
         }
     }
@@ -114,20 +116,12 @@ struct StoreCommandCenterView: View {
         let open = max(0, store.type.capacity - store.inventoryCount - incoming - bids)
         let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: textSize.isAccessibilitySize ? 1 : 2)
         return VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text("今週の営業").font(.headline.weight(.heavy))
-                Spacer()
-                Text("\(game.month)月 第\(game.weekOfMonth)週")
-                    .font(.subheadline.bold().monospacedDigit()).foregroundStyle(GameTheme.hudTop)
-            }
             LazyVGrid(columns: columns, spacing: 11) {
                 action("販売", "来店 \(buyers)組", .sales, "ActionSales")
                 action("買取", "査定 \(sellers)件", .purchases, "ActionPurchase")
                 action("在庫・整備", orders > 0 ? "持ち込み \(orders)件" : "\(store.inventoryCount) / \(store.type.capacity)台", .inventory, "ActionService")
                 action("仕入れ", open > 0 ? "空き \(open)台" : "空きなし", .auction, "ActionAuction")
             }
-            suggestion(store, buyers: buyers, sellers: sellers, open: open)
-            StoreNewsLink()
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: textSize.isAccessibilitySize ? 2 : 5)) {
                 shortcut("看板", "signpost.right.fill") { showSignboard = true }
                 shortcut("店員", "person.3.fill") { panel = .team }
@@ -182,49 +176,6 @@ struct StoreCommandCenterView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 58)
             .contentShape(Rectangle())
-        }
-        .buttonStyle(.gamePress)
-    }
-
-    private func suggestion(_ store: Store, buyers: Int, sellers: Int, open: Int) -> some View {
-        let next: (String, String, StorePanel)
-        if game.ownerRemainingWorkEffort == 0 {
-            next = ("今週の工数を使い切りました", "店員に任せる仕事を選べます", .team)
-        } else if game.automaticProcurementFunds == 0 && game.hasAgedStock(store) {
-            next = ("仕入れの前に現金を確保しましょう", "長期在庫の値引きとAA出品を比べる", .inventory)
-        } else if buyers > 0 && game.canSellManually(storeID: storeID)
-                    && game.buyerLeads(for: storeID).contains(where: { lead in
-                        store.inventory.contains { !$0.isReserved && !$0.isInWorkshop && $0.category == lead.desiredCategory }
-                    }) {
-            next = ("お客様に車を提案できます", "希望条件と在庫を見比べる", .sales)
-        } else if open > 0 && game.automaticProcurementFunds > 0 && store.procurementControlMode == .owner,
-                  let gap = game.unmetCategoryDemand(at: store) {
-            next = ("\(gap.category.name)をお探しの方が\(gap.count)組", "次の来店に備えてオークションを確認", .auction)
-        } else if buyers > 0 && game.canSellManually(storeID: storeID) {
-            next = ("代替車の提案もできます", "見込み粗利と成約率を比べる", .sales)
-        } else if open > 0 && sellers > 0 && game.automaticProcurementFunds > 0 {
-            next = ("買取の相談が届いています", "希望額と見込み粗利を確認する", .purchases)
-        } else if open > 0 && store.inventoryCount < 5 && game.automaticProcurementFunds > 0 {
-            next = ("展示車を増やしましょう", "オークションで車を探す", .auction)
-        } else if store.lastProfit < 0 {
-            next = ("前週は赤字でした", "販売価格と広告予算を見直す", .finance)
-        } else {
-            next = ("お店の様子を確認しましょう", "営業成績と口コミを見る", .details)
-        }
-        return Button { panel = next.2 } label: {
-            HStack(spacing: 11) {
-                GuideAvatarView(expression: .point, size: 47).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(next.0).font(.subheadline.weight(.heavy))
-                    Text(next.1).font(.caption.bold()).foregroundStyle(GameTheme.hudTop)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.subheadline.bold())
-            }
-            .multilineTextAlignment(.leading)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(GameTheme.panel.opacity(0.72), in: RoundedRectangle(cornerRadius: 15))
-            .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(GameTheme.panelLip.opacity(0.7)))
         }
         .buttonStyle(.gamePress)
     }
@@ -318,6 +269,9 @@ struct StoreWorkspace: View {
             }
         }
         .navigationTitle(page.rawValue)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { Button("地図へ") { game.returnToMap() } }
+        }
         .storeNavigationBar()
         .navigationBarTitleDisplayMode(.inline)
         .background(GameTheme.cream)
@@ -1089,7 +1043,7 @@ private struct StoreInventoryPanel: View {
             }
         }
         .navigationDestination(item: $selectedCar) { id in
-            StockDetail(storeID: store.id, inventoryID: id)
+            StockPager(cars: visibleInventory.map { StockReference(storeID: store.id, id: $0.id) }, opening: id)
         }
     }
 
@@ -1104,14 +1058,86 @@ private struct StoreInventoryPanel: View {
     }
 }
 
-struct StockDetail: View {
+struct StockReference: Hashable, Identifiable {
+    let storeID: UUID
+    let id: UUID
+}
+
+/// 車両詳細を、一覧の並び順のまま横に送って見る画面。並びは開いた時のまま変えない。
+struct StockPager: View {
+    @EnvironmentObject private var game: GameEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var cars: [StockReference]
+    @State private var current: UUID
+
+    init(cars: [StockReference], opening: UUID) {
+        _cars = State(initialValue: cars)
+        _current = State(initialValue: opening)
+    }
+
+    private var index: Int { cars.firstIndex { $0.id == current } ?? 0 }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if cars.count > 1 {
+                HStack {
+                    step("前の車", "chevron.left", by: -1)
+                    Spacer(minLength: 0)
+                    Text("\(index + 1) / \(cars.count)").font(.subheadline.bold().monospacedDigit())
+                        .accessibilityLabel("\(cars.count)件のうち\(index + 1)件目")
+                    Spacer(minLength: 0)
+                    step("次の車", "chevron.right", by: 1)
+                }
+                .foregroundStyle(GameTheme.hudTop)
+                .padding(.horizontal, 8)
+                .background(GameTheme.panel)
+            }
+            TabView(selection: $current) {
+                ForEach(cars) { car in
+                    StockDetail(storeID: car.storeID, inventoryID: car.id) { dismiss() }.tag(car.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+        }
+        .background(GameTheme.cream)
+        .navigationTitle("車両詳細")
+        .navigationBarTitleDisplayMode(.inline)
+        .storeNavigationBar()
+        .onChange(of: current) { seen, _ in recordAgedStock(seen) }
+        .onDisappear { recordAgedStock(current) }
+    }
+
+    private func step(_ title: String, _ icon: String, by offset: Int) -> some View {
+        let target = index + offset
+        return Button {
+            if cars.indices.contains(target) { withAnimation { current = cars[target].id } }
+        } label: {
+            Image(systemName: icon).font(.headline).frame(width: 52, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!cars.indices.contains(target))
+        .opacity(cars.indices.contains(target) ? 1 : 0.25)
+        .accessibilityLabel(title)
+    }
+
+    /// 長く残っている車を見終えたら、売れ残りの案内を終える。
+    private func recordAgedStock(_ id: UUID) {
+        guard let car = cars.first(where: { $0.id == id }),
+              let batch = game.stores.first(where: { $0.id == car.storeID })?.inventory.first(where: { $0.id == id }),
+              game.inventoryAgeWeeks(for: batch) >= GameTuning.Guide.agedStockWeeks else { return }
+        game.recordGuide(.agedStock)
+    }
+}
+
+private struct StockDetail: View {
     @EnvironmentObject private var game: GameEngine
     let storeID: UUID
     let inventoryID: UUID
+    /// 出品してこの車が店からなくなった時に呼ぶ。
+    let removed: () -> Void
     @State private var selectedJob: WorkshopProjectKind?
     @State private var showResult = false
     @State private var confirmConsignment = false
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
@@ -1159,7 +1185,7 @@ struct StockDetail: View {
                                 Button("手取り約\(quote.proceeds.currency)で出品") {
                                     if game.consignInventory(storeID: storeID, inventoryID: batch.id) {
                                         game.recordGuide(.agedStock)
-                                        dismiss()
+                                        removed()
                                     }
                                 }
                                 Button("キャンセル", role: .cancel) {}
@@ -1195,13 +1221,6 @@ struct StockDetail: View {
                 ContentUnavailableView("在庫がありません", systemImage: "car")
             }
         }
-        .navigationTitle("車両詳細")
-        .onDisappear {
-            guard let batch = game.stores.first(where: { $0.id == storeID })?.inventory.first(where: { $0.id == inventoryID }),
-                  game.inventoryAgeWeeks(for: batch) >= GameTuning.Guide.agedStockWeeks else { return }
-            game.recordGuide(.agedStock)
-        }
-        .storeNavigationBar()
         .background(GameTheme.cream)
         .sheet(item: $selectedJob) { job in
             InventoryCustomizationSheet(storeID: storeID, inventoryID: inventoryID, initialKind: job)
@@ -1255,34 +1274,27 @@ struct StockDetail: View {
     }
 }
 
+/// 店の名前、様子、使えるお金と工数。店の建物は後ろの地図で見えるので、絵は重ねない。
 private struct StoreSceneHeader: View {
     @EnvironmentObject private var game: GameEngine
     let store: Store
-    let plot: LandPlot
     let details: () -> Void
     @State private var showRename = false
     @State private var nameDraft = ""
 
+    @ViewBuilder private var status: some View {
+        if let remaining = store.renovationMonthsRemaining {
+            CapsuleLabel(text: "改装中・あと\(remaining)週", color: GameTheme.orange, icon: "hammer.fill")
+        } else if store.idleReason == .suspended {
+            CapsuleLabel(text: "休業中", color: GameTheme.panelEdge, icon: "moon.zzz.fill")
+        } else if store.isOperational {
+            CapsuleLabel(text: store.trafficLevel.name, color: store.trafficLevel.color, icon: store.trafficLevel.icon)
+        }
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
         VStack(spacing: 0) {
-            IllustratedBanner(asset: store.openingMonthsRemaining == nil && !store.isRenovating ? store.type.storefront : "ShopBuilding")
-                .accessibilityLabel(store.type.name)
-                .overlay(alignment: .topLeading) {
-                    Label(plot.district.name, systemImage: plot.district.symbol)
-                        .font(.caption.bold()).foregroundStyle(.white)
-                        .padding(.horizontal, 9).padding(.vertical, 6)
-                        .background(GameTheme.hudEdge.opacity(0.86), in: Capsule()).padding(8)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if let remaining = store.renovationMonthsRemaining {
-                        CapsuleLabel(text: "改装中・あと\(remaining)週", color: GameTheme.orange, icon: "hammer.fill").padding(8)
-                    } else if store.idleReason == .suspended {
-                        CapsuleLabel(text: "休業中", color: GameTheme.panelEdge, icon: "moon.zzz.fill").padding(8)
-                    } else if store.isOperational {
-                        CapsuleLabel(text: store.trafficLevel.name, color: store.trafficLevel.color, icon: store.trafficLevel.icon).padding(8)
-                    }
-                }
             HStack(spacing: 8) {
                 Button {
                     nameDraft = store.name
@@ -1303,6 +1315,7 @@ private struct StoreSceneHeader: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(store.name)の店名を変更")
                 Spacer(minLength: 0)
+                status
                 Button(action: details) {
                     HStack(spacing: 4) {
                         Text("店舗詳細")

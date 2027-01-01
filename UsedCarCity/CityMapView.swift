@@ -34,14 +34,19 @@ struct CityMapView: View {
     @State private var showCompanyDashboard = false
     @State private var showMarketNewspaper = false
     @State private var didOpenDemoAuction = false
+    @State private var showProposals = false
+    /// 店と区画のシートの高さ。はじめは地図を上に残し、仕事の画面に入ると全体に広げる。
+    @State private var plotDetent = CityMapView.mapDetent
     @State private var showGoals = false
     @State private var showGrowthStrategy = false
     @State private var showGuideProfitLoss = false
     @State private var showMarketSurvey = false
     @State private var confirmOpening = false
 
+    private static let mapDetent = PresentationDetent.fraction(0.6)
+
     private var suspendMap: Bool {
-        scenePhase != .active || selectedPlot != nil || showAuction || showGoals || showGrowthStrategy ||
+        scenePhase != .active || (selectedPlot != nil && plotDetent == .large) || showAuction || showProposals || showGoals || showGrowthStrategy ||
         showSearch || showNationalMap || showCompanyDashboard || showMarketNewspaper ||
         showGuideProfitLoss || showMarketSurvey || settingsPresented || game.weeklyPresentationStage != nil || game.gameOver
     }
@@ -52,14 +57,16 @@ struct CityMapView: View {
                 ZStack {
                     GridCityMapSurface(
                         suspended: suspendMap,
-                        layer: layer,
-                        demandCategory: demandCategory,
+                        layer: $layer,
+                        demandCategory: $demandCategory,
                         selectedPlot: $selectedPlot,
                         showAuction: $showAuction,
                         focusRequest: focusRequest,
                         controlFrames: controlFrames,
                         isExpanded: isExpanded,
-                        toggleExpanded: { isExpanded.toggle() }
+                        toggleExpanded: { isExpanded.toggle() },
+                        openJob: openJob,
+                        openSearch: { showSearch = true }
                     )
                         .frame(width: proxy.size.width, height: proxy.size.height)
                     VStack(spacing: 0) {
@@ -67,42 +74,10 @@ struct CityMapView: View {
                             GuideToggleButton()
                             MapCityPlaque()
                             Spacer(minLength: 0)
-                            Button { showSearch = true } label: {
-                                GameIconTile(title: "地区を探す", icon: "magnifyingglass", size: 38, showsTitle: false)
-                            }
-                            .buttonStyle(.gamePress)
-                            Menu {
-                                ForEach(MapLayer.allCases) { item in
-                                    if item == .vehicleDemand {
-                                        Menu {
-                                            ForEach(VehicleCategory.allCases) { category in
-                                                Button {
-                                                    demandCategory = category
-                                                    withAnimation(.easeInOut(duration: 0.25)) { layer = .vehicleDemand }
-                                                } label: { Label(category.name, systemImage: category.icon) }
-                                            }
-                                        } label: {
-                                            Label(item.name, systemImage: item.icon)
-                                        }
-                                    } else {
-                                        Button {
-                                            withAnimation(.easeInOut(duration: 0.25)) { layer = item }
-                                        } label: {
-                                            Label(item.name, systemImage: item.icon)
-                                        }
-                                    }
-                                }
-                            } label: {
-                                GameIconTile(
-                                    title: layer.name,
-                                    icon: "square.3.layers.3d.top.filled",
-                                    tint: layer == .normal ? GameTheme.hudTop : GameTheme.orange,
-                                    size: 38,
-                                    showsTitle: false
-                                )
-                            }
                         }
-                        .padding(.horizontal, 10)
+                        // 右上は、地図側の「地図の見方」ボタンの場所。
+                        .padding(.leading, 10)
+                        .padding(.trailing, 56)
                         .padding(.top, 8)
                         .reservesMapLabelSpace()
                         Spacer()
@@ -147,15 +122,26 @@ struct CityMapView: View {
             }
             .background(Color(red: 0.24, green: 0.62, blue: 0.80))
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(item: $selectedPlot) { plot in
-                PlotDetailView(plotID: plot.id)
-                    .presentationDetents(game.store(at: plot.id) == nil ? [.medium, .large] : [.large])
-                    .presentationDragIndicator(.visible)
+            .sheet(item: $selectedPlot, onDismiss: { plotDetent = Self.mapDetent }) { plot in
+                PlotDetailView(plotID: plot.id) { isWorking in
+                    plotDetent = isWorking ? .large : Self.mapDetent
+                }
+                .presentationDetents([Self.mapDetent, .large], selection: $plotDetent)
+                .presentationContentInteraction(.scrolls)
+                .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showAuction) {
                 AuctionSheet()
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showProposals) {
+                NavigationStack {
+                    ProposalsPage()
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showProposals = false } }
+                        }
+                }
             }
             .sheet(isPresented: $showSearch) {
                 MapSearchView { kind in
@@ -214,9 +200,30 @@ struct CityMapView: View {
                 selectedPlot = nil
                 showAuction = false
                 showGrowthStrategy = false
+                showCompanyDashboard = false
             }
             .onAppear(perform: openDemoAuctionIfNeeded)
         }
+    }
+
+    /// 地図の札から、その仕事の画面を直接開く。
+    private func openJob(_ job: MapJob) {
+        switch job.kind {
+        case .proposals: showProposals = true
+        case .visitors: openStore(job.plotID, panel: .sales)
+        case .sellers: openStore(job.plotID, panel: .purchases)
+        case .orders: openStore(job.plotID, panel: .inventory)
+        case .combined: openStore(job.plotID, panel: nil)
+        }
+    }
+
+    private func openStore(_ plotID: Int, panel: GuideStorePanel?) {
+        guard let plot = game.plot(id: plotID) else { return }
+        if let panel {
+            game.requestGuideStorePanel(panel)
+            plotDetent = .large
+        }
+        selectedPlot = plot
     }
 
     /// ガイドカードの誘導ボタンから、該当画面へ移動します。
@@ -237,6 +244,7 @@ struct CityMapView: View {
             let aged = game.currentGuideLesson?.id == .agedStock ? game.stores.first { game.hasAgedStock($0) } : nil
             guard let store = aged ?? game.stores.first, let plot = game.plot(id: store.plotID) else { return }
             game.requestGuideStorePanel(panel)
+            if panel != .store { plotDetent = .large }
             focusRequest = MapFocusRequest(plotID: plot.id)
             selectedPlot = plot
         case .openWeeklyReport:
@@ -256,34 +264,28 @@ struct CityMapView: View {
     }
 }
 
-/// マップ左上の都市名プレート。自社と競合の店舗数を常に示します。
+/// 地図の左上の札。今週、社長があとどれだけ動けるかを示す。週を進める前に見る数字。
 private struct MapCityPlaque: View {
     @EnvironmentObject private var game: GameEngine
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text("翠浜市")
-                .font(.system(size: 14, weight: .black, design: .rounded))
-                .foregroundStyle(.white)
-            HStack(spacing: 3) {
-                Image(systemName: "flag.fill").font(.system(size: 9, weight: .black))
-                Text("\(game.stores.count)")
+        HStack(spacing: 7) {
+            if game.stores.isEmpty {
+                Text("翠浜市")
+            } else {
+                Image(systemName: "clock.fill").foregroundStyle(GameTheme.gold)
+                Text("残り工数 \(game.ownerRemainingWorkEffort)/\(game.ownerWeeklyWorkCapacity)")
             }
-            .foregroundStyle(GameTheme.mint)
-            HStack(spacing: 3) {
-                Image(systemName: "flag.fill").font(.system(size: 9, weight: .black))
-                Text("\(game.competitors.reduce(0) { $0 + $1.plotIDs.count })")
-            }
-            .foregroundStyle(Color(red: 1, green: 0.70, blue: 0.42))
         }
         .font(.system(size: 13, weight: .heavy, design: .rounded).monospacedDigit())
+        .foregroundStyle(.white)
+        .lineLimit(1)
         .shadow(color: .black.opacity(0.35), radius: 0, y: 1)
         .padding(.horizontal, 12)
         .frame(height: 38)
         .gameHUDPlate(cornerRadius: 11)
         .padding(.bottom, 3)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("翠浜市 自社\(game.stores.count)店舗 競合\(game.competitors.reduce(0) { $0 + $1.plotIDs.count })店舗")
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -402,9 +404,11 @@ private struct MapDock: View {
             }
             slot {
                 Button(action: openCompany) {
-                    tile("経営", "chart.bar.xaxis", GameTheme.orange)
+                    let proposals = game.openProposals.count
+                    tile("経営", "chart.bar.xaxis", GameTheme.orange, badge: proposals > 0 ? "提案\(proposals)" : nil)
                 }
                 .buttonStyle(.gamePress)
+                .accessibilityValue(game.openProposals.isEmpty ? "" : "届いている提案 \(game.openProposals.count)件")
             }
             slot {
                 Button(action: openNewspaper) {
@@ -438,7 +442,7 @@ private struct MapDock: View {
     }
 
     private var storeTile: some View {
-        tile("店舗", "storefront.fill", GameTheme.teal, badge: game.stores.count > 1 ? "\(game.stores.count)" : nil)
+        tile("店舗", "storefront.fill", GameTheme.teal)
     }
 
     private func tile(_ title: String, _ icon: String, _ tint: Color, badge: String? = nil) -> some View {

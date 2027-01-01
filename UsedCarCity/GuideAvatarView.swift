@@ -150,7 +150,17 @@ extension StoreEmployee {
         }
     }
 
-    var characterAvatarSeed: Int { id.characterAvatarSeed }
+    /// 名前に合う顔を、同じ人にはいつも同じものを選ぶ。番号は `Crew4` からの並び順。
+    var characterAvatarSeed: Int {
+        let givenName = name.split(separator: " ").last.map(String.init) ?? name
+        let faces = Self.feminineNames.contains(givenName) ? [4, 5, 6, 7, 9, 11] : [0, 1, 2, 3, 8, 10]
+        return faces[Int(id.characterAvatarSeed.magnitude % UInt(faces.count))]
+    }
+
+    /// 名簿に出てくる名前のうち、女性の顔で見せるもの。
+    private static let feminineNames: Set<String> = [
+        "美月", "さくら", "結衣", "葵", "陽菜", "凛", "真央", "彩", "千尋", "遥"
+    ]
 }
 
 private extension UUID {

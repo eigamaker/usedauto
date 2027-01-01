@@ -15,7 +15,7 @@ extension MonthlyReport {
         return ordinaryProfit < 0 ? "WeekService" : "WeekHandover"
     }
 
-    fileprivate var message: String {
+    var message: String {
         if headline.hasPrefix("資金危機") || headline.hasPrefix("目標達成") || customerClaims > 0 { return headline }
         if headline.hasPrefix("開店") { return headline }
         if extraordinaryProfit != 0 {
@@ -229,8 +229,8 @@ private struct ReportBlock<Content: View>: View {
 
 // MARK: - Weekly results
 
+/// 過去の週の成績を、新聞とは別に1週ずつ読み返す画面。
 struct MonthlyReportView: View {
-    @EnvironmentObject private var game: GameEngine
     @Environment(\.dismiss) private var dismiss
     let report: MonthlyReport
 
@@ -241,7 +241,6 @@ struct MonthlyReportView: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
                 }
         }
-        .onDisappear { game.recordGuide(.weeklyReport) }
     }
 }
 
@@ -265,7 +264,6 @@ private extension VehicleTransactionRecord {
 }
 
 private struct WeekSummary: View {
-    @EnvironmentObject private var game: GameEngine
     let report: MonthlyReport
 
     // Compare the per-unit margin, even when a transaction contains several cars.
@@ -279,7 +277,6 @@ private struct WeekSummary: View {
         ReportPaper {
             ResultCover(scene: report.scene, period: "\(String(report.year))年\(report.month)月 第\(report.week)週",
                         profit: report.operatingProfit, sales: report.sales, message: report.message)
-            GuideInlineCard(showing: [.weeklyReport])
             if let car = featured {
                 NavigationLink(value: ResultPage.sales) {
                     HStack(spacing: 12) {
@@ -319,20 +316,79 @@ private struct WeekSummary: View {
             ResultMenu(entries: [.sales,.shops,.money,.diary])
             PerformanceHistoryLink(id: report.id)
         }
-        .navigationTitle("週間レポート")
-        .navigationDestination(for: ResultPage.self) { page in
-            ReportPaper {
-                switch page {
-                case .sales: deals
-                case .shops: StoreResultsBoard(stores: report.storeResults)
-                case .money: cash
-                case .diary: events
-                default: EmptyView()
-                }
-            }.navigationTitle(page.rawValue)
+        .navigationTitle("週の成績")
+        .weekResultPages(report)
+    }
+}
+
+extension View {
+    /// 週の成績から開く「車の売買」「お金の動き」など。新聞の「自社」面と、過去の週の成績で使う。
+    func weekResultPages(_ report: MonthlyReport?) -> some View {
+        navigationDestination(for: ResultPage.self) { page in
+            if let report { WeekResultDetail(report: report, page: page) }
         }
     }
+}
 
+/// 新聞の「自社」面。その週の会社の結果を、数字、ひとこと、くわしい頁の順に置く。
+struct CompanyWeekDesk: View {
+    let report: MonthlyReport
+    let month: MonthlyPLReport?
+    @State private var showMonth = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            WeekFigures(report: report)
+            Text(report.message).font(.subheadline).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+            GuideInlineCard(showing: [.weeklyReport])
+            if month != nil {
+                Button { showMonth = true } label: {
+                    HStack {
+                        Label("今月の損益が出ました", systemImage: "yensign.circle.fill").font(.subheadline.bold())
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }
+                    .foregroundStyle(.white).padding(13).background(PressStyle.ink)
+                }
+                .buttonStyle(.plain)
+            }
+            ResultMenu(entries: [.sales, .shops, .money, .diary])
+        }
+        .sheet(isPresented: $showMonth) {
+            if let month { MonthlyPLDashboardView(report: month) }
+        }
+    }
+}
+
+/// 週の結果の数字。新聞の一面、「自社」面、届いた時の画面で同じ枠を使う。
+struct WeekFigures: View {
+    let report: MonthlyReport
+
+    var body: some View {
+        SpecGrid([
+            SpecCell("販売", "\(report.sales)台"),
+            SpecCell("営業利益", reportChange(report.operatingProfit), tint: report.operatingProfit < 0 ? GameTheme.danger : GameTheme.ink),
+            SpecCell("現金の増減", reportChange(report.cashChange), tint: report.cashChange < 0 ? GameTheme.danger : GameTheme.ink)
+        ])
+    }
+}
+
+private struct WeekResultDetail: View {
+    @EnvironmentObject private var game: GameEngine
+    let report: MonthlyReport
+    let page: ResultPage
+
+    var body: some View {
+        ReportPaper {
+            switch page {
+            case .sales: deals
+            case .shops: StoreResultsBoard(stores: report.storeResults)
+            case .money: cash
+            case .diary: events
+            default: EmptyView()
+            }
+        }.navigationTitle(page.rawValue)
+    }
 
     @ViewBuilder private var deals: some View {
         let summary = report.salesSummary

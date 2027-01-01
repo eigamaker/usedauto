@@ -177,6 +177,9 @@ private struct PressMasthead: View {
 /// 週を進めた後、紙面の前に出す。新聞が届いたことと、読まずに閉じられることを伝える。
 private struct PressArrival: View {
     let issue: MarketNewspaperIssue
+    /// この号が伝える週の、自分の会社の結果。
+    let report: MonthlyReport?
+    let hasMonth: Bool
     let isFirst: Bool
     let read: () -> Void
     let later: () -> Void
@@ -203,10 +206,23 @@ private struct PressArrival: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("翠浜カー通信、\(issue.leadHeadline)")
                 .accessibilityHint("新聞を読む")
+                if let report {
+                    VStack(alignment: .leading, spacing: 9) {
+                        HStack {
+                            Text("わが社の1週間").font(.headline.weight(.heavy))
+                            Spacer(minLength: 0)
+                            if hasMonth { Text("今月の損益も掲載").font(.caption.bold()).foregroundStyle(GameTheme.hudTop) }
+                        }
+                        WeekFigures(report: report)
+                    }
+                    .foregroundStyle(GameTheme.ink)
+                    .padding(12)
+                    .background(GameTheme.panel, in: RoundedRectangle(cornerRadius: 14))
+                }
                 if isFirst {
                     HStack(alignment: .top, spacing: 11) {
                         GuideAvatarView(expression: .point, size: 50).accessibilityHidden(true)
-                        Text("街の新聞は、週が進むたびに届きます。景気や流行、競合の動きが載っています。今読まなくても、地図の「新聞」からいつでも読めます。")
+                        Text("街の新聞は、週が進むたびに届きます。自分の会社の結果と、景気や流行、競合の動きが載っています。今読まなくても、地図の「新聞」からいつでも読めます。")
                             .font(.subheadline).lineSpacing(3)
                             .foregroundStyle(GameTheme.ink)
                             .fixedSize(horizontal: false, vertical: true)
@@ -236,22 +252,42 @@ private struct PressArrival: View {
 struct MarketNewspaperView: View {
     @EnvironmentObject private var game: GameEngine
     @Environment(\.dismiss) private var dismiss
+    static let companyDesk = "自社"
+
     /// 週を進めて届いたとき。紙面の前に、届いたことを知らせる。
-    var arrives = false
+    private let arrives: Bool
     @State private var opened = false
     @State private var selectedIssueID: UUID?
     @State private var preview: MarketNewspaperIssue?
-    @State private var desk = "一面"
+    @State private var desk: String
     @State private var story: NewspaperArticle?
     @State private var charts = false
+
+    init(arrives: Bool = false, desk: String = "一面") {
+        self.arrives = arrives
+        _desk = State(initialValue: desk)
+    }
 
     private var issue: MarketNewspaperIssue? {
         game.newspaperIssues.first { $0.id == selectedIssueID } ?? game.newspaperIssues.first ?? preview
     }
 
+    /// 新聞と週の成績は、1週間に1つずつ、新しい順に残る。
+    private var report: MonthlyReport? {
+        guard let issue, let index = game.newspaperIssues.firstIndex(where: { $0.id == issue.id }),
+              game.reports.indices.contains(index) else { return nil }
+        return game.reports[index]
+    }
+
+    /// その号の週で月が締まった時の、月の損益。開店前の月は利息しか動かないので載せない。
+    private var closedMonth: MonthlyPLReport? {
+        guard let report, !report.headline.hasPrefix("開店まで") else { return nil }
+        return game.monthlyReports.first { $0.weeklyReports.last?.id == report.id && $0.weeklyReports.count == 4 }
+    }
+
     var body: some View {
         if arrives, !opened, let latest = game.newspaperIssues.first {
-            PressArrival(issue: latest, isFirst: game.newspaperIssues.count == 1,
+            PressArrival(issue: latest, report: game.reports.first, hasMonth: closedMonth != nil, isFirst: game.newspaperIssues.count == 1,
                          read: { withAnimation(.easeInOut(duration: 0.25)) { opened = true } },
                          later: { dismiss() })
         } else {
@@ -269,6 +305,9 @@ struct MarketNewspaperView: View {
                             desks(issue)
                             if charts {
                                 MarketCharts(facts: issue.facts)
+                            } else if desk == Self.companyDesk, let report {
+                                Text("わが社の1週間").mincho(25, .title2)
+                                CompanyWeekDesk(report: report, month: closedMonth)
                             } else {
                                 frontPage(issue)
                             }
@@ -308,6 +347,7 @@ struct MarketNewspaperView: View {
                     Button("閉じる") { dismiss() }.foregroundStyle(.white)
                 }
             }
+            .weekResultPages(report)
             .navigationDestination(item: $story) { article in
                 if let issue {
                     PressStoryView(article: article, issue: issue, current: game.newspaperIssues.first?.id == issue.id || game.newspaperIssues.isEmpty)
@@ -317,11 +357,14 @@ struct MarketNewspaperView: View {
         .onAppear {
             if game.newspaperIssues.isEmpty && preview == nil { preview = game.openingMarketPreview() }
         }
+        .onDisappear {
+            if report != nil { game.recordGuide(.weeklyReport) }
+        }
     }
 
     /// 紙面の切り替え。「相場」も面の1つとして並べる。
     private func desks(_ issue: MarketNewspaperIssue) -> some View {
-        let sections = ["一面"] + ["景気・燃料", "専門市場", "街の動き", "競合レポート"]
+        let sections = ["一面"] + (report == nil ? [] : [Self.companyDesk]) + ["景気・燃料", "専門市場", "街の動き", "競合レポート"]
             .filter { section in issue.articles.contains { $0.section == section } }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -364,6 +407,22 @@ struct MarketNewspaperView: View {
                     Text("続きを読む").font(.caption.bold()).underline()
                 }
                 .multilineTextAlignment(.leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        if desk == "一面", let report {
+            Button { desk = Self.companyDesk } label: {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text("わが社の1週間").mincho(17, .headline)
+                        Spacer(minLength: 0)
+                        Text("くわしく").font(.caption.bold()).underline()
+                    }
+                    WeekFigures(report: report)
+                }
+                .padding(11)
+                .overlay(Rectangle().strokeBorder(PressStyle.ink, lineWidth: 1))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

@@ -4,6 +4,8 @@ struct PlotDetailView: View {
     @EnvironmentObject private var game: GameEngine
     @Environment(\.dismiss) private var dismiss
     let plotID: Int
+    /// 店の仕事の画面に入った時に true、店の最初の画面に戻った時に false を渡す。
+    var onWorkspace: (Bool) -> Void = { _ in }
     @State private var showBuild = false
 
     var body: some View {
@@ -15,7 +17,7 @@ struct PlotDetailView: View {
                         switch plot.occupant {
                         case .player:
                             if let store = game.store(at: plot.id) {
-                                StoreCommandCenterView(storeID: store.id)
+                                StoreCommandCenterView(storeID: store.id, onWorkspace: onWorkspace)
                             }
                         case .competitor(let name):
                             PlotHero(plot: plot)

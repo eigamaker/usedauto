@@ -42,8 +42,8 @@ struct SimulationVehicleTransaction {
 
 enum WeeklyPresentationStage: String, Identifiable {
     case opening
-    case weeklyReport
-    case monthlyPL
+    /// 案内から開く、新聞の「自社」面。
+    case companyDesk
     case newspaper
 
     var id: String { rawValue }

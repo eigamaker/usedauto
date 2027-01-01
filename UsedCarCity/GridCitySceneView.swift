@@ -2,17 +2,81 @@ import SceneKit
 import SwiftUI
 import UIKit
 
+/// 地図の上に札で出す、今週できる仕事。片づくと札も消える。
+struct MapJob: Hashable {
+    enum Kind: Int {
+        case proposals, visitors, sellers, orders
+        /// 何店もある会社で引いて見た時に、店ごとに1つへまとめた札。
+        case combined
+    }
+
+    let kind: Kind
+    let storeID: UUID
+    let plotID: Int
+    let count: Int
+
+    fileprivate var key: String { "\(storeID.uuidString)-\(kind.rawValue)" }
+    fileprivate var text: String {
+        switch kind {
+        case .proposals: "提案 \(count)件"
+        case .visitors: "来店 \(count)組"
+        case .sellers: "買取 \(count)件"
+        case .orders: "持ち込み \(count)件"
+        case .combined: "用件 \(count)件"
+        }
+    }
+    fileprivate var icon: String {
+        switch kind {
+        case .proposals: "lightbulb.fill"
+        case .visitors: "person.2.fill"
+        case .sellers: "car.fill"
+        case .orders: "wrench.fill"
+        case .combined: "tray.full.fill"
+        }
+    }
+    fileprivate var color: UIColor {
+        kind == .proposals
+            ? UIColor(red: 0.84, green: 0.20, blue: 0.27, alpha: 1)
+            : UIColor(red: 0.13, green: 0.42, blue: 0.80, alpha: 1)
+    }
+}
+
+extension GameEngine {
+    /// 社員に任せた仕事と、工数や在庫がなくて今週はもうできない仕事は入れない。
+    var mapJobs: [MapJob] {
+        stores.flatMap { store -> [MapJob] in
+            var jobs: [MapJob] = []
+            func add(_ kind: MapJob.Kind, _ count: Int) {
+                if count > 0 { jobs.append(MapJob(kind: kind, storeID: store.id, plotID: store.plotID, count: count)) }
+            }
+            add(.proposals, openProposals.filter { $0.storeID == store.id }.count)
+            if store.isOperational {
+                if store.salesControlMode == .owner, canSellManually(storeID: store.id) {
+                    add(.visitors, buyerLeads(for: store.id).count)
+                }
+                if store.procurementControlMode == .owner {
+                    add(.sellers, purchaseCases.filter { $0.storeID == store.id && canNegotiatePurchaseCase($0.id) }.count)
+                }
+                add(.orders, customizationOrders(for: store.id).filter { $0.status == .pending }.count)
+            }
+            return jobs
+        }
+    }
+}
+
 struct GridCityMapSurface: View {
     @EnvironmentObject private var game: GameEngine
     let suspended: Bool
-    let layer: MapLayer
-    let demandCategory: VehicleCategory
+    @Binding var layer: MapLayer
+    @Binding var demandCategory: VehicleCategory
     @Binding var selectedPlot: LandPlot?
     @Binding var showAuction: Bool
     let focusRequest: MapFocusRequest?
     let controlFrames: [CGRect]
     let isExpanded: Bool
     let toggleExpanded: () -> Void
+    let openJob: (MapJob) -> Void
+    let openSearch: () -> Void
 
     @State private var zoomStep = GridCameraZoom.demoInitialStep()
     @State private var cameraCommand = GridCameraCommand.none
@@ -37,7 +101,8 @@ struct GridCityMapSurface: View {
                 controlFrames: controlFrames,
                 onZoomStepChanged: { zoomStep = $0 },
                 onSelectPlot: select,
-                onSelectAuction: { showAuction = true }
+                onSelectAuction: { showAuction = true },
+                onSelectJob: openJob
             )
             .ignoresSafeArea()
 
@@ -45,39 +110,83 @@ struct GridCityMapSurface: View {
                 HStack {
                     Spacer()
                     VStack(spacing: 7) {
-                        GridCameraButton(icon: "plus.magnifyingglass", label: "一段階拡大") {
-                            zoomStep = GridCameraZoom.clamped(zoomStep + 1)
-                        }
-                        GridCameraButton(icon: "minus.magnifyingglass", label: "一段階縮小") {
-                            zoomStep = GridCameraZoom.clamped(zoomStep - 1)
-                        }
-                        GridCameraButton(icon: "scope", label: "街の中心に戻す") {
-                            zoomStep = GridCameraZoom.defaultStep
-                            cameraCommand = .reset()
-                        }
-                        GridCameraButton(
-                            icon: showsGrid ? "square.grid.3x3.fill" : "square.grid.3x3",
-                            label: showsGrid ? "グリッドを隠す" : "グリッドを表示"
-                        ) {
-                            showsGrid.toggle()
-                        }
-                        GridCameraButton(
-                            icon: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                            label: isExpanded ? "通常表示に戻す" : "マップを全面表示"
-                        ) {
-                            withAnimation(.easeInOut(duration: 0.22)) { toggleExpanded() }
+                        mapMenu
+                        if isExpanded {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.22)) { toggleExpanded() }
+                            } label: {
+                                GameIconTile(title: "通常表示に戻す", icon: "arrow.down.right.and.arrow.up.left", size: 38, showsTitle: false)
+                            }
+                            .buttonStyle(.gamePress)
                         }
                     }
                     .reservesMapLabelSpace()
                 }
                 Spacer()
             }
-            .padding(.top, 58)
+            .padding(.top, 8)
             .padding(.horizontal, 10)
         }
         .clipped()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("斜め上から見下ろす翠浜市の2.5Dシティマップ")
+    }
+
+    /// 地図の見方に関わる操作は、右上の1つのボタンにまとめる。
+    private var mapMenu: some View {
+        Menu {
+            Section("色分け") {
+                ForEach(MapLayer.allCases) { item in
+                    if item == .vehicleDemand {
+                        Menu {
+                            ForEach(VehicleCategory.allCases) { category in
+                                Button {
+                                    demandCategory = category
+                                    withAnimation(.easeInOut(duration: 0.25)) { layer = .vehicleDemand }
+                                } label: { Label(category.name, systemImage: category.icon) }
+                            }
+                        } label: {
+                            Label(item.name, systemImage: item.icon)
+                        }
+                    } else {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.25)) { layer = item }
+                        } label: {
+                            Label(item.name, systemImage: item.icon)
+                        }
+                    }
+                }
+            }
+            Section("移動と表示") {
+                Button { openSearch() } label: { Label("地区を探す", systemImage: "magnifyingglass") }
+                Button {
+                    zoomStep = GridCameraZoom.defaultStep
+                    cameraCommand = .reset()
+                } label: {
+                    Label(game.stores.isEmpty ? "街の中心に戻す" : "自分の店に戻す", systemImage: "scope")
+                }
+                Button { zoomStep = GridCameraZoom.clamped(zoomStep + 1) } label: {
+                    Label("拡大", systemImage: "plus.magnifyingglass")
+                }
+                Button { zoomStep = GridCameraZoom.clamped(zoomStep - 1) } label: {
+                    Label("縮小", systemImage: "minus.magnifyingglass")
+                }
+                Toggle(isOn: $showsGrid) { Label("区画の線", systemImage: "square.grid.3x3") }
+                if !isExpanded {
+                    Button { withAnimation(.easeInOut(duration: 0.22)) { toggleExpanded() } } label: {
+                        Label("地図だけを表示", systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+                }
+            }
+        } label: {
+            GameIconTile(
+                title: "地図の見方",
+                icon: "square.3.layers.3d.top.filled",
+                tint: layer == .normal ? GameTheme.hudTop : GameTheme.orange,
+                size: 38,
+                showsTitle: false
+            )
+        }
     }
 
     private var focusPlotID: Int? {
@@ -120,19 +229,6 @@ struct GridCityMapSurface: View {
             game.selectFoundingPlot(plot.id)
         }
         selectedPlot = plot
-    }
-}
-
-private struct GridCameraButton: View {
-    let icon: String
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            GameIconTile(title: label, icon: icon, size: 38, showsTitle: false)
-        }
-        .buttonStyle(.gamePress)
     }
 }
 
@@ -181,12 +277,14 @@ private struct GridSceneRepresentable: UIViewRepresentable {
     let onZoomStepChanged: (Int) -> Void
     let onSelectPlot: (Int) -> Void
     let onSelectAuction: () -> Void
+    let onSelectJob: (MapJob) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             onZoomStepChanged: onZoomStepChanged,
             onSelectPlot: onSelectPlot,
-            onSelectAuction: onSelectAuction
+            onSelectAuction: onSelectAuction,
+            onSelectJob: onSelectJob
         )
     }
 
@@ -204,6 +302,8 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         )
         if let demoFocusPlotID = GridCameraZoom.demoFocusPlotID() {
             controller.focus(onLegacyPlotID: demoFocusPlotID, animated: false)
+        } else {
+            controller.resetCamera(animated: false, keepsZoom: true)
         }
         controller.setGridVisible(showsGrid)
         controller.setSuspended(suspended, selectedPlotID: selectedPlotID)
@@ -214,6 +314,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         context.coordinator.onZoomStepChanged = onZoomStepChanged
         context.coordinator.onSelectPlot = onSelectPlot
         context.coordinator.onSelectAuction = onSelectAuction
+        context.coordinator.onSelectJob = onSelectJob
         guard let controller = context.coordinator.controller else { return }
         controller.setSuspended(suspended, selectedPlotID: selectedPlotID)
         // Coalesce model changes behind a sheet. The first visible update
@@ -248,6 +349,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
                 }
             }
         }
+        controller.revealAboveSheet(plotID: selectedPlotID)
     }
 
     static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {
@@ -259,6 +361,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         var onZoomStepChanged: (Int) -> Void
         var onSelectPlot: (Int) -> Void
         var onSelectAuction: () -> Void
+        var onSelectJob: (MapJob) -> Void
         var lastCameraCommandID: UUID?
         var lastFocusRequestID: UUID?
         private var pinchStartFactor: CGFloat = 1
@@ -292,11 +395,13 @@ private struct GridSceneRepresentable: UIViewRepresentable {
         init(
             onZoomStepChanged: @escaping (Int) -> Void,
             onSelectPlot: @escaping (Int) -> Void,
-            onSelectAuction: @escaping () -> Void
+            onSelectAuction: @escaping () -> Void,
+            onSelectJob: @escaping (MapJob) -> Void
         ) {
             self.onZoomStepChanged = onZoomStepChanged
             self.onSelectPlot = onSelectPlot
             self.onSelectAuction = onSelectAuction
+            self.onSelectJob = onSelectJob
         }
 
         func installGestures(on view: SCNView) {
@@ -336,6 +441,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
             switch selection {
             case .plot(let plotID): onSelectPlot(plotID)
             case .auction: onSelectAuction()
+            case .job(let job): onSelectJob(job)
             }
         }
 
@@ -384,6 +490,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
 private enum GridSceneSelection {
     case plot(Int)
     case auction
+    case job(MapJob)
 }
 
 @MainActor
@@ -406,6 +513,13 @@ private final class GridCitySceneController {
     }
     private var interactionPlotIDs: [ObjectIdentifier: Int] = [:]
     private var auctionTargets: Set<ObjectIdentifier> = []
+    private var auctionBidCount = 0
+    private var jobLabels: [String: (job: MapJob, node: SCNNode)] = [:]
+    /// 札を店の名前の上に積む時のずれ。画面の向きの世界座標で持つ。
+    private var jobOffsets: [ObjectIdentifier: CGPoint] = [:]
+    private var firstStorePlotID: Int?
+    private var revealedPlotID: Int?
+    private var focusBeforeReveal: SCNVector3?
     private static let selectionMask = 1 << 5
     private var visibleLabels: [SCNNode] = []
     private var isSuspended = false
@@ -473,11 +587,15 @@ private final class GridCitySceneController {
         applyCamera(animated: animated)
     }
 
-    func resetCamera(animated: Bool) {
-        let cityCenter = contentBounds.center
-        focusPoint = SCNVector3(cityCenter.x, 0, cityCenter.z)
-        currentZoomStep = GridCameraZoom.defaultStep
-        currentZoomFactor = GridCameraZoom.baselineFactor
+    /// 店があれば自分の店、なければ街の中心を映す。
+    func resetCamera(animated: Bool, keepsZoom: Bool = false) {
+        let center = firstStorePlotID.flatMap { map.parcel(legacyPlotID: $0) }
+            .map { map.metrics.worldBounds(of: $0.rect, mapSize: map.size).center } ?? contentBounds.center
+        focusPoint = SCNVector3(center.x, 0, center.z)
+        if !keepsZoom {
+            currentZoomStep = GridCameraZoom.defaultStep
+            currentZoomFactor = GridCameraZoom.baselineFactor
+        }
         updateAssetLODVisibility()
         applyCamera(animated: animated)
     }
@@ -493,6 +611,23 @@ private final class GridCitySceneController {
         }
         updateAssetLODVisibility()
         applyCamera(animated: animated)
+    }
+
+    /// 店や区画のシートは画面の下6割を覆う。選んだ区画を上に残る地図へ寄せ、閉じたら元の位置に戻す。
+    func revealAboveSheet(plotID: Int?) {
+        guard plotID != revealedPlotID else { return }
+        revealedPlotID = plotID
+        if let plotID, let parcel = map.parcel(legacyPlotID: plotID) {
+            if focusBeforeReveal == nil { focusBeforeReveal = focusPoint }
+            let center = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size).center
+            // layoutMapLabels の投影の逆算。画面の上へ、半分の高さの0.55だけ動かす。
+            let shift = Float(0.55 * cameraScale * sqrt(6.0) / 2)
+            focusPoint = SCNVector3(center.x + shift, 0, center.z + shift)
+        } else if let focus = focusBeforeReveal {
+            focusBeforeReveal = nil
+            focusPoint = focus
+        } else { return }
+        applyCamera(animated: true)
     }
 
     func beginPan() {
@@ -558,13 +693,16 @@ private final class GridCitySceneController {
         for label in visibleLabels {
             guard let plane = label.geometry as? SCNPlane else { continue }
             let target: GridSceneSelection
-            if let id = interactionPlotIDs[ObjectIdentifier(label)] { target = .plot(id) }
+            let job = jobLabels.values.first { $0.node === label }?.job
+            if let job { target = .job(job) }
+            else if let id = interactionPlotIDs[ObjectIdentifier(label)] { target = .plot(id) }
             else if auctionTargets.contains(ObjectIdentifier(label)) { target = .auction }
             else { continue }
-            let center = view.projectPoint(label.presentation.worldPosition)
+            let center = view.projectPoint(job == nil ? label.presentation.worldPosition : label.position)
+            let offset = jobOffsets[ObjectIdentifier(label)] ?? .zero
             let factor = pointsPerUnit * CGFloat(label.scale.x)
-            let dx = max(0, abs(point.x - CGFloat(center.x)) - plane.width * factor / 2)
-            let dy = max(0, abs(point.y - CGFloat(center.y)) - plane.height * factor / 2)
+            let dx = max(0, abs(point.x - CGFloat(center.x) - offset.x * pointsPerUnit) - plane.width * factor / 2)
+            let dy = max(0, abs(point.y - CGFloat(center.y) - offset.y * pointsPerUnit) - plane.height * factor / 2)
             if dx == 0 && dy == 0 { return target }
             // Expand small labels to a finger-sized target. An exact match
             // always wins over padding from an adjacent label.
@@ -659,7 +797,10 @@ private final class GridCitySceneController {
             }
             if node.isHidden != hidden { node.isHidden = hidden }
         }
+        firstStorePlotID = game.stores.first?.plotID
         updateStoreNodes(stores: game.stores, plotByID: plotByID)
+        updateJobLabels(game.mapJobs, stores: game.stores)
+        updateAuctionLabel(bids: game.bidReservations.count)
         updateCompetitorLabels(game: game)
         applyAnalysisMode(layer != .normal)
         isCompetitionLayer = layer == .competition
@@ -1722,7 +1863,7 @@ private final class GridCitySceneController {
     /// a renderer-owned coordinate or an occupied parcel.
     private func buildAuctionMarker() {
         guard let coordinate = map.coordinate(for: .auction) else { return }
-        let color = UIColor(red: 0.34, green: 0.27, blue: 0.72, alpha: 1)
+        let color = Self.auctionColor
         let center = map.metrics.worldCenter(of: coordinate, mapSize: map.size)
         let root = SCNNode()
         root.position = SCNVector3(center.x, GridSceneElevation.pavementSurface, center.z)
@@ -1751,15 +1892,75 @@ private final class GridCitySceneController {
         badge.position.y = 14.5
         root.addChildNode(badge)
 
-        let label = makeSemanticMapLabel(text: "オークション会場", iconName: "car.2.fill", color: color)
-        label.renderingOrder = 150
-        label.position.y = 25
-        auctionTargets.insert(ObjectIdentifier(label))
-        root.addChildNode(label)
+        addAuctionLabel(to: root)
 
         for part in [plinth, pole, badge] { part.categoryBitMask |= Self.selectionMask }
         auctionMarkerNode = root
         scene.rootNode.addChildNode(root)
+    }
+
+    private static let auctionColor = UIColor(red: 0.34, green: 0.27, blue: 0.72, alpha: 1)
+
+    private func addAuctionLabel(to root: SCNNode) {
+        let label = makeSemanticMapLabel(
+            text: auctionBidCount > 0 ? "オークション会場｜入札中 \(auctionBidCount)台" : "オークション会場",
+            iconName: "car.2.fill", color: Self.auctionColor
+        )
+        label.renderingOrder = 150
+        label.position.y = 25
+        auctionTargets.insert(ObjectIdentifier(label))
+        root.addChildNode(label)
+    }
+
+    private func updateAuctionLabel(bids: Int) {
+        guard bids != auctionBidCount, let root = auctionMarkerNode else { return }
+        auctionBidCount = bids
+        if let old = root.childNode(withName: "semantic-map-label", recursively: false) {
+            auctionTargets.remove(ObjectIdentifier(old))
+            old.removeFromParentNode()
+        }
+        addAuctionLabel(to: root)
+        labelMode = nil
+    }
+
+    private func updateJobLabels(_ jobs: [MapJob], stores: [Store]) {
+        var wanted = jobs
+        if stores.count > 1 {
+            for store in stores {
+                let count = jobs.filter { $0.storeID == store.id }.reduce(0) { $0 + $1.count }
+                if count > 0 { wanted.append(MapJob(kind: .combined, storeID: store.id, plotID: store.plotID, count: count)) }
+            }
+        }
+        let wantedKeys = Dictionary(uniqueKeysWithValues: wanted.map { ($0.key, $0) })
+        for (key, entry) in jobLabels where wantedKeys[key] != entry.job {
+            jobOffsets[ObjectIdentifier(entry.node)] = nil
+            entry.node.removeFromParentNode()
+            jobLabels[key] = nil
+            labelMode = nil
+        }
+        for job in wanted where jobLabels[job.key] == nil {
+            guard let parcel = map.parcel(legacyPlotID: job.plotID),
+                  let store = stores.first(where: { $0.id == job.storeID }) else { continue }
+            let bounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
+            let label = makeSemanticMapLabel(text: job.text, iconName: job.icon, color: job.color)
+            label.renderingOrder = 159 - job.kind.rawValue
+            label.position = SCNVector3(bounds.center.x, storeLabelHeight(store), bounds.center.z)
+            jobLabels[job.key] = (job, label)
+            scene.rootNode.addChildNode(label)
+            labelMode = nil
+        }
+    }
+
+    private func storeLabelHeight(_ store: Store) -> Float {
+        let definition = CityAssetCatalog.definition(for: store.type.cityAssetID)
+        return store.type.cityAssetHeight * CityAssetScale.heightMultiplier(for: definition.category) + 14
+    }
+
+    /// 近くで見た時の店の札。先週の結果か、開店までの週数を添える。
+    private func storeLabelText(_ store: Store) -> String {
+        if !store.isOperational { return "\(store.name)｜\(store.closedStatus)" }
+        guard store.lastSales > 0 || store.lastProfit != 0 else { return store.name }
+        return "\(store.name)｜先週 \(reportChange(store.lastProfit))"
     }
 
     private func buildGridNode() {
@@ -1826,7 +2027,7 @@ private final class GridCitySceneController {
             let parcelSignature = store.plotIDs.sorted().map { plotID in
                 "\(plotID):\(plotByID[plotID].map(parcelUseSignature) ?? "missing")"
             }.joined(separator: ",")
-            let signature = "\(store.name)-\(store.type.rawValue)-\(store.pendingType?.rawValue ?? "none")-\(parcelSignature)"
+            let signature = "\(storeLabelText(store))-\(store.type.rawValue)-\(store.pendingType?.rawValue ?? "none")-\(parcelSignature)"
             if runtimeStoreSignatures[store.id] == signature { continue }
             if let oldNode = runtimeStoreNodes[store.id] {
                 interactionPlotIDs[ObjectIdentifier(oldNode)] = nil
@@ -1894,13 +2095,10 @@ private final class GridCitySceneController {
         }
         if let parcel = map.parcel(legacyPlotID: store.plotID) {
             let bounds = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size)
-            let storeDefinition = CityAssetCatalog.definition(for: store.type.cityAssetID)
-            let labelHeight = store.type.cityAssetHeight
-                * CityAssetScale.heightMultiplier(for: storeDefinition.category)
-                + 14
+            let labelHeight = storeLabelHeight(store)
             for compact in [true, false] {
                 let label = makeSemanticMapLabel(
-                    text: compact ? "自店舗" : "自店舗｜\(store.name)",
+                    text: compact ? "自店舗" : storeLabelText(store),
                     iconName: "star.fill",
                     color: UIColor(red: 0.06, green: 0.58, blue: 0.55, alpha: 1)
                 )
@@ -2159,6 +2357,11 @@ private final class GridCitySceneController {
                 if wide { candidates.append((compact, compact.renderingOrder)) }
             }
         }
+        let combinesJobs = wide && jobLabels.values.contains { $0.job.kind == .combined }
+        for (job, label) in jobLabels.values {
+            if (job.kind == .combined) == combinesJobs { candidates.append((label, label.renderingOrder)) }
+            else if !label.isHidden { label.isHidden = true }
+        }
         for root in foundingMarkerNodes.values { include(root) }
         if let auctionMarkerNode { include(auctionMarkerNode) }
         for root in competitorLabelNodes.values {
@@ -2199,14 +2402,18 @@ private final class GridCitySceneController {
                    y: frame.minY * unitsPerPoint - halfHeight,
                    width: frame.width * unitsPerPoint, height: frame.height * unitsPerPoint)
         }
+        let jobNodes = Set(jobLabels.values.map { ObjectIdentifier($0.node) })
+        let labelScale = scale
         for (label, priority) in orderedLabels {
             guard let plane = label.geometry as? SCNPlane else { continue }
             let district = priority == 100
+            let isJob = jobNodes.contains(ObjectIdentifier(label))
+            let scale = isJob ? labelScale * 0.9 : labelScale
             if district {
                 let height: Float = wide ? 48 : 95
                 if label.position.y != height { label.position.y = height }
             }
-            let position = label.worldPosition
+            let position = isJob ? label.position : label.worldPosition
             let dx = CGFloat(position.x - focusPoint.x), dz = CGFloat(position.z - focusPoint.z)
             let x = (dx - dz) / sqrt(2.0)
             let y = (dx + dz - 2 * CGFloat(position.y)) / sqrt(6.0)
@@ -2223,14 +2430,15 @@ private final class GridCitySceneController {
                 CGPoint(x: 0, y: -h * 1.3), CGPoint(x: w * 0.49, y: 0),
                 CGPoint(x: w * 0.39, y: h * 1.3), CGPoint(x: 0, y: h * 1.3),
                 CGPoint(x: 0, y: -h * 2.6)
-            ] : [.zero]
+            ] : isJob ? [1.3, 2.55, 3.8, 5.05, -1.3].map { CGPoint(x: 0, y: -h * $0) } : [.zero]
             for offset in offsets {
                 let rect = CGRect(x: x + offset.x - w / 2, y: y + offset.y - h / 2, width: w, height: h)
                     .insetBy(dx: -h * 0.12, dy: -h * 0.10 - bob)
                 guard abs(rect.midX) + rect.width / 2 <= halfWidth,
                       abs(rect.midY) + rect.height / 2 <= halfHeight,
                       !occupied.contains(where: { $0.intersects(rect) }) else { continue }
-                if district {
+                if isJob { jobOffsets[ObjectIdentifier(label)] = offset }
+                if district || isJob {
                     let tx = Float(-offset.x / scale), ty = Float(offset.y / scale)
                     if label.pivot.m41 != tx || label.pivot.m42 != ty {
                         label.pivot = SCNMatrix4MakeTranslation(tx, ty, 0)
