@@ -89,8 +89,10 @@ struct ProposalEstimate: Codable, Hashable {
     /// 採用してから出ていく現金。入る場合は負。
     var cash = 0
 
-    /// 見込みの土台にした、8週分の今の実績。
+    /// 見込みの土台にした、今の8週分。本人の見立てなので、店の実績と違うことがある。
     var base = 0
+    /// 店の直近の実績を8週分に直した台数。記録が足りないときと、来店の見込みではnil。
+    var recorded: Int?
     /// 8週の平均の需要が、今の何%になると見ているか。
     var demandPercent = 100
 
@@ -333,15 +335,15 @@ extension GameEngine {
         } else {
             let record = storeSalesRecord(at: storeID, weeks: Rule.observationWeeks)
             let usual = now.steadySales * weeks / 4
-            estimate.base = Int(usual.rounded())
             if record.weeks >= Rule.minimumRecordWeeks {
                 let actual = record.monthlySales * weeks / 4
-                estimate.base = Int(actual.rounded())
+                estimate.recorded = Int(actual.rounded())
                 if usual > 0 {
                     let range = Rule.recordAdjustment
                     adjustment = 1 + (min(range.upperBound, max(range.lowerBound, actual / usual)) - 1) * insight
                 }
             }
+            estimate.base = Int((usual * adjustment).rounded())
             total = next.steadySales * weeks / 4 * adjustment * demand * (1 + bias)
         }
         // 件数が少ないほど、偶然で大きく外れる。
@@ -390,7 +392,8 @@ extension GameEngine {
             fact: "中古車の需要は、平年の\(percent(demand))%です。"
                 + (past.map { "4週前は\(percent($0))%でした。" } ?? "")
                 + (knowsMarket && !events.isEmpty ? "\(events)の影響が出ています。" : ""),
-            reading: (knowsMarket ? "今ある出来事がこの先どう薄れるかも考えて、" : "最近の動きが続くとみて、")
+            reading: (!knowsMarket ? "最近の動きと勘から、"
+                      : events.isEmpty ? "大きな出来事は起きていないので、" : "この影響がどう薄れるかも考えて、")
                 + "\(Rule.observationWeeks)週後は\(percent(expected))%ほどと見ています。",
             value: demand, expected: expected
         ))
@@ -539,8 +542,9 @@ extension GameEngine {
                           "待てば、店頭でもっと高く売れる車が混ざっているかもしれません。"))
         }
         func addHire() {
-            guard fourWeekForecast(for: store.id)?.bottleneck.contains("営業枠") == true else { return }
-            ideas.append((.hire, "お客様の数に、商談する人の手が追いついていません。",
+            guard store.buyerArrivalsThisWeek >= Rule.hireMinimumArrivals,
+                  fourWeekForecast(for: store.id)?.bottleneck.contains("営業枠") == true else { return }
+            ideas.append((.hire, "今週の来店は\(store.buyerArrivalsThisWeek)組です。このお客様の数に、商談する人の手が追いついていません。",
                           "お客様が減っても、給料は毎月かかります。"))
         }
 

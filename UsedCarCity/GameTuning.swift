@@ -541,7 +541,7 @@ enum GameTuning {
         static let profitResearchSkill = 65
         /// 店の実績を見込みの土台にできる、最低の週数。
         static let minimumRecordWeeks = 4
-        static let recordAdjustment = 0.4...1.6
+        static let recordAdjustment = 0.2...2.0
         /// 件数の見込みの幅。
         static let minimumSpread = 0.15
         static let maximumSpread = 0.40
@@ -553,6 +553,8 @@ enum GameTuning {
         /// 採用した在庫の提案でそろえる車に、最低でも残す粗利。売値に対する百分率。
         static let orderMarginPercent = 15
         static let maximumClearance = 5
+        /// 人手が足りないと言い出す、今週の来店の下限。
+        static let hireMinimumArrivals = 4
         static let stockIncrease = 4
         static let advertisingIncrease = 100
         static let advertisingDecrease = 60

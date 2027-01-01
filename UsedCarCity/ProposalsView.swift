@@ -126,7 +126,7 @@ private struct ProposalCard: View {
 
     private var history: String {
         guard let record = game.proposalRecords.first(where: { $0.id == proposal.author.id }) else { return "結果の出た提案は、まだありません" }
-        return "これまで\(record.judged)件中\(record.hits)件が見込みどおり・実際は平均\(record.averagePercent)%"
+        return "これまで\(record.judged)件中\(record.hits)件が見込みの幅に入り、実際は幅の真ん中の\(record.averagePercent)%"
     }
 
     private func amountText(_ amount: Int) -> String {
@@ -204,7 +204,7 @@ struct ProposalCheckPage: View {
             NavigationLink { ReportPaper { ScenarioPlanner() }.navigationTitle("試算") } label: {
                 DeskLink(art: "DetailCash", title: "もし変えたら", subtitle: "来店、広告費、借入を動かして、4週間の利益を試す")
             }.buttonStyle(.gamePress)
-        }.navigationTitle("自分で確かめる")
+        }.navigationTitle("確かめる")
     }
 
     private func results(_ store: Store) -> some View {
@@ -229,8 +229,12 @@ struct ProposalCheckPage: View {
         let record = game.storeSalesRecord(at: store.id, weeks: 12)
         let usualSales = record.monthlySales
         let usualGross = record.averageGross ?? 0
+        // 売値を変える提案では、1台の粗利もその分だけ変わる。
+        let plannedGross: Int = if case .price(let percent, let old) = plan, old > 0 {
+            usualGross + (record.averagePrice ?? 0) * (percent - old) / old
+        } else { usualGross }
         let sales = monthlySales ?? Int(usualSales.rounded())
-        let gross = grossPerCar ?? usualGross
+        let gross = grossPerCar ?? plannedGross
         let before = Int((usualSales * Double(usualGross)).rounded())
         let after = sales * gross
         return VStack(alignment: .leading, spacing: 10) {
@@ -245,7 +249,10 @@ struct ProposalCheckPage: View {
             LedgerLine("最近の粗利、月", before.currency)
             LedgerLine("固定費の増減、月", reportChange(estimate.fixedCost))
             LedgerLine("利益の増減、月", reportChange(after - before - estimate.fixedCost), total: true)
-            if gross > 0 {
+            if record.sales == 0 {
+                Text("直近に売れた記録がないので、最近の粗利は0として比べています。").font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if gross > 0 {
                 Text("今より利益を減らさないためには、月に\(Int((Double(before + estimate.fixedCost) / Double(gross)).rounded(.up)).formatted())台を売る必要があります。歩合や景気の変化は入れていません。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -316,7 +323,8 @@ private struct ProposalNumbers: View {
                 LedgerLine("固定費の増減、月", reportChange(estimate.fixedCost))
             }
             if let metric = estimate.metric, let effect = estimate.effectPercent {
-                Text("見込みの出し方：今の\(metric.name) \(estimate.base)\(metric.unit)（8週分） × 提案の効き目 \(effect)% × 景気 \(estimate.demandPercent)%")
+                Text("見込みの出し方：今のままの8週の\(metric.name) 約\(estimate.base)\(metric.unit)（本人の見立て） × 提案の効き目 約\(effect)% × 景気 \(estimate.demandPercent)%"
+                     + (estimate.recorded.map { "\n店の実績は、8週あたり\($0)\(metric.unit)です。" } ?? ""))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
