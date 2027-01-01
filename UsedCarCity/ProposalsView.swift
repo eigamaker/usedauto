@@ -319,11 +319,15 @@ private struct ProposalNumbers: View {
         VStack(spacing: 6) {
             if let metric = estimate.metric {
                 LedgerLine("\(GameTuning.Proposals.observationWeeks)週の\(metric.name)、店全体（本人の見込み）", "\(estimate.low)〜\(estimate.high)\(metric.unit)")
+                if let added = estimate.addedSales {
+                    LedgerLine("売れる台数の増減、月（本人の見込み）", String(format: "%+.1f台", added))
+                }
                 LedgerLine("粗利の増減、月（本人の見込み）", "\(reportChange(estimate.grossLow))〜\(reportChange(estimate.grossHigh))")
                 LedgerLine("固定費の増減、月", reportChange(estimate.fixedCost))
             }
             if let metric = estimate.metric, let effect = estimate.effectPercent {
                 Text("見込みの出し方：今のままの8週の\(metric.name) 約\(estimate.base)\(metric.unit)（本人の見立て） × 提案の効き目 約\(effect)% × 景気 \(estimate.demandPercent)%"
+                     + (estimate.addedSales == nil ? "" : "\n在庫や商談の手が足りないと、来店が増えても台数は伸びません。")
                      + (estimate.recorded.map { "\n店の実績は、8週あたり\($0)\(metric.unit)です。" } ?? ""))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -97,11 +97,10 @@ struct ProposalEstimate: Codable, Hashable {
     var demandPercent = 100
 
     var middle: Double { Double(low + high) / 2 }
-    /// 提案の効き目で、土台が何%になると見ているか。土台と見込みから逆算する。
-    var effectPercent: Int? {
-        guard base > 0, demandPercent > 0 else { return nil }
-        return Int((middle / Double(base) / Double(demandPercent) * 10_000).rounded())
-    }
+    /// 提案の効き目で、土台が何%になると見ているか。土台が0ならnil。
+    var effectPercent: Int?
+    /// 来店の提案で、1か月に売れる台数がどれだけ変わると見ているか。
+    var addedSales: Double?
 }
 
 /// 提案の根拠1つ。事実はゲームの記録そのまま、読みは本人の考え。
@@ -337,7 +336,10 @@ extension GameEngine {
             let before = (usual.ordinary + usual.specialty) * weeks
             let after = (arrivals.ordinary + arrivals.specialty) * weeks * (1 - dip)
             estimate.base = Int(before.rounded())
-            total = max(0, before + claimed(after - before, outOf: before)) * demand
+            let planned = max(0, before + claimed(after - before, outOf: before))
+            if before > 0 { estimate.effectPercent = Int((planned / before * 100).rounded()) }
+            estimate.addedSales = claimed(next.steadySales - now.steadySales, outOf: now.steadySales) * demand
+            total = planned * demand
         } else {
             let record = storeSalesRecord(at: storeID, weeks: Rule.observationWeeks)
             let usual = now.steadySales * weeks / 4
@@ -350,7 +352,9 @@ extension GameEngine {
                 }
             }
             estimate.base = Int((usual * adjustment).rounded())
-            total = max(0, usual + claimed(next.steadySales * weeks / 4 - usual, outOf: usual)) * adjustment * demand
+            let planned = max(0, usual + claimed(next.steadySales * weeks / 4 - usual, outOf: usual))
+            if usual > 0 { estimate.effectPercent = Int((planned / usual * 100).rounded()) }
+            total = planned * adjustment * demand
         }
         // 件数が少ないほど、偶然で大きく外れる。
         let spread = min(Rule.maximumSpread, max(Rule.minimumSpread, 1 / max(1, total).squareRoot()))
