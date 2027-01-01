@@ -501,7 +501,7 @@ extension GameEngine {
             let changeText = fact.direction.replacingOccurrences(of: "前週 ", with: "前週比")
             let marketLine = latest.value == previous.value ? "\(fact.label)は前週と同じ\(fact.value)です。" : "\(fact.label)は前週から\(movement)し、\(fact.value)となりました。"
             let article = NewspaperArticle(
-                section: "景気・燃料", headline: "\(fact.label)は\(fact.value)　\(changeText)",
+                section: "景気・燃料", headline: "\(fact.label)は\(fact.value)、\(changeText)",
                 body: context + marketLine,
                 systemImage: icon, isPositive: fact.kind == .gasoline ? latest.value <= previous.value : latest.value >= previous.value)
             let score = fact.severity == .emergency ? 130 : fact.severity == .major ? 100 : 56
@@ -621,7 +621,7 @@ extension GameEngine {
 
     func signedYen(_ value: Double) -> String {
         let amount = Int(value.rounded())
-        return String(format: "%+d円", amount)
+        return "\(amount.formatted(.number.sign(strategy: .always())))円"
     }
 
     private func hasFourWeekNicheDemandFloor(

@@ -33,7 +33,7 @@ struct AuctionSheet: View {
             .background(GameTheme.cream)
             .navigationTitle("仕入れ")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
         }
     }
 }
@@ -233,13 +233,9 @@ struct AuctionContent: View {
                 openingPicks(for: store, estimates: estimates)
             }
             VStack(alignment: .leading, spacing: 11) {
-                HStack {
-                    SectionTitle(title: "出品車両")
-                    Spacer()
-                    Text("\(listings.count)台・入札\(game.bidReservations.count)件")
-                        .font(.caption.bold().monospacedDigit())
-                        .foregroundStyle(.indigo)
-                }
+                SectionTitle(title: "出品車両")
+                SpecGrid([SpecCell("表示中の車", "\(listings.count)台"),
+                          SpecCell("入札中", "\(game.bidReservations.count)件", tint: .indigo)], columns: 2)
                 if let store = selectedStore { demandHint(for: store) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], alignment: .leading, spacing: 8) {
                     Menu {

@@ -266,13 +266,11 @@ struct ProposalCheckPage: View {
     private func categories(_ store: Store) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle(title: "この地区で探されている車", subtitle: "探す人の割合と、店の在庫")
-            ForEach(VehicleCategory.allCases) { category in
-                SpecGrid([
-                    SpecCell("車種", category.name),
-                    SpecCell("探す人", "\(Int((game.groundValue(.categories([category]), at: store.id) ?? 0).rounded()))%"),
-                    SpecCell("店の在庫", "\(store.inventory.filter { $0.category == category }.reduce(0) { $0 + $1.count })台")
-                ])
-            }
+            SpecTable(headers: ["車種", "探す人", "店の在庫"], rows: VehicleCategory.allCases.map { category in
+                let share = Int((game.groundValue(.categories([category]), at: store.id) ?? 0).rounded())
+                let stock = store.inventory.filter { $0.category == category }.reduce(0) { $0 + $1.count }
+                return [category.name, "\(share)%", "\(stock)台"]
+            })
             if let rivals = game.groundValue(.rivals, at: store.id) { LedgerLine("この地区の競合", "\(Int(rivals))店") }
         }.gameCard(padding: 14)
     }

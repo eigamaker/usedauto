@@ -148,9 +148,9 @@ struct CompetitorsCard: View {
                     ])
                     ForEach(competitor.branches) { branch in
                         let district = game.plot(id: branch.plotID)?.district ?? .suburb
-                        let categoryText = branch.inventory.filter { $0.count > 0 }.map {
-                            "\($0.category.name)/\($0.marketProductKind.name) \($0.count)"
-                        }.joined(separator: "・")
+                        let stock = branch.inventory.filter { $0.count > 0 }.map {
+                            [$0.category.name, $0.marketProductKind.name, "\($0.count)台"]
+                        }
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(district.shortName)店").font(.caption.bold()).foregroundStyle(GameTheme.ink)
                             SpecGrid([
@@ -160,46 +160,37 @@ struct CompetitorsCard: View {
                                 SpecCell("直近の売上", branch.lastRevenue.currency),
                                 SpecCell("直近の利益", branch.lastProfit.currency)
                             ])
-                            LedgerLine("在庫", categoryText.isEmpty ? "なし" : categoryText)
+                            if stock.isEmpty {
+                                LedgerLine("在庫", "なし")
+                            } else {
+                                SpecTable(headers: ["在庫の車種", "種類", "台数"], rows: stock)
+                            }
                             LedgerLine("設備", branch.facilities.isEmpty ? "なし" : branch.facilities.map(\.name).joined(separator: "、"))
                             if !branch.productizationQueue.isEmpty {
-                                Text(
-                                    "商品化中 "
-                                        + branch.productizationQueue.map {
-                                            "\($0.marketProductKind.name) \($0.outsourced ? "外注" : "内製")・残\($0.weeksRemaining)週"
-                                        }.joined(separator: "／")
-                                )
-                                .foregroundStyle(.purple)
+                                SpecTable(headers: ["商品化中", "作業", "残り"], rows: branch.productizationQueue.map {
+                                    [$0.marketProductKind.name, $0.outsourced ? "外注" : "内製", "\($0.weeksRemaining)週"]
+                                })
                             }
                         }
                         .font(.caption2).foregroundStyle(.secondary)
                     }
                     let following = competitor.segmentResponseWeeks.filter { $0.value >= 4 }.sorted { $0.value > $1.value }
                     if !following.isEmpty {
-                        Label(
-                            "追随段階："
-                                + following.prefix(3).map {
-                                    let phase = $0.value >= 12 ? "設備投資" : $0.value >= 8 ? "広告・商品化" : "検証中"
-                                    return "\($0.key.category.name)/\($0.key.productKind.name) \(phase)"
-                                }.joined(separator: "・"),
-                            systemImage: "eye.trianglebadge.exclamationmark.fill"
-                        )
-                            .font(.caption2.bold()).foregroundStyle(GameTheme.orange)
-                        Text(
-                            following.prefix(3).map { item in
-                                let records = competitor.segmentRecords[item.key] ?? []
-                                let revenue = records.suffix(4).reduce(0) { $0 + $1.competitorRevenue }
-                                let cost = records.suffix(4).reduce(0) { $0 + $1.competitorCost }
-                                let companySales = records.suffix(4).reduce(0) { $0 + $1.competitorSales }
-                                let marketSales = game.segmentMarkets[item.key]?.recentFourWeeks.reduce(0) {
-                                    $0 + $1.fulfilled
-                                } ?? 0
-                                let share = marketSales > 0 ? companySales * 100 / marketSales : 0
-                                return "\(item.key.productKind.name)：4週粗利\((revenue - cost).currency)・成約シェア\(share)%"
-                            }.joined(separator: "／")
-                        )
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        Label("流行を追いかけている分野", systemImage: "eye.trianglebadge.exclamationmark.fill")
+                            .font(.caption.bold()).foregroundStyle(GameTheme.orange)
+                        ForEach(following.prefix(3), id: \.key) { item in
+                            let records = (competitor.segmentRecords[item.key] ?? []).suffix(4)
+                            let gross = records.reduce(0) { $0 + $1.competitorRevenue - $1.competitorCost }
+                            let companySales = records.reduce(0) { $0 + $1.competitorSales }
+                            let marketSales = game.segmentMarkets[item.key]?.recentFourWeeks.reduce(0) { $0 + $1.fulfilled } ?? 0
+                            SpecGrid([
+                                SpecCell("車種", item.key.category.name),
+                                SpecCell("種類", item.key.productKind.name),
+                                SpecCell("段階", item.value >= 12 ? "設備投資" : item.value >= 8 ? "広告と商品化" : "検証中"),
+                                SpecCell("4週の粗利", gross.currency),
+                                SpecCell("成約のシェア", "\(marketSales > 0 ? companySales * 100 / marketSales : 0)%")
+                            ])
+                        }
                     }
                     if let offer = game.competitorAcquisitionOffers.first(where: { $0.competitorID == competitor.id }),
                        let targetPlot = game.plot(id: offer.plotID) {

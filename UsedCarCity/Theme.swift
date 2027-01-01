@@ -397,8 +397,9 @@ struct SpecCell: View {
             Text(value)
                 .font(.caption.weight(.heavy).monospacedDigit())
                 .foregroundStyle(tint)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
+                // 短い値は途中で折らずに縮める。幅のある値（〜でつなぐ範囲など）だけ2行にする。
+                .lineLimit(value.count > 11 ? 2 : 1)
+                .minimumScaleFactor(0.6)
         }
         .multilineTextAlignment(.leading)
         .accessibilityElement(children: .combine)
@@ -435,6 +436,42 @@ struct SpecGrid: View {
         .background(GameTheme.sand)
         .clipShape(shape)
         .overlay(shape.strokeBorder(GameTheme.sand, lineWidth: 1))
+    }
+}
+
+/// 同じ項目が何行も続くときの表。見出しは1回だけ出す。
+struct SpecTable: View {
+    let headers: [String]
+    let rows: [[String]]
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        VStack(spacing: 1) {
+            line(headers)
+                .font(.caption2.weight(.semibold)).foregroundStyle(GameTheme.panelEdge)
+                .background(GameTheme.cream)
+            ForEach(rows.indices, id: \.self) { index in
+                line(rows[index])
+                    .font(.caption.weight(.heavy).monospacedDigit()).foregroundStyle(GameTheme.ink)
+                    .background(Color.white)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(zip(headers, rows[index]).map { "\($0) \($1)" }.joined(separator: "、"))
+            }
+        }
+        .background(GameTheme.sand)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(GameTheme.sand, lineWidth: 1))
+    }
+
+    /// 最初の列は左に、数字の入るほかの列は右にそろえる。
+    private func line(_ values: [String]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(values.indices, id: \.self) { index in
+                Text(values[index]).lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, alignment: index == 0 ? .leading : .trailing)
+            }
+        }
+        .padding(.horizontal, 9).padding(.vertical, 6)
     }
 }
 

@@ -88,7 +88,7 @@ struct StoreNewsLink: View {
                         Text(urgent ? "号外" : "新聞").font(.caption2.weight(.black)).foregroundStyle(.white)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(urgent ? GameTheme.danger : PressStyle.ink)
-                        Text("翠浜カー通信").font(PressStyle.mincho(13, .caption)).foregroundStyle(PressStyle.ink)
+                        Text("翠浜カー通信").mincho(13, .caption).foregroundStyle(PressStyle.ink)
                     }
                     Text(issue?.leadHeadline ?? "開店特集。街の相場をチェック")
                         .font(.subheadline.bold()).foregroundStyle(GameTheme.ink).lineLimit(2)
@@ -111,8 +111,12 @@ enum PressStyle {
     static let paper = Color(red: 0.945, green: 0.94, blue: 0.915)
     static let ink = Color(red: 0.11, green: 0.10, blue: 0.09)
 
-    static func mincho(_ size: CGFloat, _ style: Font.TextStyle) -> Font {
-        .custom("HiraMinProN-W6", size: size, relativeTo: style)
+}
+
+private extension View {
+    /// アプリ全体の丸い文字（`fontDesign(.rounded)`）を外さないと、明朝にならない。
+    func mincho(_ size: CGFloat, _ style: Font.TextStyle) -> some View {
+        font(.custom("HiraMinProN-W6", size: size, relativeTo: style)).fontDesign(nil)
     }
 }
 
@@ -147,7 +151,7 @@ private struct PressMasthead: View {
         VStack(spacing: 7) {
             PressRule()
             Text("翠浜カー通信")
-                .font(PressStyle.mincho(40, .largeTitle)).tracking(4)
+                .mincho(40, .largeTitle).tracking(4)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .frame(maxWidth: .infinity)
                 .accessibilityAddTraits(.isHeader)
@@ -185,7 +189,7 @@ private struct PressArrival: View {
                 Button(action: read) {
                     VStack(alignment: .leading, spacing: 11) {
                         PressMasthead(issue: issue, isPreview: false)
-                        Text(issue.leadHeadline).font(PressStyle.mincho(23, .title2))
+                        Text(issue.leadHeadline).mincho(23, .title2)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         PressPhoto(asset: issue.articles.first?.cover ?? "PressEconomy")
@@ -336,7 +340,7 @@ struct MarketNewspaperView: View {
     private func deskTab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(PressStyle.mincho(15, .subheadline))
+                .mincho(15, .subheadline)
                 .foregroundStyle(selected ? PressStyle.paper : PressStyle.ink)
                 .padding(.horizontal, 12).frame(minHeight: 38)
                 .background(selected ? PressStyle.ink : .clear)
@@ -353,7 +357,7 @@ struct MarketNewspaperView: View {
             Button { story = lead } label: {
                 VStack(alignment: .leading, spacing: 9) {
                     topic(lead)
-                    Text(lead.headline).font(PressStyle.mincho(27, .title))
+                    Text(lead.headline).mincho(27, .title)
                         .fixedSize(horizontal: false, vertical: true)
                     PressPhoto(asset: lead.cover)
                     Text(lead.summary).font(.subheadline).lineSpacing(4).lineLimit(4)
@@ -372,7 +376,7 @@ struct MarketNewspaperView: View {
                         HStack(alignment: .top, spacing: 11) {
                             VStack(alignment: .leading, spacing: 5) {
                                 topic(item)
-                                Text(item.headline).font(PressStyle.mincho(17, .headline))
+                                Text(item.headline).mincho(17, .headline)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 0)
@@ -443,7 +447,7 @@ private struct PressStoryView: View {
                     Spacer()
                     Text(issue.edition).font(.caption.bold())
                 }
-                Text(article.headline).font(PressStyle.mincho(27, .title)).fixedSize(horizontal: false, vertical: true)
+                Text(article.headline).mincho(27, .title).fixedSize(horizontal: false, vertical: true)
                 PressPhoto(asset: article.cover)
                 Text(article.body).lineSpacing(6).fixedSize(horizontal: false, vertical: true)
                 if current {
@@ -480,7 +484,7 @@ private struct MarketCharts: View {
     let facts: [NewspaperMarketFact]
 
     var body: some View {
-        Text("相場の動き").font(PressStyle.mincho(25, .title2))
+        Text("相場の動き").mincho(25, .title2)
         ForEach(facts) { fact in
             let tint = fact.severity >= .major ? GameTheme.danger : GameTheme.hudTop
             VStack(alignment: .leading, spacing: 8) {
