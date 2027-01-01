@@ -523,10 +523,25 @@ enum GameTuning {
         static let observationWeeks = 8
         static let keptResults = 60
 
-        /// 見込みのかたより。正なら強気。能力60の人は、担当と人柄を足した値の0.8倍になる。
+        /// 見込みのかたより。正なら強気。担当と人柄を足した値に、能力で決まる倍率を掛ける。
         static let roleLean = (sales: 0.18, procurement: 0.08, service: -0.08, manager: -0.10)
         static let personalLean = 0.20
-        static let skillOffset = 1.4
+        /// 能力0の人の倍率。能力60で0.6倍、90で0.15倍になる。
+        static let leanAtNoSkill = 1.5
+        static let minimumLean = 0.1
+        /// 能力がこの範囲で、読みの確かさが0から1へ上がる。確かな人ほど、店の実績と、景気の出来事の先行きをもとに見込む。
+        static let insightSkill = (none: 30.0, full: 90.0)
+        /// 確かさ0の人が、提案ごとに読み違える幅。効果と、8週後の需要。
+        static let effectMisread = 0.25
+        static let demandMisread = 0.08
+        /// 確かさ0の人は、この4週の需要の動きが、この倍だけ続くとみる。
+        static let naiveTrendMultiplier = 1.5
+        /// 能力がこれ以上の人は市場を、次のこれ以上の人は採算と副作用も調べてくる。
+        static let marketResearchSkill = 45
+        static let profitResearchSkill = 65
+        /// 店の実績を見込みの土台にできる、最低の週数。
+        static let minimumRecordWeeks = 4
+        static let recordAdjustment = 0.4...1.6
         /// 件数の見込みの幅。
         static let minimumSpread = 0.15
         static let maximumSpread = 0.40
