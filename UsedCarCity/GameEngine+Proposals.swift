@@ -89,7 +89,66 @@ struct ProposalEstimate: Codable, Hashable {
     /// 採用してから出ていく現金。入る場合は負。
     var cash = 0
 
+    /// 見込みの土台にした、今の8週分。本人の見立てなので、店の実績と違うことがある。
+    var base = 0
+    /// 店の直近の実績を8週分に直した台数。記録が足りないときと、来店の見込みではnil。
+    var recorded: Int?
+    /// 8週の平均の需要が、今の何%になると見ているか。
+    var demandPercent = 100
+
     var middle: Double { Double(low + high) / 2 }
+    /// 提案の効き目で、土台が何%になると見ているか。土台が0ならnil。
+    var effectPercent: Int?
+    /// 来店の提案で、1か月に売れる台数がどれだけ変わると見ているか。
+    var addedSales: Double?
+}
+
+/// 提案の根拠1つ。事実はゲームの記録そのまま、読みは本人の考え。
+struct ProposalGround: Identifiable, Codable, Hashable {
+    enum Topic: Codable, Hashable {
+        /// 中古車の需要。平年を100とする。
+        case demand
+        /// 地区で車を探す人のうち、その車種を探す割合。
+        case categories(Set<VehicleCategory>)
+        case rivals
+        case profit
+        case sideEffect
+
+        var title: String {
+            switch self {
+            case .demand: "景気"
+            case .categories: "この地区の人気"
+            case .rivals: "近くの競合"
+            case .profit: "採算"
+            case .sideEffect: "気をつけること"
+            }
+        }
+
+        var unit: String { if case .rivals = self { "店" } else { "%" } }
+    }
+
+    let topic: Topic
+    let fact: String
+    let reading: String
+    /// 後から見比べられる数字。提案した時の値、本人が読んだ8週後、実際の8週後。
+    var value: Double?
+    var expected: Double?
+    var actual: Double?
+
+    var id: Topic { topic }
+}
+
+/// 店の直近の実績。
+struct StoreSalesRecord: Hashable {
+    let weeks: Int
+    let sales: Int
+    let gross: Int
+    let revenue: Int
+
+    var averageGross: Int? { sales > 0 ? gross / sales : nil }
+    var averagePrice: Int? { sales > 0 ? revenue / sales : nil }
+    /// 1か月あたりの台数。
+    var monthlySales: Double { weeks > 0 ? Double(sales) * 4 / Double(weeks) : 0 }
 }
 
 struct StaffProposal: Identifiable, Codable, Hashable {
@@ -107,6 +166,7 @@ struct StaffProposal: Identifiable, Codable, Hashable {
     var estimate: ProposalEstimate
     let reason: String
     let risk: String
+    var grounds: [ProposalGround] = []
     var status = Status.open
     var decidedTurn: Int?
     var observedWeeks = 0
@@ -159,6 +219,39 @@ extension GameEngine {
 
     // MARK: - 見込み
 
+    /// 読みの確かさ。0なら勘、1なら実績と先行きを正しく織り込む。
+    private func proposalInsight(of author: StoreEmployee) -> Double {
+        let skill = GameTuning.Proposals.insightSkill
+        return min(1, max(0, (Double(author.assignedSkill) - skill.none) / (skill.full - skill.none)))
+    }
+
+    /// 確かでない人の、その月の読み違い。-1〜1。返事を待つ間に変わらないよう、月ごとに決める。
+    private func proposalMisread(of author: StoreEmployee, salt: Int) -> Double {
+        let nameSeed = author.name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return (transactionRoll(seed: simulationSeed &+ nameSeed * 29 &+ turn / 4 * 613 &+ salt) * 2 - 1)
+            * (1 - proposalInsight(of: author))
+    }
+
+    /// この社員が読む、8週後の需要。確かな人は出来事の先行きから、そうでない人は最近の動きの続きで考える。
+    private func expectedDemandIndex(by author: StoreEmployee) -> Double {
+        typealias Rule = GameTuning.Proposals
+        let insight = proposalInsight(of: author)
+        let past = economicHistory.dropLast(4).last?.state.usedCarDemandIndex ?? marketDemandIndex
+        let naive = marketDemandIndex + (marketDemandIndex - past) * Rule.naiveTrendMultiplier
+            + proposalMisread(of: author, salt: 5) * Rule.demandMisread
+        let informed = projectedDemandIndex(weeks: Rule.observationWeeks)
+        return min(1.45, max(0.60, naive * (1 - insight) + informed * insight))
+    }
+
+    func storeSalesRecord(at storeID: UUID, weeks: Int) -> StoreSalesRecord {
+        let sales = retailSales(weeks: weeks).filter { $0.storeID == storeID }
+        // 開店前の週は数えない。
+        let open = reports.prefix(weeks).filter { report in report.storeResults.contains { $0.storeID == storeID } }.count
+        return StoreSalesRecord(
+            weeks: open, sales: sales.count, gross: sales.reduce(0) { $0 + $1.gross }, revenue: sales.reduce(0) { $0 + $1.price }
+        )
+    }
+
     /// 見込みのかたより。正なら強気。担当と人柄で決まり、腕が上がるほど小さくなる。
     private func proposalBias(of author: StoreEmployee) -> Double {
         typealias Rule = GameTuning.Proposals
@@ -171,7 +264,8 @@ extension GameEngine {
         }
         let nameSeed = author.name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
         let nature = (transactionRoll(seed: nameSeed * 53 + 7) * 2 - 1) * Rule.personalLean
-        return (lean + nature) * (Rule.skillOffset - Double(author.assignedSkill) / 100)
+        let scale = max(Rule.minimumLean, Rule.leanAtNoSkill * (1 - Double(author.assignedSkill) / 100))
+        return (lean + nature) * scale + proposalMisread(of: author, salt: 17) * Rule.effectMisread
     }
 
     /// この社員が、この提案の効果をどう見込むか。店の見通しと同じ計算に、本人のかたよりを足す。
@@ -218,25 +312,175 @@ extension GameEngine {
         }
         guard let now = fourWeekForecast(for: storeID, scenario: current), let next = fourWeekForecast(for: storeID, scenario: scenario) else { return nil }
         let bias = proposalBias(of: author)
+        let insight = proposalInsight(of: author)
         let weeks = Double(Rule.observationWeeks)
+        // 8週の間に少しずつ変わるので、今と8週後の真ん中でならす。
+        let demand = (1 + expectedDemandIndex(by: author) / max(0.01, marketDemandIndex)) / 2
+        estimate.demandPercent = Int((demand * 100).rounded())
+        // 台数にも粗利にも、変わる分に同じかたよりを掛ける。別々に掛けると、2つの見込みがつり合わない。
+        func claimed(_ change: Double, outOf whole: Double) -> Double {
+            change + bias * max(abs(change) * Rule.effectLeanMultiplier, whole * Rule.minimumEffectLean)
+        }
         let total: Double
+        // 見通しの計算と、店の実績とのずれ。確かな人ほど、実績に合わせて直す。
+        var adjustment = 1.0
         if estimate.metric == .visits {
+            let usual = expectedWeeklyBuyerArrivals(to: storeID)
             let arrivals = expectedWeeklyBuyerArrivals(to: storeID, changed: scenario.applied(to: store))
-            total = (arrivals.ordinary + arrivals.specialty) * weeks * (1 + bias)
+            var dip = 0.0
+            if case .signboard = plan {
+                // 替えた直後の2週間の落ち込みは、確かな人しか数えない。
+                let multiplier = GameTuning.Visits.repositioningMultiplier
+                dip = (2 - multiplier.firstWeek - multiplier.secondWeek) / weeks * insight
+            }
+            let before = (usual.ordinary + usual.specialty) * weeks
+            let after = (arrivals.ordinary + arrivals.specialty) * weeks * (1 - dip)
+            estimate.base = Int(before.rounded())
+            let planned = max(0, before + claimed(after - before, outOf: before))
+            if before > 0 { estimate.effectPercent = Int((planned / before * 100).rounded()) }
+            estimate.addedSales = claimed(next.steadySales - now.steadySales, outOf: now.steadySales) * demand
+            total = planned * demand
         } else {
-            total = next.steadySales * weeks / 4 * (1 + bias)
+            let record = storeSalesRecord(at: storeID, weeks: Rule.observationWeeks)
+            let usual = now.steadySales * weeks / 4
+            if record.weeks >= Rule.minimumRecordWeeks {
+                let actual = record.monthlySales * weeks / 4
+                estimate.recorded = Int(actual.rounded())
+                if usual > 0 {
+                    let range = Rule.recordAdjustment
+                    adjustment = 1 + (min(range.upperBound, max(range.lowerBound, actual / usual)) - 1) * insight
+                }
+            }
+            estimate.base = Int((usual * adjustment).rounded())
+            let planned = max(0, usual + claimed(next.steadySales * weeks / 4 - usual, outOf: usual))
+            if usual > 0 { estimate.effectPercent = Int((planned / usual * 100).rounded()) }
+            total = planned * adjustment * demand
         }
         // 件数が少ないほど、偶然で大きく外れる。
         let spread = min(Rule.maximumSpread, max(Rule.minimumSpread, 1 / max(1, total).squareRoot()))
         estimate.low = max(0, Int((total * (1 - spread)).rounded(.down)))
         estimate.high = max(1, Int((total * (1 + spread)).rounded(.up)))
-        let change = next.steadyGrossProfit - now.steadyGrossProfit
-        let claimed = change + abs(change) * bias * Rule.moneyLeanMultiplier
-        let width = abs(claimed) * Rule.moneySpread
-        estimate.grossLow = Int((claimed - width).rounded())
-        estimate.grossHigh = Int((claimed + width).rounded())
+        var change = next.steadyGrossProfit - now.steadyGrossProfit
+        let record = storeSalesRecord(at: storeID, weeks: 12)
+        if case .price(let percent, let old) = plan, old > 0, let gross = record.averageGross, let price = record.averagePrice {
+            // 確かな人は、実際に売れた車の粗利から、値段を変えた後の粗利を出す。
+            let changed = Double(gross) + Double(price * (percent - old)) / Double(old)
+            change = change * (1 - insight) + (next.steadySales * changed - now.steadySales * Double(gross)) * insight
+        }
+        let money = claimed(change, outOf: now.steadyGrossProfit) * adjustment * demand
+        let width = abs(money) * Rule.moneySpread
+        estimate.grossLow = Int((money - width).rounded())
+        estimate.grossHigh = Int((money + width).rounded())
         estimate.fixedCost = next.fixedCosts - now.fixedCosts
         return estimate
+    }
+
+    // MARK: - 根拠
+
+    /// 後から見比べる根拠の、今の数字。
+    func groundValue(_ topic: ProposalGround.Topic, at storeID: UUID) -> Double? {
+        guard let store = stores.first(where: { $0.id == storeID }), let kind = plot(id: store.plotID)?.district else { return nil }
+        switch topic {
+        case .demand: return marketDemandIndex * 100
+        case .categories(let wanted):
+            let weights = leadCategoryWeights(in: kind)
+            return weights.filter { wanted.contains($0.0) }.reduce(0) { $0 + $1.1 } / max(0.01, weights.reduce(0) { $0 + $1.1 }) * 100
+        case .rivals: return Double(competitorCount(in: kind))
+        case .profit, .sideEffect: return nil
+        }
+    }
+
+    /// 提案に付ける根拠。事実はだれが書いても正しく、先の読みと、どこまで調べるかは能力で変わる。
+    func proposalGrounds(for plan: ProposalPlan, at storeID: UUID, by author: StoreEmployee) -> [ProposalGround] {
+        typealias Rule = GameTuning.Proposals
+        guard let store = stores.first(where: { $0.id == storeID }), let district = plot(id: store.plotID)?.district else { return [] }
+        let skill = author.assignedSkill
+        func percent(_ value: Double) -> Int { Int(value.rounded()) }
+        var grounds: [ProposalGround] = []
+
+        let demand = marketDemandIndex * 100
+        let expected = expectedDemandIndex(by: author) * 100
+        let past = economicHistory.dropLast(4).last.map { $0.state.usedCarDemandIndex * 100 }
+        let events = activeEconomicEvents.map { "「\($0.kind.title)」" }.joined()
+        let knowsMarket = skill >= Rule.marketResearchSkill
+        grounds.append(ProposalGround(
+            topic: .demand,
+            fact: "中古車の需要は、平年の\(percent(demand))%です。"
+                + (past.map { "4週前は\(percent($0))%でした。" } ?? "")
+                + (knowsMarket && !events.isEmpty ? "\(events)の影響が出ています。" : ""),
+            reading: (!knowsMarket ? "最近の動きと勘から、"
+                      : events.isEmpty ? "大きな出来事は起きていないので、" : "この影響がどう薄れるかも考えて、")
+                + "\(Rule.observationWeeks)週後は\(percent(expected))%ほどと見ています。",
+            value: demand, expected: expected
+        ))
+
+        if knowsMarket {
+            let wanted: Set<VehicleCategory>? = switch plan {
+            case .stock(let category, _, _): [category]
+            case .signboard(let board): board.categories
+            default: nil
+            }
+            if let wanted, let share = groundValue(.categories(wanted), at: storeID) {
+                let held = wanted.reduce(0) { $0 + stockHeld(of: $1, at: store) }
+                let names = VehicleCategory.allCases.filter(wanted.contains).map(\.name).joined(separator: "と")
+                grounds.append(ProposalGround(
+                    topic: .categories(wanted),
+                    fact: "この地区で車を探す方の\(percent(share))%が、\(names)を探しています。店には、入荷待ちを含めて\(held)台です。",
+                    reading: "この割合が続くと見ています。", value: share, expected: share
+                ))
+            } else if case .clearStock = plan {
+                // 業者への売却に、近くの競合は関わらない。
+            } else if let rivals = groundValue(.rivals, at: storeID) {
+                grounds.append(ProposalGround(
+                    topic: .rivals, fact: "\(district.name)には、競合が\(Int(rivals))店あります。",
+                    reading: rivals == 0 ? "新しい店が来ないと見ています。" : "店の数が増えないと見ています。", value: rivals, expected: rivals
+                ))
+            }
+        }
+
+        guard skill >= Rule.profitResearchSkill else { return grounds }
+        let record = storeSalesRecord(at: storeID, weeks: 12)
+        switch plan {
+        case .advertising, .hire:
+            guard let estimate = proposalEstimate(for: plan, at: storeID, by: author), estimate.fixedCost > 0,
+                  let gross = record.averageGross, gross > 0 else { break }
+            let units = Int((Double(estimate.fixedCost) / Double(gross)).rounded(.up))
+            grounds.append(ProposalGround(
+                topic: .profit, fact: "最近の1台の粗利は、平均\(gross.currency)です。費用は、月に\(estimate.fixedCost.currency)増えます。",
+                reading: "費用を取り戻すには、月に\(units)台、多く売る必要があります。"
+            ))
+        case .price(let percent, let old) where percent < old:
+            guard let gross = record.averageGross, let price = record.averagePrice, gross > 0, old > 0 else { break }
+            let after = gross - price * (old - percent) / old
+            grounds.append(ProposalGround(
+                topic: .profit, fact: "最近の1台は、平均\(price.currency)で売れ、粗利は\(gross.currency)です。値下げの後は、粗利が約\(after.currency)になります。",
+                reading: after > 0
+                    ? "今と同じ粗利を残すには、\(String(format: "%.2f", Double(gross) / Double(after)))倍の台数を売る必要があります。"
+                    : "台数が増えても、粗利は残りません。"
+            ))
+        case .price: break
+        case .stock:
+            guard let cost = proposalEstimate(for: plan, at: storeID, by: author)?.cash, cost > 0 else { break }
+            let monthly = monthlyPersonnelCost(for: store) + monthlyRent(for: store) + store.advertising + monthlyOverheadCost(for: store)
+            grounds.append(ProposalGround(
+                topic: .profit, fact: "仕入れに約\(cost.currency)かかります。今の現金は\(cash.currency)で、この店の固定費は月に\(monthly.currency)です。",
+                reading: "売れるまで、現金は戻りません。"
+            ))
+        case .signboard(let board):
+            grounds.append(ProposalGround(
+                topic: .sideEffect, fact: "替えた後の2週間は、来店が2〜4割減ります。",
+                reading: staffConversionNote(for: board.customers[0], at: store) ?? "ほかの車を探す方も減ります。"
+            ))
+        case .clearStock(let ids):
+            let cars = bulkSaleCandidates(at: store).filter { ids.contains($0.id) }
+            let book = cars.reduce(0) { $0 + $1.averageCost * $1.count }
+            let proceeds = cars.reduce(0) { $0 + bulkSalePrice(for: $1, store: store) * $1.count }
+            grounds.append(ProposalGround(
+                topic: .profit, fact: "仕入れ値は合わせて\(book.currency)、戻る現金は\(proceeds.currency)です。",
+                reading: proceeds < book ? "差の\((book - proceeds).currency)は、今月の損になります。" : "損は出ません。"
+            ))
+        }
+        return grounds
     }
 
     // MARK: - 提案が届く
@@ -280,7 +524,8 @@ extension GameEngine {
                   estimate.metric == nil || estimate.fixedCost < 0 || estimate.grossHigh > 0 else { continue }
             return StaffProposal(
                 id: UUID(), storeID: store.id, storeName: store.name, author: person, createdTurn: turn,
-                plan: idea.plan, estimate: estimate, reason: idea.reason, risk: idea.risk
+                plan: idea.plan, estimate: estimate, reason: idea.reason, risk: idea.risk,
+                grounds: proposalGrounds(for: idea.plan, at: store.id, by: person)
             )
         }
         return nil
@@ -313,8 +558,9 @@ extension GameEngine {
                           "待てば、店頭でもっと高く売れる車が混ざっているかもしれません。"))
         }
         func addHire() {
-            guard fourWeekForecast(for: store.id)?.bottleneck.contains("営業枠") == true else { return }
-            ideas.append((.hire, "お客様の数に、商談する人の手が追いついていません。",
+            guard store.buyerArrivalsThisWeek >= Rule.hireMinimumArrivals,
+                  fourWeekForecast(for: store.id)?.bottleneck.contains("営業枠") == true else { return }
+            ideas.append((.hire, "今週の来店は\(store.buyerArrivalsThisWeek)組です。このお客様の数に、商談する人の手が追いついていません。",
                           "お客様が減っても、給料は毎月かかります。"))
         }
 
@@ -404,6 +650,7 @@ extension GameEngine {
               proposalObstacle(proposals[index], plan: plan) == nil,
               let estimate = proposalEstimate(for: plan, at: proposals[index].storeID, by: proposals[index].author),
               var store = stores.first(where: { $0.id == proposals[index].storeID }) else { return false }
+        let grounds = proposalGrounds(for: plan, at: store.id, by: proposals[index].author)
         switch plan {
         case .advertising(let amount, _):
             store.advertising = amount
@@ -431,6 +678,7 @@ extension GameEngine {
         }
         proposals[index].plan = plan
         proposals[index].estimate = estimate
+        proposals[index].grounds = grounds
         proposals[index].decidedTurn = turn
         proposals[index].status = estimate.metric == nil ? .finished : .running
         if estimate.metric == nil { proposals[index].observed = -estimate.cash }
@@ -476,6 +724,9 @@ extension GameEngine {
                 proposals[index].observedWeeks += 1
                 if proposals[index].observedWeeks >= Rule.observationWeeks {
                     proposals[index].status = .finished
+                    for ground in proposals[index].grounds.indices where proposals[index].grounds[ground].value != nil {
+                        proposals[index].grounds[ground].actual = groundValue(proposals[index].grounds[ground].topic, at: store.id)
+                    }
                     let done = proposals[index]
                     if let metric = done.estimate.metric {
                         notes.append("\(store.name)：\(done.author.name)の提案「\(done.plan.title)」から\(Rule.observationWeeks)週。\(metric.name)は見込み\(done.estimate.low)〜\(done.estimate.high)\(metric.unit)、実際\(done.observed)\(metric.unit)")

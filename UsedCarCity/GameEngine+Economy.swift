@@ -221,9 +221,10 @@ extension GameEngine {
     private func nextEconomicState(
         from current: EconomicState,
         at projectedTurn: Int,
-        activeEvents: [ActiveEconomicEvent]
+        activeEvents: [ActiveEconomicEvent],
+        regimeTurn: Int? = nil
     ) -> EconomicState {
-        let regimeWindow = projectedTurn / 32
+        let regimeWindow = (regimeTurn ?? projectedTurn) / 32
         let regimeRoll = transactionRoll(seed: simulationSeed &+ regimeWindow * 810_013)
         let regime = (regimeRoll - 0.5) * 0.28
         var impact = EconomicImpact()
@@ -283,6 +284,21 @@ extension GameEngine {
         next.consumerConfidenceIndex += commonNoise * 0.0015
         next.clampToGameplayRanges()
         return next
+    }
+
+    /// 今起きている出来事が薄れていくと見たときの、先の中古車の需要。まだ始まっていない出来事と、景気の流れの変化は入らない。
+    func projectedDemandIndex(weeks: Int) -> Double {
+        var state = economicState
+        var events = activeEconomicEvents
+        for week in 1...max(1, weeks) {
+            state = nextEconomicState(from: state, at: turn + week, activeEvents: events, regimeTurn: turn)
+            events = events.compactMap { event in
+                var event = event
+                event.elapsedWeeks += 1
+                return event.elapsedWeeks < event.durationWeeks ? event : nil
+            }
+        }
+        return state.usedCarDemandIndex
     }
 
     private func economicImpact(for event: ActiveEconomicEvent) -> EconomicImpact {

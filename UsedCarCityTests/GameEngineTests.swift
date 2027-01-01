@@ -1970,6 +1970,26 @@ final class GameEngineTests: XCTestCase {
         XCTAssertFalse(game.fireStaff(for: storeID))
     }
 
+    /// 能力の高い社員ほど多く調べ、需要の読みも今ある出来事の先行きに近い。事実はだれが書いても同じ。
+    func testProposalGroundsFollowTheSkillOfTheAuthor() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game)
+        let storeID = game.stores[0].id
+        func grounds(_ skill: Int) -> [ProposalGround] {
+            var person = game.employeeCandidates(for: storeID)[0]
+            person.assignment = .sales
+            person.salesSkill = skill
+            return game.proposalGrounds(for: .signboard(.suv), at: storeID, by: person)
+        }
+        let novice = grounds(20), expert = grounds(95)
+        XCTAssertEqual(novice.map(\.topic), [.demand])
+        XCTAssertEqual(expert.map(\.topic), [.demand, .categories([.suv, .pickup]), .sideEffect])
+        XCTAssertEqual(novice[0].value, expert[0].value)
+        let outlook = game.projectedDemandIndex(weeks: GameTuning.Proposals.observationWeeks) * 100
+        XCTAssertEqual(try XCTUnwrap(expert[0].expected), outlook, accuracy: 0.001)
+    }
+
     func testNamedEmployeeCandidateHasIndividualSkillsAndPayroll() {
         let game = GameEngine()
         game.resetGame()

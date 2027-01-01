@@ -203,6 +203,7 @@ struct SignboardPage: View {
                 } else {
                     fact("替えると", "次の週から変わり、2週間は来店が2〜4割減ります。車種の評判は、売った実績で積み直しです")
                 }
+                if let conversion = game.staffConversionNote(for: customer, at: store) { fact("整備の社員は", conversion) }
                 Button { asking = true } label: {
                     Text(keepsCurrent ? "今の看板のまま続ける" : "この看板にする").font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 36)
                 }

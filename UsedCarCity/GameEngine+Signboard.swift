@@ -141,6 +141,19 @@ extension GameEngine {
         stagePolicy(signboard.policy(for: customer, from: stores[index].marketPolicy), at: index)
     }
 
+    /// 主なお客様に合わせて、整備を任された社員が始める改装。ない場合はnil。
+    func staffConversionNote(for customer: CustomerPurpose, at store: Store) -> String? {
+        guard store.serviceControlMode == .employee else { return nil }
+        let work: String
+        switch customer {
+        case .outdoor: work = "SUV、ピックアップ、ミニバンをアウトドア仕様に"
+        case .work, .corporate: work = "ミニバンとピックアップを商用仕様に"
+        case .camper: work = "ミニバンをキャンピングカーに"
+        default: return nil
+        }
+        return "整備を社員に任せているので、\(work)改装していきます。工房がなければ外注します。改装した車は、普通の車を探すお客様には売れにくくなります。"
+    }
+
     func stagePolicy(_ policy: StoreMarketPolicy, at index: Int) {
         if stores[index].openingMonthsRemaining != nil {
             stores[index].marketPolicy = policy
