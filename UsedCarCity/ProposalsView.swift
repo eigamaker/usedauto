@@ -320,7 +320,7 @@ private struct ProposalNumbers: View {
             if let metric = estimate.metric {
                 LedgerLine("\(GameTuning.Proposals.observationWeeks)週の\(metric.name)、店全体（本人の見込み）", "\(estimate.low)〜\(estimate.high)\(metric.unit)")
                 if let added = estimate.addedSales {
-                    LedgerLine("売れる台数の増減、月（本人の見込み）", String(format: "%+.1f台", added))
+                    LedgerLine("売れる台数の増減、月（本人の見込み）", abs(added) < 0.05 ? "±0台" : String(format: "%+.1f台", added))
                 }
                 LedgerLine("粗利の増減、月（本人の見込み）", "\(reportChange(estimate.grossLow))〜\(reportChange(estimate.grossHigh))")
                 LedgerLine("固定費の増減、月", reportChange(estimate.fixedCost))
