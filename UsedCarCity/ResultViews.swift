@@ -15,6 +15,9 @@ extension MonthlyReport {
         return ordinaryProfit < 0 ? "WeekService" : "WeekHandover"
     }
 
+    /// 新聞の日付は発行した週なので、結果の方には、どの週の数字かを書く。
+    var period: String { "\(month)月 第\(week)週" }
+
     var message: String {
         if headline.hasPrefix("資金危機") || headline.hasPrefix("目標達成") || customerClaims > 0 { return headline }
         if headline.hasPrefix("開店") { return headline }
@@ -238,7 +241,7 @@ struct MonthlyReportView: View {
         NavigationStack {
             WeekSummary(report: report)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) }
                 }
         }
     }
@@ -341,10 +344,10 @@ struct CompanyWeekDesk: View {
             WeekFigures(report: report)
             Text(report.message).font(.subheadline).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
             GuideInlineCard(showing: [.weeklyReport])
-            if month != nil {
+            if let month {
                 Button { showMonth = true } label: {
                     HStack {
-                        Label("今月の損益が出ました", systemImage: "yensign.circle.fill").font(.subheadline.bold())
+                        Label("\(month.month)月の損益が出ました", systemImage: "yensign.circle.fill").font(.subheadline.bold())
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.caption.bold())
                     }
@@ -598,7 +601,7 @@ struct MonthlyPLDashboardView: View {
             }
             .navigationTitle("月次決算")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) }
             }
             .navigationDestination(for: ResultPage.self) { page in
                 ReportPaper {

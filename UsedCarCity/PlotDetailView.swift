@@ -59,7 +59,7 @@ struct PlotDetailView: View {
             .background(GameTheme.cream)
             .navigationTitle(game.store(at: plotID) == nil ? "区画詳細" : "店舗")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
             .sheet(isPresented: $showBuild) {
                 if let plot = game.plot(id: plotID) { BuildStoreView(plot: plot) }
             }

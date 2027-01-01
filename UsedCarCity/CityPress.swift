@@ -209,9 +209,9 @@ private struct PressArrival: View {
                 if let report {
                     VStack(alignment: .leading, spacing: 9) {
                         HStack {
-                            Text("わが社の1週間").font(.headline.weight(.heavy))
+                            Text("わが社の\(report.period)").font(.headline.weight(.heavy))
                             Spacer(minLength: 0)
-                            if hasMonth { Text("今月の損益も掲載").font(.caption.bold()).foregroundStyle(GameTheme.hudTop) }
+                            if hasMonth { Text("\(report.month)月の損益も掲載").font(.caption.bold()).foregroundStyle(GameTheme.hudTop) }
                         }
                         WeekFigures(report: report)
                     }
@@ -306,7 +306,7 @@ struct MarketNewspaperView: View {
                             if charts {
                                 MarketCharts(facts: issue.facts)
                             } else if desk == Self.companyDesk, let report {
-                                Text("わが社の1週間").mincho(25, .title2)
+                                Text("わが社の\(report.period)").mincho(25, .title2)
                                 CompanyWeekDesk(report: report, month: closedMonth)
                             } else {
                                 frontPage(issue)
@@ -415,7 +415,7 @@ struct MarketNewspaperView: View {
             Button { desk = Self.companyDesk } label: {
                 VStack(alignment: .leading, spacing: 9) {
                     HStack {
-                        Text("わが社の1週間").mincho(17, .headline)
+                        Text("わが社の\(report.period)").mincho(17, .headline)
                         Spacer(minLength: 0)
                         Text("くわしく").font(.caption.bold()).underline()
                     }

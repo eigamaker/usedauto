@@ -11,7 +11,7 @@ struct SignboardSheet: View {
     var body: some View {
         NavigationStack {
             SignboardPage(storeID: storeID)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
         }
     }
 }

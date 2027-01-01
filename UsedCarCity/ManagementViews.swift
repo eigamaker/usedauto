@@ -21,7 +21,7 @@ struct GoalsView: View {
         NavigationStack {
             GoalsPage()
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) }
                 }
         }
     }

@@ -139,7 +139,7 @@ struct CityMapView: View {
                 NavigationStack {
                     ProposalsPage()
                         .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showProposals = false } }
+                            ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showProposals = false }.foregroundStyle(.white) }
                         }
                 }
             }
@@ -188,7 +188,7 @@ struct CityMapView: View {
                 NavigationStack {
                     GrowthStrategyView()
                         .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showGrowthStrategy = false } }
+                            ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showGrowthStrategy = false }.foregroundStyle(.white) }
                         }
                 }
             }
@@ -457,16 +457,13 @@ private struct MapDock: View {
 private struct MapSearchView: View {
     @Environment(\.dismiss) private var dismiss
     let focusDistrict: (DistrictKind) -> Void
-    @State private var query = ""
     var body: some View {
         NavigationStack {
             List {
-                Section("地区") {
-                    ForEach(DistrictKind.allCases.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { kind in
-                        Button { focusDistrict(kind) } label: { Label(kind.name, systemImage: kind.symbol).foregroundStyle(GameTheme.ink) }
-                    }
+                ForEach(DistrictKind.allCases) { kind in
+                    Button { focusDistrict(kind) } label: { Label(kind.name, systemImage: kind.symbol).foregroundStyle(GameTheme.ink) }
                 }
-            }.searchable(text: $query, prompt: "地区を検索").navigationTitle("地区を探す").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            }.navigationTitle("地区を探す").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
         }
     }
 }
@@ -503,7 +500,7 @@ struct NationalExpansionView: View {
             .navigationTitle("全国事業マップ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("翠浜市へ戻る") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("翠浜市へ戻る") { dismiss() }.foregroundStyle(.white) }
             }
             .onAppear { sourceStoreID = sourceStoreID ?? game.stores.first?.id }
             .alert("全国展開", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {

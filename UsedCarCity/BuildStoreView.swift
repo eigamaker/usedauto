@@ -111,7 +111,7 @@ private struct StorePlanEditor: View {
             .background(GameTheme.cream)
             .navigationTitle("出店計画")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
             .alert(foundingBuildCompleted ? "開店の準備を始めました" : "新店舗の建設を開始しました", isPresented: $completed) {
                 Button(foundingBuildCompleted ? "店舗を開く" : "閉じる") { dismiss() }
             } message: {

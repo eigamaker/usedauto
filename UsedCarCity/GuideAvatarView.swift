@@ -43,8 +43,9 @@ struct CharacterAvatarView: View {
             .background(LinearGradient(colors: role.backgroundColors, startPoint: .top, endPoint: .bottom))
             .clipShape(Circle())
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: role.badgeIcon).font(.system(size: size * 0.26, weight: .bold))
-                    .foregroundStyle(.white).padding(4).background(GameTheme.navy, in: Circle())
+                Image(systemName: role.badgeIcon).font(.system(size: size * 0.2, weight: .bold))
+                    .foregroundStyle(.white).padding(3).background(GameTheme.navy, in: Circle())
+                    .offset(x: size * 0.08, y: size * 0.06)
             }
             .accessibilityHidden(true)
     }

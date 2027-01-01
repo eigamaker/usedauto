@@ -143,16 +143,16 @@ struct GridCityMapSurface: View {
                                 Button {
                                     demandCategory = category
                                     withAnimation(.easeInOut(duration: 0.25)) { layer = .vehicleDemand }
-                                } label: { Label(category.name, systemImage: category.icon) }
+                                } label: { Label(category.name, systemImage: layer == .vehicleDemand && demandCategory == category ? "checkmark" : category.icon) }
                             }
                         } label: {
-                            Label(item.name, systemImage: item.icon)
+                            Label(item.name, systemImage: layer == item ? "checkmark" : item.icon)
                         }
                     } else {
                         Button {
                             withAnimation(.easeInOut(duration: 0.25)) { layer = item }
                         } label: {
-                            Label(item.name, systemImage: item.icon)
+                            Label(item.name, systemImage: layer == item ? "checkmark" : item.icon)
                         }
                     }
                 }
@@ -261,6 +261,16 @@ private struct GridCameraCommand: Equatable {
     static func reset() -> GridCameraCommand { .init(id: UUID(), action: .reset) }
 }
 
+/// 起動直後は、SwiftUI の更新より後に大きさが決まる。決まった時に札を並べ直す。
+private final class GridMapSceneView: SCNView {
+    var onLayout: ((CGSize) -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?(bounds.size)
+    }
+}
+
 private struct GridSceneRepresentable: UIViewRepresentable {
     let map: GridCityMap
     let game: GameEngine
@@ -289,8 +299,9 @@ private struct GridSceneRepresentable: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> SCNView {
-        let sceneView = SCNView(frame: .zero, options: nil)
+        let sceneView = GridMapSceneView(frame: .zero, options: nil)
         let controller = GridCitySceneController(map: map, sceneView: sceneView)
+        sceneView.onLayout = { [weak controller] size in controller?.updateLayout(viewSize: size) }
         context.coordinator.controller = controller
         context.coordinator.installGestures(on: sceneView)
         controller.updateRuntime(
@@ -1927,7 +1938,8 @@ private final class GridCitySceneController {
         var wanted = jobs
         if stores.count > 1 {
             for store in stores {
-                let count = jobs.filter { $0.storeID == store.id }.reduce(0) { $0 + $1.count }
+                // 提案は仕事と別の色の札のまま残し、押せばいつでも提案が開くようにする。
+                let count = jobs.filter { $0.storeID == store.id && $0.kind != .proposals }.reduce(0) { $0 + $1.count }
                 if count > 0 { wanted.append(MapJob(kind: .combined, storeID: store.id, plotID: store.plotID, count: count)) }
             }
         }
@@ -2359,7 +2371,7 @@ private final class GridCitySceneController {
         }
         let combinesJobs = wide && jobLabels.values.contains { $0.job.kind == .combined }
         for (job, label) in jobLabels.values {
-            if (job.kind == .combined) == combinesJobs { candidates.append((label, label.renderingOrder)) }
+            if job.kind == .proposals || (job.kind == .combined) == combinesJobs { candidates.append((label, label.renderingOrder)) }
             else if !label.isHidden { label.isHidden = true }
         }
         for root in foundingMarkerNodes.values { include(root) }
@@ -2615,6 +2627,8 @@ private final class GridCitySceneController {
     }
 
     private func clampFocus() {
+        // シートの上に選んだ区画を出す間は、街の端を越えて映してよい。閉じると元の位置に戻る。
+        guard focusBeforeReveal == nil else { return }
         let clamped = GridCameraFocusPolicy.clampedFocus(
             GridWorldPoint(x: focusPoint.x, z: focusPoint.z),
             in: contentBounds,

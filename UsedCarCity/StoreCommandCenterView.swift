@@ -270,7 +270,7 @@ struct StoreWorkspace: View {
         }
         .navigationTitle(page.rawValue)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { Button("地図へ") { game.returnToMap() } }
+            ToolbarItem(placement: .topBarTrailing) { Button("地図へ") { game.returnToMap() }.foregroundStyle(.white) }
         }
         .storeNavigationBar()
         .navigationBarTitleDisplayMode(.inline)
@@ -802,7 +802,7 @@ private struct VehicleProposalSheet: View {
             .navigationTitle("車両提案")
             .storeNavigationBar()
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
             .navigationDestination(item: $selectedInventoryID) { id in
                 if let proposal = inventory.first(where: { $0.id == id }) {
                     pricing(proposal.vehicle)

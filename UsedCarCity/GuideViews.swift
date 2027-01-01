@@ -723,7 +723,7 @@ struct GuideProfitLossLessonView: View {
             .navigationTitle("月の損益")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) }
             }
         }
         .onDisappear { game.recordGuide(.monthlyProfit) }
