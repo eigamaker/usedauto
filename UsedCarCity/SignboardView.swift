@@ -160,8 +160,10 @@ struct SignboardPage: View {
                         : "この地区で探す人 \(Int((outlook.demandShare * 100).rounded()))%・店頭 \(game.signboardStock(of: store, categories: board.categories).units)台")
                         .font(.caption).foregroundStyle(.secondary)
                     if let now = outlook.visitsWithCurrentStock, let stocked = outlook.visitsWhenStocked {
-                        Text("週の来店  今の在庫 \(visits(now))・入れ替えた場合 \(visits(stocked))")
-                            .font(.caption.bold().monospacedDigit())
+                        SpecGrid([
+                            SpecCell("週の来店、今の在庫", visits(now)),
+                            SpecCell("週の来店、入れ替えた場合", visits(stocked))
+                        ], columns: 2)
                     }
                 }
             }

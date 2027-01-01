@@ -498,7 +498,7 @@ private struct StockAging: View {
         let visible = (selection.map { groups[$0] ?? [] } ?? stock).sorted { $0.weeks > $1.weeks }
         let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 12))
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "在庫の滞留期間", subtitle: "現在の店舗在庫 ・ 整備中と予約中を含む")
+            SectionTitle(title: "在庫の滞留期間", subtitle: "現在の店舗在庫。整備中と予約中を含みます")
             if stock.isEmpty {
                 Text("在庫を仕入れると、保有期間と仕入れに使った金額がわかります。")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -579,9 +579,12 @@ private struct StockAging: View {
                     .frame(width: 85, height: 47)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.batch.vehicleName).font(.subheadline.bold()).lineLimit(2)
-                    Text("\(item.storeName) ・ \(item.batch.count)台").font(.caption)
-                    Text("保有\(item.weeks)週 ・ \(item.book.currency)").font(.caption.bold())
-                        .foregroundStyle(item.weeks > 12 ? GameTheme.danger : profitInk)
+                    SpecGrid([
+                        SpecCell("店", item.storeName),
+                        SpecCell("台数", "\(item.batch.count)台"),
+                        SpecCell("在庫期間", "\(item.weeks)週", tint: item.weeks > 12 ? GameTheme.danger : profitInk),
+                        SpecCell("簿価", item.book.currency)
+                    ], columns: 2)
                 }.multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption.bold())
@@ -652,13 +655,18 @@ private struct CategoryBoard: View {
                                 .font(.subheadline.bold()).monospacedDigit()
                         }
                         SignedBar(value: byProfit ? row.profit : row.sales, limit: scale)
-                        Text("仕入 \(row.acquired)台　販売 \(row.sales)台　現在庫 \(row.inventory)台")
-                            .font(.caption.bold())
+                        SpecGrid([
+                            SpecCell("仕入", "\(row.acquired)台"),
+                            SpecCell("販売", "\(row.sales)台"),
+                            SpecCell("今の在庫", "\(row.inventory)台")
+                        ])
                         if row.sales > 0 {
                             let mean = Double(row.profit) / Double(row.sales)
                             let rate = row.revenue > 0 ? 100 * Double(row.profit) / Double(row.revenue) : nil
-                            Text("台あたり粗利 \(String(format: "%.1f", mean))万円 ・ 粗利率 \(AnalysisMetric.grossRate.format(rate))")
-                                .font(.caption).foregroundStyle(.secondary)
+                            SpecGrid([
+                                SpecCell("1台あたりの粗利", "\(String(format: "%.1f", mean))万円"),
+                                SpecCell("粗利率", AnalysisMetric.grossRate.format(rate))
+                            ], columns: 2)
                         }
                     }
                     if row.id != rows.last?.id { Divider() }
@@ -706,7 +714,7 @@ private struct StoreComparison: View {
         let rows = ranking()
         let limit = rows.compactMap { $0.figures.value(metric) }.map { abs($0) }.max() ?? 1
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "店舗別の成績", subtitle: "翠浜市の店舗別実績 ・ 全社の利息を除く")
+            SectionTitle(title: "店舗別の成績", subtitle: "翠浜市の店舗別実績。全社の利息は含みません")
             if !game.reports.isEmpty {
                 PeriodPicker(span: $span)
                 Picker("比較指標", selection: $metric) {

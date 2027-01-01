@@ -130,7 +130,7 @@ struct CompetitorsCard: View {
                                     CapsuleLabel(text: "新規参入", color: .purple, icon: "sparkles")
                                 }
                             }
-                            Text("\(competitor.strategy)・\(competitor.plotIDs.count)店舗・勢力\(Int(competitor.strength * 100))")
+                            Text(competitor.strategy)
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -139,21 +139,29 @@ struct CompetitorsCard: View {
                     let cashRange = game.competitorEstimateRange(value: competitor.cash, seed: competitor.name.count)
                     let inventoryCount = competitor.branches.reduce(0) { $0 + $1.inventoryCount }
                     let inventoryRange = game.competitorEstimateRange(value: inventoryCount, seed: competitor.name.count + 19)
-                    Text("推定現金 \(cashRange.lowerBound.currency)〜\(cashRange.upperBound.currency)・在庫 \(inventoryRange.lowerBound)〜\(inventoryRange.upperBound)台・誤差±\(Int(GameTuning.MarketInformation.errorRate * 100))%")
-                        .font(.caption2.bold()).foregroundStyle(GameTheme.navy)
+                    SpecGrid([
+                        SpecCell("店舗", "\(competitor.plotIDs.count)店"),
+                        SpecCell("勢力", "\(Int(competitor.strength * 100))"),
+                        SpecCell("見積もりの誤差", "±\(Int(GameTuning.MarketInformation.errorRate * 100))%"),
+                        SpecCell("推定の現金", "\(cashRange.lowerBound.currency)〜\(cashRange.upperBound.currency)"),
+                        SpecCell("推定の在庫", "\(inventoryRange.lowerBound)〜\(inventoryRange.upperBound)台")
+                    ])
                     ForEach(competitor.branches) { branch in
                         let district = game.plot(id: branch.plotID)?.district ?? .suburb
                         let categoryText = branch.inventory.filter { $0.count > 0 }.map {
                             "\($0.category.name)/\($0.marketProductKind.name) \($0.count)"
                         }.joined(separator: "・")
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text("\(district.shortName)店｜シェア\(Int(game.competitorMarketShare(competitor, in: district) * 100))%")
-                                Spacer()
-                                Text("価格\(Int(branch.priceIndex * 100))・広告\(branch.advertising.currency)")
-                            }
-                            Text("在庫 \(categoryText.isEmpty ? "なし" : categoryText)｜設備 \(branch.facilities.map(\.name).joined(separator: "・"))")
-                            Text("直近 売上\(branch.lastRevenue.currency)・利益\(branch.lastProfit.currency)")
+                            Text("\(district.shortName)店").font(.caption.bold()).foregroundStyle(GameTheme.ink)
+                            SpecGrid([
+                                SpecCell("シェア", "\(Int(game.competitorMarketShare(competitor, in: district) * 100))%"),
+                                SpecCell("価格の水準", "\(Int(branch.priceIndex * 100))"),
+                                SpecCell("広告", branch.advertising.currency),
+                                SpecCell("直近の売上", branch.lastRevenue.currency),
+                                SpecCell("直近の利益", branch.lastProfit.currency)
+                            ])
+                            LedgerLine("在庫", categoryText.isEmpty ? "なし" : categoryText)
+                            LedgerLine("設備", branch.facilities.isEmpty ? "なし" : branch.facilities.map(\.name).joined(separator: "、"))
                             if !branch.productizationQueue.isEmpty {
                                 Text(
                                     "商品化中 "
@@ -268,8 +276,9 @@ struct CompetitiveBattleCard: View {
                         )
                         VStack(alignment: .leading, spacing: 2) {
                             Text(offer.employee.name).font(.subheadline.bold())
-                            Text("\(game.competitorName(for: offer.competitorID))・販売\(offer.employee.salesSkill) / 仕入\(offer.employee.procurementSkill)")
-                                .font(.caption2).foregroundStyle(.secondary)
+                            Text(game.competitorName(for: offer.competitorID)).font(.caption).foregroundStyle(.secondary)
+                            SpecGrid([SpecCell("販売", "\(offer.employee.salesSkill)"),
+                                      SpecCell("仕入", "\(offer.employee.procurementSkill)")], columns: 2)
                         }
                         Spacer()
                         Button("獲得 \(offer.signingCost.currency)") {

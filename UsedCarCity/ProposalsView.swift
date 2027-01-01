@@ -78,10 +78,14 @@ private struct ProposalCard: View {
                 CharacterAvatarView(role: proposal.author.characterAvatarRole, seed: proposal.author.characterAvatarSeed, size: 54)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(proposal.author.name).font(.headline.weight(.heavy))
-                    Text("\(proposal.storeName)・\(proposal.author.assignment.name)・能力\(proposal.author.assignedSkill)").font(.caption).foregroundStyle(.secondary)
                     Text(history).font(.caption).foregroundStyle(.secondary)
                 }
             }
+            SpecGrid([
+                SpecCell("店", proposal.storeName),
+                SpecCell("担当", proposal.author.assignment.name),
+                SpecCell("能力", "\(proposal.author.assignedSkill)")
+            ])
             Text(plan.title).font(.headline.weight(.heavy)).fixedSize(horizontal: false, vertical: true)
             Text(proposal.reason).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             ProposalGrounds(grounds: game.proposalGrounds(for: plan, at: proposal.storeID, by: proposal.author))
@@ -96,7 +100,7 @@ private struct ProposalCard: View {
             if let amount = plan.amount {
                 Stepper(value: Binding(get: { amount }, set: { plan = plan.adjusted(to: $0) }),
                         in: plan.amountRange, step: plan.amountStep) {
-                    Text("数を直す　\(amountText(amount))").font(.subheadline.bold())
+                    SpecCell("数を直す", amountText(amount))
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -214,7 +218,7 @@ struct ProposalCheckPage: View {
             SectionTitle(title: "店の実績", subtitle: record.weeks == 0 ? "まだ締めた週がありません" : "営業した直近\(record.weeks)週")
             if record.weeks > 0 {
                 LedgerLine("販売、1か月あたり", String(format: "%.1f台", record.monthlySales))
-                if record.weeks > 4 { LedgerLine("　うち直近4週", "\(earlier.sales)台") }
+                if record.weeks > 4 { LedgerLine("そのうち直近4週", "\(earlier.sales)台") }
                 if let price = record.averagePrice { LedgerLine("1台の売値、平均", price.currency) }
                 if let gross = record.averageGross { LedgerLine("1台の粗利、平均", gross.currency) }
             }
@@ -240,10 +244,10 @@ struct ProposalCheckPage: View {
         return VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "自分の前提で計算する", subtitle: "採用した後の1か月を、自分で置いてみます")
             Stepper(value: Binding(get: { sales }, set: { monthlySales = $0 }), in: 0...60) {
-                Text("月に売れる台数　\(sales)台").font(.subheadline.bold())
+                SpecCell("月に売れる台数", "\(sales)台")
             }
             Stepper(value: Binding(get: { gross }, set: { grossPerCar = $0 }), in: -200...500, step: 5) {
-                Text("1台の粗利　\(gross.currency)").font(.subheadline.bold())
+                SpecCell("1台の粗利", gross.currency)
             }
             LedgerLine("変えた後の粗利、月", after.currency)
             LedgerLine("最近の粗利、月", before.currency)
@@ -263,7 +267,11 @@ struct ProposalCheckPage: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle(title: "この地区で探されている車", subtitle: "探す人の割合と、店の在庫")
             ForEach(VehicleCategory.allCases) { category in
-                LedgerLine(category.name, "\(Int((game.groundValue(.categories([category]), at: store.id) ?? 0).rounded()))%　・　\(store.inventory.filter { $0.category == category }.reduce(0) { $0 + $1.count })台")
+                SpecGrid([
+                    SpecCell("車種", category.name),
+                    SpecCell("探す人", "\(Int((game.groundValue(.categories([category]), at: store.id) ?? 0).rounded()))%"),
+                    SpecCell("店の在庫", "\(store.inventory.filter { $0.category == category }.reduce(0) { $0 + $1.count })台")
+                ])
             }
             if let rivals = game.groundValue(.rivals, at: store.id) { LedgerLine("この地区の競合", "\(Int(rivals))店") }
         }.gameCard(padding: 14)

@@ -210,6 +210,11 @@ struct CityMapView: View {
             .onChange(of: game.guide.currentLessonID) { _, lesson in
                 if lesson != nil { UserDefaults.standard.set(false, forKey: GuideDisplayDefaults.minimizedKey) }
             }
+            .onChange(of: game.mapReturnRequest) { _, _ in
+                selectedPlot = nil
+                showAuction = false
+                showGrowthStrategy = false
+            }
             .onAppear(perform: openDemoAuctionIfNeeded)
         }
     }
@@ -404,7 +409,7 @@ private struct MapDock: View {
             slot {
                 Button(action: openNewspaper) {
                     let breaking = game.newspaperIssues.first?.isBreaking == true
-                    tile(breaking ? "号外" : "ニュース", "newspaper.fill", breaking ? GameTheme.danger : Color(red: 0.55, green: 0.39, blue: 0.24))
+                    tile(breaking ? "号外" : "新聞", "newspaper.fill", breaking ? GameTheme.danger : Color(red: 0.55, green: 0.39, blue: 0.24))
                 }
                 .buttonStyle(.gamePress)
             }

@@ -294,12 +294,12 @@ private struct ManagerPicker: View {
                     CharacterAvatarView(role: person.characterAvatarRole, seed: person.characterAvatarSeed, size: 46)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(person.name).font(.subheadline.bold())
-                        Text("統率\(person.managementSkill)・販売\(person.salesSkill)").font(.subheadline.weight(.heavy))
-                            .foregroundStyle(GameTheme.hudTop)
-                        Group {
-                            Text(post(person))
-                            Text("手当込みで月\((person.monthlySalary + person.managerAllowance).currency)")
-                        }.font(.caption).foregroundStyle(.secondary)
+                        Text(post(person)).font(.caption).foregroundStyle(.secondary)
+                        SpecGrid([
+                            SpecCell("統率", "\(person.managementSkill)", tint: GameTheme.hudTop),
+                            SpecCell("販売", "\(person.salesSkill)", tint: GameTheme.hudTop),
+                            SpecCell("手当込みの月給", (person.monthlySalary + person.managerAllowance).currency)
+                        ])
                     }
                     Spacer(minLength: 0)
                     Button("任命") {

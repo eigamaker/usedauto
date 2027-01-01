@@ -507,9 +507,13 @@ struct CustomerOrderRow: View {
                     icon: order.status == .active ? "wrench.and.screwdriver.fill" : "person.crop.circle.badge.plus"
                 )
             }
-            Text("\(order.kind.name)・\(order.grade.name(for: productKind))・売上\(order.quotedRevenue.currency)・材料\(order.materialCost.currency)・粗利\(order.expectedGrossProfit.currency)")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            SpecGrid([
+                SpecCell("加工", order.kind.name),
+                SpecCell("仕上げ", order.grade.name(for: productKind)),
+                SpecCell("売上", order.quotedRevenue.currency),
+                SpecCell("材料費", order.materialCost.currency),
+                SpecCell("粗利", order.expectedGrossProfit.currency, tint: order.expectedGrossProfit < 0 ? GameTheme.danger : GameTheme.teal)
+            ])
             if order.status == .active {
                 HStack {
                     ProgressView(

@@ -84,7 +84,9 @@ struct DelegationPanel: View {
         let skipped = store.inventory.filter(\.automaticServiceSkipped).reduce(0) { $0 + $1.count }
         return DutyCard(store: store, role: .service, title: "整備", mode: store.serviceControlMode, people: assigned(.service)) {
             if assigned(.service).isEmpty { note("整備の担当がいないので、直す車はすべて外注に出します。") }
-            Stepper("直す目標の品質　\(store.automaticServiceTargetQuality)", value: binding(\.automaticServiceTargetQuality), in: 70...95, step: 5)
+            Stepper(value: binding(\.automaticServiceTargetQuality), in: 70...95, step: 5) {
+                SpecCell("直す目標の品質", "\(store.automaticServiceTargetQuality)")
+            }
                 .font(.subheadline.bold())
             HStack {
                 Text("自分の店で直せないとき").font(.subheadline.bold())

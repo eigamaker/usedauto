@@ -303,6 +303,9 @@ struct GuideInlineCard: View {
                 }
                 .padding(.bottom, 8)
                 GuideMessageBody(lesson: lesson, showsActionButton: perform != nil, perform: perform ?? { _ in })
+                if lesson.advancesFromMap, !showing.contains(.weeklyReport) {
+                    ReturnToMapButton().padding(.top, 9)
+                }
             }
             .padding(13)
             .background(GameTheme.mint.opacity(0.22))
@@ -314,7 +317,10 @@ struct GuideInlineCard: View {
         } else if let lesson = game.currentGuideLesson, !isCompact,
                   let finished = game.lastFinishedGuideLesson, showing.contains(finished) {
             // この画面の回が終わった後、続きがどこで出るかを知らせます。
-            note("次の案内は「\(lesson.title)」です。地図に戻ると出ます。", expression: .smile)
+            VStack(spacing: 8) {
+                note("次の案内は「\(lesson.title)」です。地図に戻ると出ます。", expression: .smile)
+                if !showing.contains(.weeklyReport) { ReturnToMapButton() }
+            }
         }
     }
 
@@ -333,6 +339,19 @@ struct GuideInlineCard: View {
     }
 }
 
+/// 店や仕入れの画面を閉じて、「1週間進める」のある地図へ戻る。
+struct ReturnToMapButton: View {
+    @EnvironmentObject private var game: GameEngine
+
+    var body: some View {
+        Button { game.returnToMap() } label: {
+            Label("地図に戻る", systemImage: "map.fill")
+                .font(.subheadline.bold()).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.gamePrimary).tint(GameTheme.orange)
+    }
+}
+
 // MARK: - 共通のふきだし本体
 
 struct GuideMessageBody: View {
@@ -345,6 +364,8 @@ struct GuideMessageBody: View {
 
     private var page: Int { min(game.guide.speechPage, max(0, lesson.speech.count - 1)) }
     private var isLastPage: Bool { page >= lesson.speech.count - 1 }
+    /// 入札した後にするのは週を進めることなので、「仕入れを開く」は出さない。
+    private var waitsForBids: Bool { lesson.id == .bidResult && !game.bidReservations.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -386,7 +407,7 @@ struct GuideMessageBody: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if showsActionButton, isLastPage || lesson.id == .monthlyProfit, game.canPerform(lesson.action) {
+            if showsActionButton, !waitsForBids, isLastPage || lesson.id == .monthlyProfit, game.canPerform(lesson.action) {
                 Button { perform(lesson.action) } label: {
                     Label(lesson.action.title, systemImage: lesson.action.icon)
                         .font(.caption.bold())

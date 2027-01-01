@@ -218,8 +218,12 @@ private struct BulkSalePage: View {
                                              set: { if $0 { chosen.insert(car.id) } else { chosen.remove(car.id) } })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(car.vehicleName).font(.subheadline.bold())
-                                Text("在庫\(game.inventoryAgeWeeks(for: car))週・仕入れ値\(car.averageCost.currency)・業者の値段\(price.currency)（\(reportChange(price - car.averageCost))）")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                SpecGrid([
+                                    SpecCell("在庫期間", "\(game.inventoryAgeWeeks(for: car))週"),
+                                    SpecCell("仕入れ値", car.averageCost.currency),
+                                    SpecCell("業者の値段", price.currency),
+                                    SpecCell("粗利", reportChange(price - car.averageCost), tint: price < car.averageCost ? GameTheme.danger : GameTheme.ink)
+                                ], columns: 2)
                             }
                         }.tint(GameTheme.teal).padding(.trailing, 4)
                     }
@@ -258,8 +262,11 @@ private struct VehicleOrdersPage: View {
         ForEach(offers) { order in
             VStack(alignment: .leading, spacing: 9) {
                 Text(order.vehicleName).font(.headline.weight(.heavy))
-                Text("\(String(order.modelYear))年式・走行\(order.mileage.formatted())km・\(game.stores.first { $0.id == order.storeID }?.name ?? "")")
-                    .font(.caption).foregroundStyle(.secondary)
+                SpecGrid([
+                    SpecCell("年式", "\(String(order.modelYear))年"),
+                    SpecCell("走行距離", "\(order.mileage.formatted())km"),
+                    SpecCell("店", game.stores.first { $0.id == order.storeID }?.name ?? "—")
+                ])
                 HStack(alignment: .top) {
                     MetricView(title: "売値", value: order.price.currency)
                     MetricView(title: "今の相場での仕入れ", value: order.expectedCost.currency)
@@ -352,8 +359,8 @@ private struct WagesPage: View {
                             HStack {
                                 Text(person.name).font(.subheadline.weight(.heavy))
                                 Spacer()
-                                Text("\(person.assignment.name)・月\(person.monthlyPay.currency)").font(.caption.bold()).foregroundStyle(.secondary)
                             }
+                            SpecGrid([SpecCell("担当", person.assignment.name), SpecCell("月の給料", person.monthlyPay.currency)], columns: 2)
                             ConfirmButton(title: "解雇する（手当 \(pay.currency)）", question: "\(person.name)を解雇しますか？",
                                           message: "手当\(pay.currency)を払い、毎月の給料が\(person.monthlyPay.currency)減ります。取り消せません。", destructive: true) {
                                 _ = game.fireEmployee(person.id, from: store.id)

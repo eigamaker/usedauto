@@ -114,6 +114,7 @@ struct AuctionContent: View {
     @EnvironmentObject private var game: GameEngine
     @State private var selectedStoreID: UUID?
     @State private var message: String?
+    @State private var bidPlaced: String?
     @State private var category: VehicleCategory?
     @State private var origin: VehicleOrigin?
     @State private var modelID: String?
@@ -281,7 +282,7 @@ struct AuctionContent: View {
                 if let store = selectedStore {
                     LazyVStack(spacing: 0) {
                         ForEach(listings) { listing in
-                            AuctionBidRow(listing: listing, storeID: store.id, estimate: estimates.estimate(for: listing)) { message = $0 }
+                            AuctionBidRow(listing: listing, storeID: store.id, estimate: estimates.estimate(for: listing), placed: { bidPlaced = $0 }) { message = $0 }
                             if listing.id != lastID { Divider() }
                         }
                     }
@@ -301,21 +302,26 @@ struct AuctionContent: View {
                     SectionTitle(title: "自社在庫を出品", subtitle: "手取りは手数料を引いた目安です。検査で金額が変わることがあります。流札した車は店に戻ります。")
                     ForEach(store.inventory.filter { $0.count > 0 && !$0.isInWorkshop && !$0.isReserved }) { batch in
                         let quote = game.consignmentQuote(for: batch, store: store)
-                        HStack {
-                            VStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack {
                                 Text(batch.vehicleName).font(.subheadline.bold())
-                                Text("\(batch.category.name)・簿価\(batch.averageCost.currency)・\(batch.condition.displayText)・#\(batch.id.uuidString.prefix(4).uppercased())").font(.caption).foregroundStyle(.secondary)
-                                Text("手取り約\(quote.proceeds.currency)  ・  成約見込み\(Int((quote.saleChance * 100).rounded()))%")
-                                    .font(.caption.bold()).foregroundStyle(.indigo)
-                                Text("売却損益の目安 \((quote.proceeds - batch.averageCost).currency)")
-                                    .font(.caption.bold())
-                                    .foregroundStyle(quote.proceeds < batch.averageCost ? GameTheme.danger : GameTheme.teal)
+                                Spacer(minLength: 4)
+                                Button("1台出品") {
+                                    message = game.consignInventory(storeID: store.id, inventoryID: batch.id) ? "翠浜AAへ1台出品しました" : "出品できませんでした"
+                                }.buttonStyle(.gameSecondary).tint(.indigo)
                             }
-                            Spacer()
-                            Button("1台出品") {
-                                message = game.consignInventory(storeID: store.id, inventoryID: batch.id) ? "翠浜AAへ1台出品しました" : "出品できませんでした"
-                            }.buttonStyle(.gameSecondary).tint(.indigo)
+                            SpecGrid([
+                                SpecCell("車種", batch.category.name),
+                                SpecCell("在庫番号", "#\(batch.id.uuidString.prefix(4).uppercased())"),
+                                SpecCell("簿価", batch.averageCost.currency)
+                            ], batch.condition.specCells, [
+                                SpecCell("手取りの目安", quote.proceeds.currency, tint: .indigo),
+                                SpecCell("成約の見込み", "\(Int((quote.saleChance * 100).rounded()))%", tint: .indigo),
+                                SpecCell("売却損益の目安", (quote.proceeds - batch.averageCost).currency,
+                                         tint: quote.proceeds < batch.averageCost ? GameTheme.danger : GameTheme.teal)
+                            ])
                         }
+                        .padding(.vertical, 4)
                     }
                 }.gameCard()
             }
@@ -328,11 +334,13 @@ struct AuctionContent: View {
                                 .foregroundStyle(.blue)
                                 .frame(width: 28)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("\(shipment.source.name)・\(shipment.vehicleName) \(shipment.count)台")
-                                    .font(.subheadline.bold())
-                                Text("あと\(shipment.monthsRemaining)週間・\(shipment.dispositionPlan.name)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                Text(shipment.vehicleName).font(.subheadline.bold())
+                                SpecGrid([
+                                    SpecCell("仕入れ先", shipment.source.name),
+                                    SpecCell("台数", "\(shipment.count)台"),
+                                    SpecCell("入庫まで", "あと\(shipment.monthsRemaining)週間"),
+                                    SpecCell("用途", shipment.dispositionPlan.name)
+                                ], columns: 2)
                             }
                             Spacer()
                             Menu {
@@ -364,6 +372,12 @@ struct AuctionContent: View {
             }
         }
         .onAppear { if selectedStoreID == nil { selectedStoreID = game.stores.first?.id } }
+        .alert("入札しました", isPresented: Binding(get: { bidPlaced != nil }, set: { if !$0 { bidPlaced = nil } })) {
+            Button("ほかの車も見る", role: .cancel) { bidPlaced = nil }
+            Button("地図に戻る") { bidPlaced = nil; game.returnToMap() }
+        } message: {
+            Text((bidPlaced ?? "") + "\n結果は1週間進めると出ます。「1週間進める」は、地図の右下にあります。")
+        }
         .alert("仕入れ・出品", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK") { message = nil } } message: { Text(message ?? "") }
     }
 
@@ -387,7 +401,7 @@ struct AuctionContent: View {
             }
             ForEach(picks) { listing in
                 Divider()
-                AuctionBidRow(listing: listing, storeID: store.id, estimate: estimates.estimate(for: listing)) { message = $0 }
+                AuctionBidRow(listing: listing, storeID: store.id, estimate: estimates.estimate(for: listing), placed: { bidPlaced = $0 }) { message = $0 }
             }
         }
         .gameCard()
@@ -428,15 +442,17 @@ private struct AuctionBidRow: View {
     @EnvironmentObject private var game: GameEngine
     let listing: AuctionListing
     let storeID: UUID
+    let placed: (String) -> Void
     let result: (String) -> Void
     @State private var maxPrice: Int
 
     let estimate: GameEngine.BidEstimate
 
-    init(listing: AuctionListing, storeID: UUID, estimate: GameEngine.BidEstimate, result: @escaping (String) -> Void) {
+    init(listing: AuctionListing, storeID: UUID, estimate: GameEngine.BidEstimate, placed: @escaping (String) -> Void, result: @escaping (String) -> Void) {
         self.estimate = estimate
         self.listing = listing
         self.storeID = storeID
+        self.placed = placed
         self.result = result
         _maxPrice = State(initialValue: max(listing.reservePrice, listing.marketPrice))
     }
@@ -491,6 +507,10 @@ private struct AuctionBidRow: View {
                         if VehicleCatalog.entry(id: listing.modelID)?.isRareClassic == true {
                             Text("希少旧車").font(.caption2.bold()).foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 2).background(GameTheme.orange).clipShape(Capsule())
                         }
+                        Text(listing.category.name)
+                            .font(.caption2.bold()).foregroundStyle(GameTheme.navy)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(GameTheme.navy.opacity(0.1), in: Capsule())
                         if let model = VehicleCatalog.entry(id: listing.modelID), model.origin == .imported {
                             Text("需要 \(Int((model.customerDemandIndex * 100).rounded()))")
                                 .font(.caption2.bold())
@@ -501,21 +521,15 @@ private struct AuctionBidRow: View {
                                 .clipShape(Capsule())
                         }
                     }
-                    Text("\(listing.category.name)・\(String(listing.modelYear))年・\(listing.mileage.formatted())km・\(listing.condition.displayText)・\(listing.fault.name)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 0)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), alignment: .leading)], alignment: .leading, spacing: 4) {
-                auctionPriceMetric("開始", listing.reservePrice.currency, tint: GameTheme.ink)
-                auctionPriceMetric("落札相場", listing.marketPrice.currency, tint: GameTheme.ink.opacity(0.65))
-                if let retailReferencePrice {
-                    auctionPriceMetric("店頭参考", retailReferencePrice.currency, tint: GameTheme.teal)
-                }
-                auctionPriceMetric("諸費用", "+\((listing.lane.fee + listing.lane.shippingCost).currency)", tint: GameTheme.orange)
-                auctionPriceMetric("修繕費", restorationCost.currency, tint: GameTheme.orange)
-            }
+            SpecGrid([
+                SpecCell("年式", "\(String(listing.modelYear))年"),
+                SpecCell("走行距離", "\(listing.mileage.formatted())km"),
+                SpecCell("故障", listing.fault.name, tint: listing.fault == .none ? GameTheme.teal : GameTheme.danger)
+            ], listing.condition.specCells)
+            SpecGrid(priceCells)
             if let automaticInstruction {
                 Label(
                     "自動入札：\(automaticInstruction.targetName)・上限\(reservation?.maxPrice.currency ?? "—")",
@@ -540,7 +554,7 @@ private struct AuctionBidRow: View {
                 }
                 VStack(spacing: 6) {
                     ViewThatFits(in: .horizontal) {
-                        HStack {
+                        HStack(spacing: 14) {
                             bidLimitControl
                             winChanceLabel
                         }
@@ -569,20 +583,13 @@ private struct AuctionBidRow: View {
     }
 
     private var bidLimitControl: some View {
-        Stepper(
-            "上限 \(maxPrice.currency)",
-            value: $maxPrice,
-            in: listing.reservePrice...bidUpperBound,
-            step: bidStep
-        )
-        .font(.caption.bold())
+        Stepper(value: $maxPrice, in: listing.reservePrice...bidUpperBound, step: bidStep) {
+            SpecCell("入札の上限", maxPrice.currency)
+        }
     }
 
     private var winChanceLabel: some View {
-        Text("見込 \(Int(estimate.chance(at: maxPrice) * 100))%")
-            .font(.caption2.bold().monospacedDigit())
-            .foregroundStyle(listing.lane.tint)
-            .lineLimit(1)
+        SpecCell("落札の見込み", "\(Int(estimate.chance(at: maxPrice) * 100))%", tint: listing.lane.tint)
     }
 
     private var bidActionButton: some View {
@@ -593,11 +600,11 @@ private struct AuctionBidRow: View {
                 game.recordGuide(.firstBid)
                 game.recordGuide(.buying)
             }
-            result(
-                accepted
-                    ? "上限\(maxPrice.currency)で入札しました。1週間進めると結果が出ます"
-                    : "入庫枠を確保できません"
-            )
+            if accepted {
+                placed("\(listing.vehicleName)に、上限\(maxPrice.currency)で入札しました。")
+            } else {
+                result("入庫枠を確保できません")
+            }
         }
         .buttonStyle(.gamePrimary)
         .tint(listing.lane.tint)
@@ -614,14 +621,15 @@ private struct AuctionBidRow: View {
         .tint(.gray)
     }
 
-    private func auctionPriceMetric(_ title: String, _ value: String, tint: Color) -> some View {
-        HStack(spacing: 5) {
-            Text(title).foregroundStyle(.secondary)
-            Text(value).foregroundStyle(tint).bold().monospacedDigit()
-        }
-        .font(.caption2)
-        .lineLimit(1)
-        .minimumScaleFactor(0.72)
+    private var priceCells: [SpecCell] {
+        var cells = [
+            SpecCell("開始価格", listing.reservePrice.currency),
+            SpecCell("落札相場", listing.marketPrice.currency)
+        ]
+        if let retailReferencePrice { cells.append(SpecCell("店頭の参考価格", retailReferencePrice.currency, tint: GameTheme.teal)) }
+        cells.append(SpecCell("諸費用", "+\((listing.lane.fee + listing.lane.shippingCost).currency)", tint: GameTheme.orange))
+        cells.append(SpecCell("修繕費", restorationCost.currency, tint: GameTheme.orange))
+        return cells
     }
 }
 
@@ -647,22 +655,29 @@ private struct AuctionBidResultRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 9) {
-            Image(systemName: icon).foregroundStyle(tint)
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 9) {
+                Image(systemName: icon).foregroundStyle(tint)
                 Text(result.vehicleName).font(.subheadline.bold())
-                Text("\(result.category.name)・\(String(result.modelYear))年・上限\(result.maxPrice.currency)・\(result.resolvedTurn == currentTurn ? "今週判明" : "\(max(1, currentTurn - result.resolvedTurn))週間前")")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
+                Spacer(minLength: 4)
                 Text(result.status.name).font(.caption.bold()).foregroundStyle(tint)
-                Text("確定 \(result.hammerPrice.currency)").font(.caption2).foregroundStyle(.secondary)
-                if let winner = game.auctionWinnerName(for: result) {
-                    Text("落札者 \(winner)").font(.caption2.bold()).foregroundStyle(GameTheme.orange)
-                }
             }
+            SpecGrid(cells)
         }
+    }
+
+    private var cells: [SpecCell] {
+        var cells = [
+            SpecCell("車種", result.category.name),
+            SpecCell("年式", "\(String(result.modelYear))年"),
+            SpecCell("結果の週", result.resolvedTurn == currentTurn ? "今週" : "\(max(1, currentTurn - result.resolvedTurn))週間前"),
+            SpecCell("入札の上限", result.maxPrice.currency),
+            SpecCell("確定価格", result.hammerPrice.currency)
+        ]
+        if let winner = game.auctionWinnerName(for: result) {
+            cells.append(SpecCell("落札者", winner, tint: GameTheme.orange))
+        }
+        return cells
     }
 }
 

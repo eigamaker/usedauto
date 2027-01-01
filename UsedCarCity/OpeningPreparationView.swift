@@ -102,8 +102,8 @@ struct MarketSurveyView: View {
                         }
                         ProgressView(value: demand.customerShare, total: most)
                             .tint(isAdvised ? GameTheme.teal : GameTheme.panelEdge)
-                        Text("競合の在庫 \(demand.rivalStock)台　落札相場 \(demand.auctionPrice.map { "約\($0.currency)" } ?? "今週は出品なし")")
-                            .font(.caption).foregroundStyle(.secondary)
+                        SpecGrid([SpecCell("競合の在庫", "\(demand.rivalStock)台"),
+                                  SpecCell("落札相場", demand.auctionPrice.map { "約\($0.currency)" } ?? "今週は出品なし")], columns: 2)
                     }
                 }
                 .accessibilityElement(children: .combine)

@@ -7,18 +7,19 @@ private func assessmentRangeText(_ range: ClosedRange<Int>) -> String {
         : "\(range.lowerBound)〜\(range.upperBound)"
 }
 
-private func assessmentConditionText(_ estimate: VehicleConditionEstimate) -> String {
-    "外装\(assessmentRangeText(estimate.exterior))・"
-        + "内装\(assessmentRangeText(estimate.interior))・"
-        + "機関\(estimate.mechanical.map(assessmentRangeText) ?? "不明")"
+@MainActor private func conditionCells(_ estimate: VehicleConditionEstimate) -> [SpecCell] {
+    [SpecCell("外装", assessmentRangeText(estimate.exterior)),
+     SpecCell("内装", assessmentRangeText(estimate.interior)),
+     SpecCell("機関", estimate.mechanical.map(assessmentRangeText) ?? "不明")]
 }
 
-private func customerFacingRequirementText(_ lead: BuyerLead) -> String {
-    var parts = [lead.minimumModelYear > 0 ? "\(lead.minimumModelYear)年式以降" : "年式不問"]
-    if let grade = lead.desiredGrade {
-        parts.append("\(grade.name(for: lead.desiredProductKind))以上")
-    }
-    return parts.joined(separator: "・")
+/// 客の希望。条件が増えても、1つずつ枠に分けて見せる。
+@MainActor private func requirementCells(_ lead: BuyerLead) -> [SpecCell] {
+    var cells = [SpecCell("使い道", lead.shoppingPurpose),
+                 SpecCell("年式", lead.minimumModelYear > 0 ? "\(String(lead.minimumModelYear))年式以降" : "こだわらない")]
+    if let grade = lead.desiredGrade { cells.append(SpecCell("仕上げ", "\(grade.name(for: lead.desiredProductKind))以上")) }
+    if lead.maximumMileage != .max { cells.append(SpecCell("走行距離", "\(lead.maximumMileage.formatted())km以内")) }
+    return cells
 }
 
 private extension View {
@@ -431,9 +432,6 @@ private struct PurchaseCasesPanel: View {
                         let saleRange = game.marketForecastRange(value: game.purchaseExpectedSale(for: item), storeID: storeID)
                         let assessment = game.purchaseAssessment(for: item)
                         let saleForecastText = "\(saleRange.lowerBound.currency)〜\(saleRange.upperBound.currency)"
-                        let exteriorText = assessmentRangeText(assessment.condition.exterior)
-                        let interiorText = assessmentRangeText(assessment.condition.interior)
-                        let mechanicalText = assessment.condition.mechanical.map(assessmentRangeText) ?? "不明"
                         let repairText = "\(assessment.repairCostRange.lowerBound.currency)〜\(assessment.repairCostRange.upperBound.currency)"
                         let seller = item.lotCount > 1 ? 10 : Int(item.id.uuid.1) % 16
                         LotScene(modelID: item.modelID, category: item.category, guest: seller, finish: VehicleFinish(exterior: item.exterior))
@@ -459,21 +457,21 @@ private struct PurchaseCasesPanel: View {
                                 .font(.caption2.bold()).foregroundStyle(GameTheme.orange)
                         }
                         DisclosureGroup {
-                            Text("\(item.category.name)・\(String(item.modelYear))年式・\(item.mileage.formatted())km")
-                                .font(.caption).foregroundStyle(.secondary).padding(.vertical, 6)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), alignment: .leading) {
-                                PurchaseMetric(title: "外装", value: exteriorText)
-                                PurchaseMetric(title: "内装", value: interiorText)
-                                PurchaseMetric(title: "機関", value: mechanicalText)
-                                PurchaseMetric(title: "販売予想", value: saleForecastText)
-                                if let preview = game.purchaseProjectPreview(for: item) {
-                                    PurchaseMetric(title: preview.outsourced ? "仕上げ費用（外注）" : "仕上げ費用（自社）", value: preview.cost.currency)
-                                } else {
-                                    PurchaseMetric(title: "推定修繕費", value: repairText)
-                                }
-                                PurchaseMetric(title: item.suggestedProjectKind == nil ? "推定粗利（計）" : "仕上げ後の粗利（計）",
-                                               value: grossProfit.currency, tint: grossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
-                            }
+                            VStack(spacing: 7) {
+                                SpecGrid([
+                                    SpecCell("車種", item.category.name),
+                                    SpecCell("年式", "\(String(item.modelYear))年"),
+                                    SpecCell("走行距離", "\(item.mileage.formatted())km")
+                                ], conditionCells(assessment.condition))
+                                SpecGrid([
+                                    SpecCell("販売予想", saleForecastText),
+                                    game.purchaseProjectPreview(for: item).map {
+                                        SpecCell($0.outsourced ? "仕上げ費用（外注）" : "仕上げ費用（自社）", $0.cost.currency)
+                                    } ?? SpecCell("推定修繕費", repairText),
+                                    SpecCell(item.suggestedProjectKind == nil ? "推定粗利（計）" : "仕上げ後の粗利（計）",
+                                             grossProfit.currency, tint: grossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
+                                ])
+                            }.padding(.top, 7)
                         } label: {
                             HStack {
                                 Label("査定 \(item.appraisedPrice.currency)", systemImage: "magnifyingglass")
@@ -484,13 +482,11 @@ private struct PurchaseCasesPanel: View {
                         }
                         if let project = item.suggestedProjectKind {
                             HStack {
-                                Label("推奨：\(project.name)", systemImage: project.icon)
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(.purple)
-                                Spacer()
-                                Text("現状販売粗利 \(item.asIsExpectedGrossProfit.currency)")
-                                    .font(.caption2.bold().monospacedDigit())
-                                    .foregroundStyle(item.asIsExpectedGrossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
+                                SpecGrid([
+                                    SpecCell("すすめる仕上げ", project.name, tint: .purple),
+                                    SpecCell("仕上げずに売る場合の粗利", item.asIsExpectedGrossProfit.currency,
+                                             tint: item.asIsExpectedGrossProfit >= 0 ? GameTheme.teal : GameTheme.danger)
+                                ], columns: 2)
                             }
                             Text("買い取ると、現金と工房の枠があれば自動で始めます。")
                                 .font(.caption2)
@@ -516,8 +512,10 @@ private struct PurchaseCasesPanel: View {
                                 .foregroundStyle(GameTheme.orange)
                         }
                         if let rival = item.competitorOffer {
-                            Text("競合提示目安：\(game.competitorName(for: rival.competitorID)) \(rival.price.currency)/台")
-                                .font(.caption2).foregroundStyle(.secondary)
+                            SpecGrid([
+                                SpecCell("競合の店", game.competitorName(for: rival.competitorID)),
+                                SpecCell("競合の提示目安", "\(rival.price.currency)/台")
+                            ], columns: 2)
                         }
                         if let advice = game.procurementAppraisalAdvice(for: item.id) {
                             let shouldDecline = game.storePurchaseDecision(for: item) == .decline
@@ -666,24 +664,6 @@ private struct PurchaseOfferPicker: View {
 }
 
 
-private struct PurchaseMetric: View {
-    let title: String
-    let value: String
-    var tint: Color = GameTheme.ink
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(GameTheme.panelEdge).lineLimit(2)
-            Text(value)
-                .font(.caption2.bold().monospacedDigit())
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.68)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 private struct ManualSalesPanel: View {
     @EnvironmentObject private var game: GameEngine
     let store: Store
@@ -827,20 +807,19 @@ private struct VehicleProposalSheet: View {
                 VStack(alignment: .leading, spacing: 13) {
                     VStack(alignment: .leading, spacing: 0) {
                         CustomerConversation(lead: lead)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("\(lead.shoppingPurpose) ・ \(customerFacingRequirementText(lead))")
-                            if lead.maximumMileage != .max {
-                                Label("\(lead.maximumMileage.formatted())km以内", systemImage: "gauge.with.dots.needle.67percent")
-                            }
+                        VStack(alignment: .leading, spacing: 8) {
+                            SpecGrid(requirementCells(lead), columns: 2)
                             if let tradeIn = lead.tradeInVehicle {
-                                Label("下取り希望　\(tradeIn.vehicleName) ・ 査定 \(tradeIn.appraisedValue.currency)", systemImage: "arrow.left.arrow.right")
-                                    .foregroundStyle(GameTheme.teal)
+                                SpecGrid([SpecCell("下取りしたい車", tradeIn.vehicleName),
+                                          SpecCell("査定額", tradeIn.appraisedValue.currency, tint: GameTheme.teal)], columns: 2)
                             }
                             if let rival = lead.competitorOffer {
-                                Text("競合　\(game.competitorName(for: rival.competitorID)) \(rival.price.currency) ・ 状態 \(Int(rival.quality * 100))")
+                                SpecGrid([SpecCell("比べている店", game.competitorName(for: rival.competitorID)),
+                                          SpecCell("その店の価格", rival.price.currency),
+                                          SpecCell("車の状態", "\(Int(rival.quality * 100))")])
                             }
                         }
-                        .padding(11).font(.caption.bold()).foregroundStyle(GameTheme.navy)
+                        .padding(11)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .background(GamePanelBackground())
@@ -856,7 +835,7 @@ private struct VehicleProposalSheet: View {
                                 selectedInventoryID = batch.id
                             } label: {
                                 ShowroomCard(batch: batch, price: proposal.vehicle.price,
-                                             badge: proposal.matches ? "条件ぴったり" : "代替 ・ " + batch.category.name,
+                                             badge: proposal.matches ? "条件ぴったり" : "代わりの" + batch.category.name,
                                              tint: proposal.matches ? GameTheme.teal : GameTheme.navy)
                             }
                             .buttonStyle(.gamePress)
@@ -902,15 +881,14 @@ private struct VehicleProposalSheet: View {
                                 .background(GameTheme.navy, in: Capsule()).padding(7)
                         }
                     DisclosureGroup {
-                        Text("\(batch.category.name)・\(String(batch.modelYear))年式・\(batch.mileage.formatted())km")
-                            .font(.caption).foregroundStyle(.secondary).padding(.vertical, 6)
-                        HStack {
-                            ProposalMetric(title: "外装", value: "\(batch.condition.exterior)")
-                            ProposalMetric(title: "内装", value: "\(batch.condition.interior)")
-                            ProposalMetric(title: "機関", value: "\(batch.condition.mechanical)")
-                            ProposalMetric(title: "在庫期間", value: game.inventoryAgeLabel(for: batch))
-                            ProposalMetric(title: "売価", value: vehicle.price.currency)
-                        }
+                        SpecGrid([
+                            SpecCell("車種", batch.category.name),
+                            SpecCell("年式", "\(String(batch.modelYear))年"),
+                            SpecCell("走行距離", "\(batch.mileage.formatted())km")
+                        ], batch.condition.specCells, [
+                            SpecCell("在庫期間", game.inventoryAgeLabel(for: batch)),
+                            SpecCell("売価", vehicle.price.currency)
+                        ]).padding(.top, 7)
                     } label: {
                         HStack {
                             Text(batch.vehicleName).font(.headline).foregroundStyle(GameTheme.ink)
@@ -930,18 +908,31 @@ private struct VehicleProposalSheet: View {
                                 CarIllustration(modelID: tradeIn.modelID, category: tradeIn.category, finish: VehicleFinish(exterior: tradeIn.condition.exterior)).frame(width: 66, height: 46)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("下取りする（＋1工数）").font(.subheadline.bold())
-                                    Text("\(tradeIn.vehicleName) ・ \(tradeIn.appraisedValue.currency)")
+                                    Text(tradeIn.vehicleName)
+                                    SpecCell("査定額", tradeIn.appraisedValue.currency)
                                 }
                             }
                         }
                         .tint(GameTheme.teal)
                         DisclosureGroup("下取り車の査定内容") {
-                            Text("\(String(tradeIn.modelYear))年式・\(tradeIn.mileage.formatted())km・\(assessmentConditionText(assessment.condition))")
-                            Text("推定修繕費 \(assessment.repairCostRange.lowerBound.currency)〜\(assessment.repairCostRange.upperBound.currency)")
+                            SpecGrid([
+                                SpecCell("年式", "\(String(tradeIn.modelYear))年"),
+                                SpecCell("走行距離", "\(tradeIn.mileage.formatted())km"),
+                                SpecCell("推定修繕費", "\(assessment.repairCostRange.lowerBound.currency)〜\(assessment.repairCostRange.upperBound.currency)")
+                            ], conditionCells(assessment.condition)).padding(.top, 5)
                         }
                         .tint(GameTheme.hudTop)
                         if acceptTradeIn {
-                            Text(tradeInSettlementLabel(trade)).fontWeight(.bold).foregroundStyle(GameTheme.hudTop)
+                            if let trade {
+                                SpecGrid([
+                                    SpecCell("下取り額", trade.allowance.currency),
+                                    SpecCell(trade.customerCashSettlement >= 0 ? "お客様が払う差額" : "店が払う差額",
+                                             abs(trade.customerCashSettlement).currency),
+                                    SpecCell("下取り車の粗利見込み", trade.expectedTradeInGrossProfit.currency)
+                                ])
+                            } else {
+                                Text("下取り条件を計算できません").fontWeight(.bold)
+                            }
                         }
                     }
                     .font(.caption)
@@ -1020,31 +1011,6 @@ private struct VehicleProposalSheet: View {
             }
         }
     }
-
-
-    private func tradeInSettlementLabel(_ preview: TradeInSalePreview?) -> String {
-        guard let preview else { return "下取り条件を計算できません" }
-        let grossText = preview.expectedTradeInGrossProfit.currency
-        if preview.customerCashSettlement >= 0 {
-            return "下取り\(preview.allowance.currency)・お客様差額\(preview.customerCashSettlement.currency)・下取粗利見込\(grossText)"
-        }
-        return "下取り\(preview.allowance.currency)・店舗支払\((-preview.customerCashSettlement).currency)・下取粗利見込\(grossText)"
-    }
-}
-
-private struct ProposalMetric: View {
-    let title: String
-    let value: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-            Text(value)
-                .font(.caption.bold().monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.68)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
 }
 
 private struct StoreInventoryPanel: View {
@@ -1082,7 +1048,7 @@ private struct StoreInventoryPanel: View {
         let visibleInventory = filtered
         LazyVStack(alignment: .leading, spacing: 11) {
             HStack {
-                SectionTitle(title: "展示場  \(store.inventoryCount) / \(store.type.capacity)台")
+                SectionTitle(title: "展示場", subtitle: "\(store.type.capacity)台のうち\(store.inventoryCount)台を使用中")
                 Spacer()
                 if game.incomingCount(for: store.id) > 0 {
                     Text("入庫予定 \(game.incomingCount(for: store.id))台").font(.caption.bold())
@@ -1162,22 +1128,26 @@ struct StockDetail: View {
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         Text(batch.vehicleName).font(.title2.bold())
-                        Text("\(batch.category.name) ・ \(String(batch.modelYear))年式 ・ \(batch.mileage.formatted())km")
-                        Text("#\(batch.id.uuidString.prefix(4).uppercased())  ・ \(game.inventoryAgeLabel(for: batch))")
-                            .foregroundStyle(GameTheme.panelEdge)
-                        HStack {
-                            ProposalMetric(title: "仕入れ価格", value: batch.averageCost.currency)
-                            ProposalMetric(title: "販売目安", value: game.manualSaleQuote(storeID: storeID, inventoryID: batch.id)?.price.currency ?? "—")
-                        }
+                        SpecGrid([
+                            SpecCell("車種", batch.category.name),
+                            SpecCell("年式", "\(String(batch.modelYear))年"),
+                            SpecCell("走行距離", "\(batch.mileage.formatted())km"),
+                            SpecCell("在庫番号", "#\(batch.id.uuidString.prefix(4).uppercased())"),
+                            SpecCell("在庫期間", game.inventoryAgeLabel(for: batch))
+                        ])
+                        SpecGrid([
+                            SpecCell("仕入れ価格", batch.averageCost.currency),
+                            SpecCell("販売目安", game.manualSaleQuote(storeID: storeID, inventoryID: batch.id)?.price.currency ?? "—", tint: GameTheme.teal)
+                        ], columns: 2)
                         if !batch.isReserved && !batch.isInWorkshop && game.inventoryAgeWeeks(for: batch) >= GameTuning.Guide.agedStockWeeks {
                             let quote = game.consignmentQuote(for: batch, store: store)
                             let retail = game.manualSaleQuote(storeID: storeID, inventoryID: batch.id)?.price ?? 0
                             Label("在庫の入れ替えを検討", systemImage: "clock.arrow.circlepath")
                                 .font(.caption.bold()).foregroundStyle(GameTheme.orange)
-                            HStack {
-                                ProposalMetric(title: "3%引きの粗利目安", value: (retail * 97 / 100 - batch.averageCost).currency)
-                                ProposalMetric(title: "AA出品の損益目安", value: (quote.proceeds - batch.averageCost).currency)
-                            }
+                            SpecGrid([
+                                SpecCell("3%引きの粗利目安", (retail * 97 / 100 - batch.averageCost).currency),
+                                SpecCell("AA出品の損益目安", (quote.proceeds - batch.averageCost).currency)
+                            ], columns: 2)
                             Text("店頭の見積もりは表示価格が基準です。AAは手数料込みで、流札の可能性があります。")
                                 .font(.caption).foregroundStyle(.secondary)
                             Button { confirmConsignment = true } label: {
@@ -1199,8 +1169,9 @@ struct StockDetail: View {
                         }
                         if batch.isRareClassic { Text("希少旧車").foregroundStyle(GameTheme.orange) }
                         if batch.productState != .stock {
-                            let gradeName = batch.productGrade.map { " ・ " + $0.name(for: game.marketProductKind(for: batch)) } ?? ""
-                            Text(batch.productState.name + gradeName).foregroundStyle(GameTheme.teal)
+                            SpecGrid([SpecCell("仕様", batch.productState.name, tint: GameTheme.teal)],
+                                     (batch.productGrade.map { [SpecCell("仕上げ", $0.name(for: game.marketProductKind(for: batch)), tint: GameTheme.teal)] } ?? []),
+                                     columns: 2)
                         }
                         if let planned = batch.dispositionPlan.plannedProject, !batch.isInWorkshop, batch.productState != planned.productState {
                             Text("加工予定：\(batch.dispositionPlan.name)").foregroundStyle(.purple)
@@ -1519,8 +1490,7 @@ private struct StoreTeamPanel: View {
                             )
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(employee.name).font(.subheadline.bold())
-                                Text("\(employee.rankName)・\(employee.compensationType.name)・月給\(employee.monthlySalary.currency)\(employee.assignment == .manager ? "＋手当\(employee.managerAllowance.currency)" : "")\(employee.commissionRate > 0 ? "＋成約粗利\(employee.commissionRate)%" : "")")
-                                    .font(.caption2).foregroundStyle(.secondary)
+                                Text(employee.rankName).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Menu {
@@ -1550,6 +1520,7 @@ private struct StoreTeamPanel: View {
                                     .font(.caption.bold())
                             }
                         }
+                        SpecGrid(payCells(employee))
                         Picker("担当", selection: Binding(
                             get: { employee.assignment },
                             set: { _ = game.assignEmployee(employee.id, at: store.id, to: $0) }
@@ -1557,9 +1528,11 @@ private struct StoreTeamPanel: View {
                             ForEach(EmployeeAssignment.allCases) { Label($0.name, systemImage: $0.icon).tag($0) }
                         }
                         .pickerStyle(.menu)
-                        Text("週間工数 \(employee.currentWeekPerformance.workEffortUsed)/\(employee.weeklyWorkCapacity)・残り\(employee.remainingWorkEffort)")
-                            .font(.caption.bold().monospacedDigit())
-                            .foregroundStyle(GameTheme.orange)
+                        SpecGrid([
+                            SpecCell("週の工数", "\(employee.weeklyWorkCapacity)"),
+                            SpecCell("使った工数", "\(employee.currentWeekPerformance.workEffortUsed)"),
+                            SpecCell("残り", "\(employee.remainingWorkEffort)", tint: GameTheme.orange)
+                        ])
                         AbilityBar(name: "販売", value: employee.salesSkill, color: .blue)
                         AbilityBar(name: "仕入", value: employee.procurementSkill, color: .purple)
                         AbilityBar(name: "査定・整備", value: employee.serviceSkill, color: GameTheme.teal)
@@ -1593,31 +1566,48 @@ private struct StoreTeamPanel: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             } else {
                 ForEach(employeeCandidates) { employee in
-                    HStack(spacing: 10) {
-                        CharacterAvatarView(
-                            role: employee.characterAvatarRole,
-                            seed: employee.characterAvatarSeed,
-                            size: 48
-                        )
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("\(employee.name)・\(employee.specialtyName)・\(employee.rankName)").font(.subheadline.bold())
-                            Text("販売\(employee.salesSkill) 仕入\(employee.procurementSkill) 査定・整備\(employee.serviceSkill) 統率\(employee.managementSkill)")
-                                .font(.caption2).foregroundStyle(.secondary)
-                            Text("\(employee.compensationType.name)・月給\(employee.monthlySalary.currency)\(employee.commissionRate > 0 ? "＋成約粗利\(employee.commissionRate)%" : "")")
-                                .font(.caption2).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 10) {
+                            CharacterAvatarView(
+                                role: employee.characterAvatarRole,
+                                seed: employee.characterAvatarSeed,
+                                size: 48
+                            )
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(employee.name).font(.subheadline.bold())
+                                HStack(spacing: 5) {
+                                    CapsuleLabel(text: employee.specialtyName, color: .purple)
+                                    Text(employee.rankName).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Button("採用") {
+                                if game.hireEmployee(employee.id, for: store.id) { section = .roster }
+                            }
+                                .buttonStyle(.gamePrimary).tint(.purple)
+                                .disabled(store.staff >= game.maxEmployeesPerStore)
                         }
-                        Spacer()
-                        Button("採用") {
-                            if game.hireEmployee(employee.id, for: store.id) { section = .roster }
-                        }
-                            .buttonStyle(.gamePrimary).tint(.purple)
-                            .disabled(store.staff >= game.maxEmployeesPerStore)
+                        SpecGrid([
+                            SpecCell("販売", "\(employee.salesSkill)"),
+                            SpecCell("仕入", "\(employee.procurementSkill)"),
+                            SpecCell("査定・整備", "\(employee.serviceSkill)"),
+                            SpecCell("統率", "\(employee.managementSkill)")
+                        ], columns: 4)
+                        SpecGrid(payCells(employee))
                     }
                 }
             }
         }
         .gameCard()
     }
+
+    private func payCells(_ employee: StoreEmployee) -> [SpecCell] {
+        var cells = [SpecCell("給料の形", employee.compensationType.name), SpecCell("月給", employee.monthlySalary.currency)]
+        if employee.assignment == .manager { cells.append(SpecCell("店長の手当", employee.managerAllowance.currency)) }
+        if employee.commissionRate > 0 { cells.append(SpecCell("成約粗利の歩合", "\(employee.commissionRate)%")) }
+        return cells
+    }
+
     private func binding<Value>(_ keyPath: WritableKeyPath<Store, Value>) -> Binding<Value> {
         Binding(get: { store[keyPath: keyPath] }, set: { value in var changed = store; changed[keyPath: keyPath] = value; update(changed) })
     }
@@ -1847,17 +1837,13 @@ private struct ProcurementInstructionPanel: View {
                                 Image(systemName: "ellipsis.circle")
                             }
                         }
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 72), alignment: .leading)],
-                            alignment: .leading,
-                            spacing: 8
-                        ) {
-                            ProposalMetric(title: "週間予算", value: instruction.totalBudget.currency)
-                            ProposalMetric(title: "今週支出", value: instruction.spentBudget.currency)
-                            ProposalMetric(title: "入札中", value: instruction.reservedBudget.currency)
-                            ProposalMetric(title: "今週残り", value: instruction.remainingBudget.currency)
-                            ProposalMetric(title: "取得", value: "\(instruction.acquiredCount)台")
-                        }
+                        SpecGrid([
+                            SpecCell("週間予算", instruction.totalBudget.currency),
+                            SpecCell("今週支出", instruction.spentBudget.currency),
+                            SpecCell("入札中", instruction.reservedBudget.currency),
+                            SpecCell("今週残り", instruction.remainingBudget.currency),
+                            SpecCell("取得", "\(instruction.acquiredCount)台")
+                        ])
                         ProgressView(
                             value: Double(instruction.spentBudget + instruction.reservedBudget),
                             total: Double(max(1, instruction.totalBudget))
@@ -2300,12 +2286,7 @@ private struct MarketConditionsPanel: View {
                 storeID: store.id
             )
             SectionTitle(title: "市況")
-            HStack {
-                ProposalMetric(
-                    title: "地区の1週間の需要",
-                    value: "\(weeklyDemand.lowerBound)〜\(weeklyDemand.upperBound)人"
-                )
-            }
+            SpecGrid([SpecCell("地区の1週間の需要", "\(weeklyDemand.lowerBound)〜\(weeklyDemand.upperBound)人")])
 
             Divider()
             if let sale = store.inventorySaleCampaign {
@@ -2454,16 +2435,21 @@ private struct CorporateOpportunityRow: View {
                 Spacer()
                 Text("締切 次週").font(.caption2.bold()).foregroundStyle(GameTheme.orange)
             }
-            Text("\(opportunity.vehicleName) \(opportunity.count)台・\(opportunity.purpose.name)用途・基準\(opportunity.unitPrice.currency)/台")
-                .font(.caption2).foregroundStyle(.secondary)
+            Text(opportunity.vehicleName).font(.subheadline.bold())
+            SpecGrid([
+                SpecCell("台数", "\(opportunity.count)台"),
+                SpecCell("用途", opportunity.purpose.name),
+                SpecCell("基準の価格", "\(opportunity.unitPrice.currency)/台")
+            ])
             if let year = opportunity.modelYear, let mileage = opportunity.mileage {
-                Text("\(year)年・\(mileage.formatted())km・状態\(Int((opportunity.quality * 100).rounded()))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                SpecGrid([
+                    SpecCell("年式", "\(String(year))年"),
+                    SpecCell("走行距離", "\(mileage.formatted())km"),
+                    SpecCell("状態", "\(Int((opportunity.quality * 100).rounded()))")
+                ])
             }
             Stepper(value: $unitPrice, in: max(10, opportunity.unitPrice * 60 / 100)...opportunity.unitPrice * 140 / 100, step: 5) {
-                Text(opportunity.kind == .fleetDisposal ? "買取提示 \(unitPrice.currency)/台" : "販売提案 \(unitPrice.currency)/台")
-                    .font(.caption.bold())
+                SpecCell(opportunity.kind == .fleetDisposal ? "買取の提示" : "販売の提案", "\(unitPrice.currency)/台")
             }
             if let gross = game.corporateDisposalExpectedGrossProfit(
                 for: opportunity,
@@ -2602,8 +2588,9 @@ private struct CatalogVehicleRow: View {
                             .background(model.origin == .imported ? Color.purple : GameTheme.navy.opacity(0.10))
                             .clipShape(Capsule())
                     }
-                    Text(model.classicProductionYears.map { "\(model.category.name)・\($0.lowerBound)〜\($0.upperBound)年製" } ?? model.category.name)
-                        .font(.caption2).foregroundStyle(.secondary)
+                    SpecGrid([SpecCell("車種", model.category.name)],
+                             (model.classicProductionYears.map { [SpecCell("製造", "\(String($0.lowerBound))〜\(String($0.upperBound))年")] } ?? []),
+                             columns: 2)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
@@ -2623,11 +2610,11 @@ private struct CatalogVehicleRow: View {
                     CapsuleLabel(text: "中古流入", color: GameTheme.orange, icon: "arrow.triangle.2.circlepath")
                 }
             }
-            HStack {
-                ProposalMetric(title: "新車販売価格", value: model.referenceRetailPrice.currency)
-                ProposalMetric(title: "仕入価格相場", value: game.catalogWholesalePrice(for: model, in: district).currency)
-                ProposalMetric(title: "販売価格相場", value: game.catalogRetailPrice(for: model, in: district).currency)
-            }
+            SpecGrid([
+                SpecCell("新車販売価格", model.referenceRetailPrice.currency),
+                SpecCell("仕入価格相場", game.catalogWholesalePrice(for: model, in: district).currency),
+                SpecCell("販売価格相場", game.catalogRetailPrice(for: model, in: district).currency)
+            ])
             if model.launchTurn > 0 {
                 Label("中古流通量 \(Int(game.usedMarketSupplyFactor(for: model) * 100))%（発売から\(max(0, game.turn - model.launchTurn))週）", systemImage: "arrow.triangle.2.circlepath")
                     .font(.caption2).foregroundStyle(.secondary)

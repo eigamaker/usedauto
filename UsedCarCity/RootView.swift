@@ -58,7 +58,7 @@ struct RootView: View {
                             MonthlyPLDashboardView(report: report)
                         }
                     case .newspaper:
-                        MarketNewspaperView()
+                        MarketNewspaperView(arrives: true)
                     }
                 }
                 .sheet(isPresented: $game.gameOver) {
@@ -169,7 +169,8 @@ struct AdvanceWeekButton: View {
     /// ガイドが「1週間進める」を案内している最中だけ、ボタンを目立たせます。
     private var highlightsAdvance: Bool {
         guard let lesson = game.currentGuideLesson else { return game.tutorialStep == .runFirstMonth }
-        return [.weeklyReport, .bidResult, .openStore].contains(lesson.id)
+        if lesson.id == .stockUp { return !game.bidReservations.isEmpty || !game.inboundShipments.isEmpty }
+        return lesson.advancesFromMap
     }
 
     var body: some View {
@@ -226,7 +227,7 @@ struct AdvanceWeekButton: View {
             Button("\(String(game.year))年\(game.month)月 第\(game.weekOfMonth)週を実行") { game.advanceWeek() }
             Button("キャンセル", role: .cancel) {}
         } message: {
-            Text("仕入・価格・広告など、現在の設定を使って販売結果を計算します。")
+            Text("仕入・価格・広告など、現在の設定を使って販売結果を計算します。進めた後に、街の新聞「翠浜カー通信」が届きます。")
         }
         .confirmationDialog("開店まであと\(game.openingWeeksRemaining)週間です", isPresented: $chooseOpeningAdvance, titleVisibility: .visible) {
             Button("1週間進める") { game.advanceWeek() }
@@ -235,7 +236,7 @@ struct AdvanceWeekButton: View {
             }
             Button("キャンセル", role: .cancel) {}
         } message: {
-            Text(game.openingReadinessMessage)
+            Text(game.openingReadinessMessage + "進めた後に、街の新聞「翠浜カー通信」が届きます。")
         }
         .confirmationDialog("まだ店舗がありません", isPresented: $warnBeforeFirstStore, titleVisibility: .visible) {
             Button("それでも1週間進める") { game.advanceWeek() }
