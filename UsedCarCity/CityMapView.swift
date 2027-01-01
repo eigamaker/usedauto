@@ -1,25 +1,19 @@
 import SwiftUI
 
-private struct MapControlFrames: PreferenceKey {
-    static let defaultValue: [CGRect] = []
-    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
-        value.append(contentsOf: nextValue())
-    }
-}
-
 extension View {
-    /// Reserve the actual SwiftUI control bounds for SceneKit label layout.
-    func reservesMapLabelSpace() -> some View {
-        background {
-            GeometryReader { proxy in
-                Color.clear.preference(key: MapControlFrames.self, value: [proxy.frame(in: .named("city-map"))])
-            }
+    /// 地図の上に置いた操作部品の実際の場所を伝え、地図の札がその下に隠れないようにする。
+    func reservesMapLabelSpace(_ name: String, in frames: Binding<[String: CGRect]>) -> some View {
+        onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named("city-map"))
+        } action: { frame in
+            frames.wrappedValue[name] = frame
         }
+        .onDisappear { frames.wrappedValue[name] = nil }
     }
 }
 
 struct CityMapView: View {
-    @State private var controlFrames: [CGRect] = []
+    @State private var controlFrames: [String: CGRect] = [:]
     @EnvironmentObject private var game: GameEngine
     @Environment(\.scenePhase) private var scenePhase
     @Binding var isExpanded: Bool
@@ -62,7 +56,7 @@ struct CityMapView: View {
                         selectedPlot: $selectedPlot,
                         showAuction: $showAuction,
                         focusRequest: focusRequest,
-                        controlFrames: controlFrames,
+                        controlFrames: $controlFrames,
                         isExpanded: isExpanded,
                         toggleExpanded: { isExpanded.toggle() },
                         openJob: openJob,
@@ -79,7 +73,7 @@ struct CityMapView: View {
                         .padding(.leading, 10)
                         .padding(.trailing, 56)
                         .padding(.top, 8)
-                        .reservesMapLabelSpace()
+                        .reservesMapLabelSpace("status", in: $controlFrames)
                         Spacer()
                         // レイヤーの説明は下端に置き、上部の案内カードに隠れないようにします。
                         HStack(alignment: .bottom, spacing: 8) {
@@ -88,11 +82,11 @@ struct CityMapView: View {
                                     withAnimation(.easeInOut(duration: 0.25)) { layer = .normal }
                                 }
                                 .padding(.bottom, 3)
-                                .reservesMapLabelSpace()
+                                .reservesMapLabelSpace("layer", in: $controlFrames)
                             } else {
                                 Spacer()
                             }
-                            AdvanceWeekButton().reservesMapLabelSpace()
+                            AdvanceWeekButton().reservesMapLabelSpace("advance", in: $controlFrames)
                         }
                         .padding(.horizontal, 10)
                         .padding(.bottom, 10)
@@ -108,7 +102,7 @@ struct CityMapView: View {
                                 openNewspaper: { showMarketNewspaper = true },
                                 openNational: { showNationalMap = true }
                             )
-                            .reservesMapLabelSpace()
+                            .reservesMapLabelSpace("dock", in: $controlFrames)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
@@ -118,7 +112,6 @@ struct CityMapView: View {
                     }
                 }
                 .coordinateSpace(name: "city-map")
-                .onPreferenceChange(MapControlFrames.self) { controlFrames = $0 }
             }
             .background(Color(red: 0.24, green: 0.62, blue: 0.80))
             .toolbar(.hidden, for: .navigationBar)

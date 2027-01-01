@@ -72,7 +72,7 @@ struct GridCityMapSurface: View {
     @Binding var selectedPlot: LandPlot?
     @Binding var showAuction: Bool
     let focusRequest: MapFocusRequest?
-    let controlFrames: [CGRect]
+    @Binding var controlFrames: [String: CGRect]
     let isExpanded: Bool
     let toggleExpanded: () -> Void
     let openJob: (MapJob) -> Void
@@ -98,7 +98,7 @@ struct GridCityMapSurface: View {
                 zoomStep: zoomStep,
                 cameraCommand: cameraCommand,
                 showsGrid: showsGrid,
-                controlFrames: controlFrames,
+                controlFrames: Array(controlFrames.values),
                 onZoomStepChanged: { zoomStep = $0 },
                 onSelectPlot: select,
                 onSelectAuction: { showAuction = true },
@@ -120,7 +120,7 @@ struct GridCityMapSurface: View {
                             .buttonStyle(.gamePress)
                         }
                     }
-                    .reservesMapLabelSpace()
+                    .reservesMapLabelSpace("menu", in: $controlFrames)
                 }
                 Spacer()
             }
