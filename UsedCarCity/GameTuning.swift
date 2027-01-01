@@ -545,8 +545,9 @@ enum GameTuning {
         /// 件数の見込みの幅。
         static let minimumSpread = 0.15
         static let maximumSpread = 0.40
-        /// 粗利の増減は件数より読みにくいので、かたよりも幅も大きい。
-        static let moneyLeanMultiplier = 2.0
+        /// かたよりは、提案で変わる分に掛ける。変わる分が小さくても、全体のこの割合までは読み違える。
+        static let effectLeanMultiplier = 2.0
+        static let minimumEffectLean = 0.10
         static let moneySpread = 0.30
 
         static let agedStockWeeks = 12

@@ -318,6 +318,10 @@ extension GameEngine {
         // 8週の間に少しずつ変わるので、今と8週後の真ん中でならす。
         let demand = (1 + expectedDemandIndex(by: author) / max(0.01, marketDemandIndex)) / 2
         estimate.demandPercent = Int((demand * 100).rounded())
+        // 台数にも粗利にも、変わる分に同じかたよりを掛ける。別々に掛けると、2つの見込みがつり合わない。
+        func claimed(_ change: Double, outOf whole: Double) -> Double {
+            change + bias * max(abs(change) * Rule.effectLeanMultiplier, whole * Rule.minimumEffectLean)
+        }
         let total: Double
         // 見通しの計算と、店の実績とのずれ。確かな人ほど、実績に合わせて直す。
         var adjustment = 1.0
@@ -330,8 +334,10 @@ extension GameEngine {
                 let multiplier = GameTuning.Visits.repositioningMultiplier
                 dip = (2 - multiplier.firstWeek - multiplier.secondWeek) / weeks * insight
             }
-            estimate.base = Int(((usual.ordinary + usual.specialty) * weeks).rounded())
-            total = (arrivals.ordinary + arrivals.specialty) * weeks * (1 - dip) * demand * (1 + bias)
+            let before = (usual.ordinary + usual.specialty) * weeks
+            let after = (arrivals.ordinary + arrivals.specialty) * weeks * (1 - dip)
+            estimate.base = Int(before.rounded())
+            total = max(0, before + claimed(after - before, outOf: before)) * demand
         } else {
             let record = storeSalesRecord(at: storeID, weeks: Rule.observationWeeks)
             let usual = now.steadySales * weeks / 4
@@ -344,17 +350,23 @@ extension GameEngine {
                 }
             }
             estimate.base = Int((usual * adjustment).rounded())
-            total = next.steadySales * weeks / 4 * adjustment * demand * (1 + bias)
+            total = max(0, usual + claimed(next.steadySales * weeks / 4 - usual, outOf: usual)) * adjustment * demand
         }
         // 件数が少ないほど、偶然で大きく外れる。
         let spread = min(Rule.maximumSpread, max(Rule.minimumSpread, 1 / max(1, total).squareRoot()))
         estimate.low = max(0, Int((total * (1 - spread)).rounded(.down)))
         estimate.high = max(1, Int((total * (1 + spread)).rounded(.up)))
-        let change = (next.steadyGrossProfit - now.steadyGrossProfit) * adjustment * demand
-        let claimed = change + abs(change) * bias * Rule.moneyLeanMultiplier
-        let width = abs(claimed) * Rule.moneySpread
-        estimate.grossLow = Int((claimed - width).rounded())
-        estimate.grossHigh = Int((claimed + width).rounded())
+        var change = next.steadyGrossProfit - now.steadyGrossProfit
+        let record = storeSalesRecord(at: storeID, weeks: 12)
+        if case .price(let percent, let old) = plan, old > 0, let gross = record.averageGross, let price = record.averagePrice {
+            // 確かな人は、実際に売れた車の粗利から、値段を変えた後の粗利を出す。
+            let changed = Double(gross) + Double(price * (percent - old)) / Double(old)
+            change = change * (1 - insight) + (next.steadySales * changed - now.steadySales * Double(gross)) * insight
+        }
+        let money = claimed(change, outOf: now.steadyGrossProfit) * adjustment * demand
+        let width = abs(money) * Rule.moneySpread
+        estimate.grossLow = Int((money - width).rounded())
+        estimate.grossHigh = Int((money + width).rounded())
         estimate.fixedCost = next.fixedCosts - now.fixedCosts
         return estimate
     }
@@ -439,7 +451,7 @@ extension GameEngine {
             grounds.append(ProposalGround(
                 topic: .profit, fact: "最近の1台は、平均\(price.currency)で売れ、粗利は\(gross.currency)です。値下げの後は、粗利が約\(after.currency)になります。",
                 reading: after > 0
-                    ? "今と同じ粗利を残すには、\(String(format: "%.1f", Double(gross) / Double(after)))倍の台数を売る必要があります。"
+                    ? "今と同じ粗利を残すには、\(String(format: "%.2f", Double(gross) / Double(after)))倍の台数を売る必要があります。"
                     : "台数が増えても、粗利は残りません。"
             ))
         case .price: break
