@@ -154,7 +154,8 @@ final class GrowthStrategySimulationTests: XCTestCase {
             }
             XCTAssertNil(store.manager)
             XCTAssertEqual(store.salesControlMode, .employee)
-            XCTAssertEqual(store.serviceControlMode, .owner)
+            // 「店に任せる」は、整備の担当がいなくても外注の手配を社員に任せる。
+            XCTAssertEqual(store.serviceControlMode, .employee)
         }
         XCTAssertEqual(staff.weeks.prefix(handover).map(\.text), owner.weeks.prefix(handover).map(\.text))
         XCTAssertNotEqual(staff.weeks.map(\.text), owner.weeks.map(\.text))
@@ -163,6 +164,32 @@ final class GrowthStrategySimulationTests: XCTestCase {
         XCTAssertEqual(staff.run.managers, [])
         XCTAssertGreaterThan(staff.run.yearly[0].personnel, owner.run.yearly[0].personnel)
         XCTAssertEqual(staff.run.invariantViolations, [])
+    }
+
+    /// 看板、不況の守り、提案の型も、途中で止まらずに進み、変えるまでは比べる相手と同じ道をたどる。
+    func testSignboardDefenseAndProposalPlansFollowTheirBaseline() {
+        func run(_ plan: GrowthPlan) -> GrowthRun {
+            GrowthStrategyRunner.run(seed: 1_000_003, plan: plan, horizonWeeks: 60).run
+        }
+        let owner = run(.none), staff = run(.delegated)
+        let handover = GrowthStrategyRunner.handoverTurn
+        let others = [GrowthPlan.signboard, .thrift, .lighten, .proposals].map(run)
+        for result in others {
+            let name = result.plan.displayName
+            let baseline = result.plan == .signboard ? owner : staff
+            XCTAssertEqual(result.completedWeeks, 60, name)
+            XCTAssertEqual(result.invariantViolations, [], name)
+            XCTAssertEqual(result.investments, [], name)
+            XCTAssertEqual(Array(result.weeklyBalance.prefix(handover)), Array(baseline.weeklyBalance.prefix(handover)), name)
+            XCTAssertEqual(result.downturns, baseline.downturns, name)
+        }
+        XCTAssertNotNil(others[0].signboard)
+        XCTAssertGreaterThan(others[3].receivedProposals, 0)
+        let markdown = GrowthStrategyReport(
+            generatedAt: "", seeds: [1_000_003], years: 1, elapsedSeconds: 0, runs: [owner, staff] + others
+        ).markdown()
+        XCTAssertTrue(markdown.contains("## 不況のときと、ふだんの差"))
+        XCTAssertTrue(markdown.contains("## 提案の見込みと実際"))
     }
 
     /// 差は同じシードどうしで取り、緊急融資で生き延びた会社と倒産した会社を分けて数える。

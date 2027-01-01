@@ -5301,9 +5301,8 @@ final class GameEngineTests: XCTestCase {
         }
 
         XCTAssertEqual(try gross(staffed: false), 80)
-        // 社員は値引きをしない。社長も一部を売るので、値引きの9万円がまるごと増えるわけではない。
-        XCTAssertGreaterThan(try gross(staffed: true), 80)
-        XCTAssertLessThan(try gross(staffed: true), 89)
+        // 社員の値引きは、初めは社長と同じ3%まで。だれが売っても、1台の粗利の見込みは変わらない。
+        XCTAssertEqual(try gross(staffed: true), 80)
 
         // 今の店だけが高めの値札なら、相場どおりに売る新しい店の粗利は、その分だけ低い。
         game.stores[0].priceIndex = 1.1

@@ -1,10 +1,12 @@
 import Foundation
 @testable import UsedCarCity
 
-/// 成長戦略の長期検証で比べる6つの型。4つの戦略は `none` に投資を1つずつ足したもの。
+/// 成長戦略の長期検証で比べる10の型。4つの戦略は `none` に投資を1つずつ足したもの。
 /// `delegated` は投資をせず、`none` と同じ店の売買を途中から社員に任せきりにしたもの。
+/// `signboard` は `none` の店の看板を途中で絞ったもの。
+/// `thrift` と `lighten` は、`delegated` の会社が不況の間だけ守りの打ち手を使うもの。`proposals` は、`delegated` の会社の社長が、社員の提案だけを数字で選んで採用するもの。
 enum GrowthPlan: String, Codable, CaseIterable {
-    case none, expansion, stores, specialty, loyalty, delegated
+    case none, expansion, stores, specialty, loyalty, delegated, signboard, thrift, lighten, proposals
 
     var displayName: String {
         switch self {
@@ -14,10 +16,16 @@ enum GrowthPlan: String, Codable, CaseIterable {
         case .specialty: "専門店"
         case .loyalty: "固定客"
         case .delegated: "社員まかせ"
+        case .signboard: "看板を絞る"
+        case .thrift: "社員まかせ＋不況で給料と利息"
+        case .lighten: "社員まかせ＋不況で在庫を減らす"
+        case .proposals: "提案で決める"
         }
     }
 
-    var invests: Bool { self != .none && self != .delegated }
+    var invests: Bool { [.expansion, .stores, .specialty, .loyalty].contains(self) }
+    /// 途中から売買を社員に任せる型。
+    var handsOver: Bool { [.delegated, .thrift, .lighten, .proposals].contains(self) }
 }
 
 /// 投資の判断と、そのときゲームが見せる試算。判断に使うのは、試算のうち在庫の積み増しにかかる資金だけ。
@@ -195,6 +203,18 @@ struct GrowthForecastCheck: Codable, Equatable {
     }
 }
 
+/// 採用した提案の見込みと、8週後の実際。
+struct GrowthProposalResult: Codable, Equatable {
+    var turn: Int
+    var kind: String
+    var role: String
+    var isJudged: Bool
+    var isHit: Bool
+    var low: Int
+    var high: Int
+    var observed: Int
+}
+
 struct GrowthRun: Codable, Equatable {
     var seed: Int
     var plan: GrowthPlan
@@ -228,6 +248,13 @@ struct GrowthRun: Codable, Equatable {
     /// 週ごとの、全店の粗利と費用。
     var weeklyItems: [GrowthItems]
     var invariantViolations: [String]
+    /// 週末ごとの、中古車の需要が平年の92%を下回っていたか。
+    var downturns: [Bool] = []
+    var proposals: [GrowthProposalResult] = []
+    /// 届いた提案の数。
+    var receivedProposals = 0
+    /// 看板を絞る型で選んだ看板。
+    var signboard: String? = nil
 
     func emergencyLoans(throughYear year: Int = .max) -> Int {
         yearly.filter { $0.year <= year }.reduce(0) { $0 + $1.emergencyLoans }
@@ -253,6 +280,8 @@ final class GrowthStrategyRunner {
     /// 「社員まかせ」の型で、社長が売買をやめて社員に任せる週。
     nonisolated static let handoverTurn = 24
     static let reserveMonths = 3
+    /// 中古車の需要が平年のこの割合を下回る週を、不況とみる。画面にも出る数字。
+    nonisolated static let downturnDemand = 0.92
     /// 固定客の型で、整備工場を入れ始めてよい週。3年目の初め。計画の目標「固定客は3年目から黒字」を確かめる。
     nonisolated static let workshopTurn = 96
     static let specialtyDisplayTarget = 4
@@ -302,6 +331,10 @@ final class GrowthStrategyRunner {
     private var forecasts: [GrowthForecastCheck] = []
     /// 実績がまだ4週分そろっていない見通し。
     private var openForecasts: [(storeID: UUID, check: GrowthForecastCheck)] = []
+    private var downturns: [Bool] = []
+    private var proposalResults: [UUID: GrowthProposalResult] = [:]
+    private var receivedProposals: Set<UUID> = []
+    private var signboard: Signboard?
     private let owner: OwnerOperations
     private let prepare: ((GameEngine) -> Void)?
 
@@ -349,6 +382,8 @@ final class GrowthStrategyRunner {
                 runMonthlyOperations()
                 recordForecasts()
             }
+            if plan == .proposals, isDelegated { decideProposals() }
+            if [.thrift, .lighten].contains(plan), isDelegated, isDownturn { defend() }
             let visitors = visitorCounts()
             let ownerWorks = !isDelegated
             if ownerWorks { owner.runWeek() }
@@ -363,6 +398,7 @@ final class GrowthStrategyRunner {
                 break
             }
             recordWeek()
+            if plan == .proposals { recordProposals() }
             recordForecastResults()
             recordYear(
                 visitors: visitors, waiting: ownerWorks ? owner.waitingCustomers.last ?? 0 : 0, consigned: consigned,
@@ -400,13 +436,85 @@ final class GrowthStrategyRunner {
     private func instructBuyer(at storeID: UUID) {
         guard let store = game.stores.first(where: { $0.id == storeID }), store.headcount(.procurement) > 0 else { return }
         game.delegateOperations(at: storeID)
-        let needsStock = store.inventoryCount + game.incomingCount(for: storeID) < targetStock(for: store.type)
+        // 在庫を減らす型は、不況の間、いつもの半分までしか仕入れない。
+        let goal = targetStock(for: store.type) / (plan == .lighten && isDownturn ? 2 : 1)
+        let needsStock = store.inventoryCount + game.incomingCount(for: storeID) < goal
         for instruction in game.procurementInstructions(for: storeID) {
             _ = game.setProcurementInstructionStatus(instruction.id, status: needsStock ? .active : .paused)
         }
     }
 
-    private var isDelegated: Bool { plan == .delegated && game.turn >= Self.handoverTurn }
+    private var isDelegated: Bool { plan.handsOver && game.turn >= Self.handoverTurn }
+
+    // MARK: - 不況の守りと、提案
+
+    private var isDownturn: Bool { game.marketDemandIndex < Self.downturnDemand }
+
+    /// 不況の間だけ使う守りの打ち手。使えない週は、ゲームが断る。
+    private func defend() {
+        if plan == .thrift {
+            _ = game.cutWages(percent: 10)
+            _ = game.requestInterestDeferral()
+            return
+        }
+        for store in game.stores where store.isOperational {
+            let aged = game.bulkSaleCandidates(at: store).filter { game.inventoryAgeWeeks(for: $0) >= 8 }
+            _ = game.sellInBulk(storeID: store.id, inventoryIDs: Set(aged.map(\.id)))
+        }
+    }
+
+    /// 画面に出る数字だけで決める。粗利の見込みを、その人のこれまでの当たり具合で割り引き、固定費の増加を上回れば採用する。
+    /// 長期在庫の売却は、現金が支出の3か月分を切ったときだけ。
+    private func decideProposals() {
+        let monthlyCost = Shared.companyMonthlyCashCost(game)
+        for proposal in game.openProposals {
+            receivedProposals.insert(proposal.id)
+            let estimate = proposal.estimate
+            let accepts: Bool
+            if estimate.metric == nil {
+                accepts = game.cash < monthlyCost * 3
+            } else {
+                let record = game.proposalRecords.first { $0.id == proposal.author.id }?.averagePercent ?? 100
+                let trust = min(1.5, max(0.3, Double(record) / 100))
+                accepts = Double(estimate.grossLow + estimate.grossHigh) / 2 * trust > Double(estimate.fixedCost)
+                    && game.cash - max(0, estimate.cash) >= monthlyCost * 2
+            }
+            if !accepts || !game.adoptProposal(proposal.id, plan: proposal.plan) { game.dismissProposal(proposal.id) }
+        }
+    }
+
+    /// 結果の出た提案を控え、見込みの幅に届かなかった広告と売値は元に戻す。
+    private func recordProposals() {
+        for proposal in game.finishedProposals where proposalResults[proposal.id] == nil {
+            proposalResults[proposal.id] = GrowthProposalResult(
+                turn: proposal.decidedTurn ?? game.turn, kind: proposal.plan.kind, role: proposal.author.assignment.name,
+                isJudged: proposal.isJudged, isHit: proposal.isHit,
+                low: proposal.estimate.low, high: proposal.estimate.high, observed: proposal.observed
+            )
+            guard proposal.isJudged, proposal.observed < proposal.estimate.low,
+                  var store = game.stores.first(where: { $0.id == proposal.storeID }) else { continue }
+            switch proposal.plan {
+            case .advertising(let amount, let old) where store.advertising == amount:
+                store.advertising = old
+            case .price(let percent, let old) where Int((store.priceIndex * 100).rounded()) == percent:
+                store.priceIndex = Double(old) / 100
+            default: continue
+            }
+            game.updateStore(store)
+        }
+    }
+
+    /// 看板の車をそろえたときに、いちばん客が来る見込みの看板へ替える。総合に負ける見込みでも替えて、その差を測る。
+    private func narrowSignboard(_ store: Store) {
+        guard signboard == nil else { return }
+        let boards = Signboard.allCases.filter { $0 != .general }.map { board in
+            (board: board, visits: game.signboardOutlook(of: store, signboard: board, customer: board.customers[0]).visitsWhenStocked ?? 0)
+        }
+        guard let best = boards.max(by: { $0.visits < $1.visits })?.board else { return }
+        signboard = best
+        owner.focus = best.categories
+        game.changeSignboard(of: store.id, to: best, customer: best.customers[0])
+    }
 
     /// 「社員まかせ」の月次の運営。プレイヤーがしないと社員が動かないこと（欠員の補充と、オークションの仕入れ指示）だけをする。
     /// 店頭買取の予算は毎週戻るので、触らなくてよい。店長がいないので、売れ残った車は仕入れ担当が4週ごとに出品する。
@@ -414,11 +522,6 @@ final class GrowthStrategyRunner {
         for store in game.stores where store.isOperational {
             for role in [EmployeeAssignment.sales, .procurement] {
                 Shared.fillRole(role, count: 1, storeID: store.id, game: game)
-            }
-            // ほかの型は整備の外注を自動にしている。画面の初期値では、整備も社長の担当のまま。
-            if var changed = game.stores.first(where: { $0.id == store.id }) {
-                changed.serviceControlMode = .owner
-                game.updateStore(changed)
             }
             instructBuyer(at: store.id)
         }
@@ -469,8 +572,10 @@ final class GrowthStrategyRunner {
         guard game.turn >= Self.firstInvestmentTurn,
               let store = game.stores.first(where: { $0.id == foundingStoreID }) else { return }
         switch plan {
-        case .none, .delegated:
+        case .none, .delegated, .thrift, .lighten, .proposals:
             break
+        case .signboard:
+            narrowSignboard(store)
         case .expansion:
             expand(store)
         case .stores:
@@ -762,6 +867,7 @@ final class GrowthStrategyRunner {
         operatingProfits.append(report?.ordinaryProfit ?? 0)
         balances.append(game.cash - game.debt + stockValue + invested)
         items.append(report.map(weeklyItems) ?? GrowthItems())
+        downturns.append(isDownturn)
         weeks.append(GrowthWeekLine(
             turn: game.turn, cash: game.cash, debt: game.debt,
             inventory: game.stores.reduce(0) { $0 + $1.inventoryCount },
@@ -956,7 +1062,10 @@ final class GrowthStrategyRunner {
                 : (12...operatingProfits.count).map { operatingProfits[($0 - 12)..<$0].reduce(0, +) }.max(),
             postponed: postponed, checkpoints: checkpoints, yearly: years, forecasts: forecasts, weeklyBalance: balances,
             weeklyItems: items,
-            invariantViolations: state.invariantViolations
+            invariantViolations: state.invariantViolations,
+            downturns: downturns,
+            proposals: proposalResults.values.sorted { ($0.turn, $0.kind) < ($1.turn, $1.kind) },
+            receivedProposals: receivedProposals.count, signboard: signboard?.name
         )
     }
 }
@@ -1095,6 +1204,8 @@ extension GrowthStrategyReport {
 
         lines += visitorLines(plans)
         lines += delegationLines()
+        lines += downturnLines(plans)
+        lines += proposalLines()
         lines += [
             "",
             "## 投資の回収",
@@ -1172,6 +1283,67 @@ extension GrowthStrategyReport {
         let violations = runs.flatMap { run in run.invariantViolations.map { "- \(run.plan.displayName) シード\(run.seed)：\($0)" } }
         lines += ["", "## 整合性チェック", "", violations.isEmpty ? "- 違反なし" : violations.joined(separator: "\n")]
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// 不況の週と、ほかの週の利益。
+    private func downturnLines(_ plans: [GrowthPlan]) -> [String] {
+        guard runs.contains(where: { !$0.downturns.isEmpty }) else { return [] }
+        var lines = [
+            "",
+            "## 不況のときと、ふだんの差",
+            "",
+            "不況は、中古車の需要が平年の\(Int(GrowthStrategyRunner.downturnDemand * 100))%を下回った週。利益は1か月あたりの、粗利から費用と利息を引いた額（特別損益は含まない）。検証どうしの中央値。",
+            "終わりの累計は、現金−借入＋在庫の仕入れ値＋投資額。",
+            "",
+            "| 型 | 不況の週 | 不況の月の利益 | ふだんの月の利益 | 不況の月が赤字の会社 | 倒産 | 緊急融資 | 最低現金 | 終わりの累計 |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+        ]
+        for plan in plans {
+            let all = runs.filter { $0.plan == plan }
+            func profit(_ run: GrowthRun, _ isDownturn: Bool) -> Double? {
+                let weeks = zip(run.weeklyItems, run.downturns).filter { $0.1 == isDownturn }.map(\.0.net)
+                return weeks.isEmpty ? nil : Double(weeks.reduce(0, +)) * 4 / Double(weeks.count)
+            }
+            let bad = all.compactMap { profit($0, true) }, usual = all.compactMap { profit($0, false) }
+            let cells = [
+                plan.displayName, Self.range(all.map { $0.downturns.filter { $0 }.count }),
+                Self.range(bad.map { Int($0.rounded()) }), Self.range(usual.map { Int($0.rounded()) }),
+                "\(bad.filter { $0 < 0 }.count)/\(bad.count)", Self.bankruptcies(all, by: years), Self.emergencyLoans(all, by: years),
+                Self.range(all.map(\.minimumCash)), Self.range(all.compactMap(\.weeklyBalance.last))
+            ]
+            lines.append("| " + cells.joined(separator: " | ") + " |")
+        }
+        let boards = runs.compactMap { run in run.signboard.map { "\(run.seed) \($0)" } }
+        if !boards.isEmpty { lines += ["", "選んだ看板：" + boards.joined(separator: "、")] }
+        return lines
+    }
+
+    /// 採用した提案の、見込みの当たり具合。
+    private func proposalLines() -> [String] {
+        let all = runs.filter { $0.plan == .proposals }
+        guard !all.isEmpty else { return [] }
+        let results = all.flatMap(\.proposals)
+        var lines = [
+            "",
+            "## 提案の見込みと実際",
+            "",
+            "届いた提案 \(all.reduce(0) { $0 + $1.receivedProposals })件、結果まで出た提案 \(results.count)件。実際の割合は、見込みの真ん中を100とした中央値。",
+            "",
+            "| 種類 | 担当 | 採用 | 幅に入った | 幅より少ない | 幅より多い | 実際の割合 |",
+            "|---|---|---:|---:|---:|---:|---:|"
+        ]
+        let groups = Dictionary(grouping: results) { [$0.kind, $0.role] }
+        for key in groups.keys.sorted(by: { $0.joined() < $1.joined() }) {
+            let items = groups[key] ?? [], judged = items.filter(\.isJudged)
+            let ratio = Self.median(judged.map { Double($0.observed) * 200 / Double(max(1, $0.low + $0.high)) })
+            let cells = [
+                key[0], key[1], "\(items.count)", "\(judged.filter(\.isHit).count)/\(judged.count)",
+                "\(judged.filter { $0.observed < $0.low }.count)", "\(judged.filter { $0.observed > $0.high }.count)",
+                judged.isEmpty ? "—" : String(format: "%.0f", ratio)
+            ]
+            lines.append("| " + cells.joined(separator: " | ") + " |")
+        }
+        return lines
     }
 
     /// 同じシードの「何も広げない型」と「社員まかせ」を、年ごとに並べる。
