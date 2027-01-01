@@ -2355,6 +2355,11 @@ private final class GridCitySceneController {
     private var labelMode: LabelMode?
     private var orderedLabels: [(label: SCNNode, priority: Int)] = []
 
+    /// 札が指す場所。`worldPosition` には、重なりを避けて `pivot` でずらした分が入るので使わない。
+    private func anchor(of label: SCNNode) -> SCNVector3 {
+        label.parent?.convertPosition(label.position, to: nil) ?? label.position
+    }
+
     private func rebuildLabelOrder(wide: Bool, overview: Bool) {
         var candidates: [(label: SCNNode, priority: Int)] = []
         func include(_ root: SCNNode, visible: Bool = true, priority: Int? = nil) {
@@ -2387,7 +2392,7 @@ private final class GridCitySceneController {
         // Break ties geographically so dictionary ordering never causes flicker.
         candidates.sort {
             if $0.priority != $1.priority { return $0.priority > $1.priority }
-            let a = $0.label.worldPosition, b = $1.label.worldPosition
+            let a = self.anchor(of: $0.label), b = self.anchor(of: $1.label)
             return a.x == b.x ? a.z < b.z : a.x < b.x
         }
         orderedLabels = candidates
@@ -2425,7 +2430,7 @@ private final class GridCitySceneController {
                 let height: Float = wide ? 48 : 95
                 if label.position.y != height { label.position.y = height }
             }
-            let position = isJob ? label.position : label.worldPosition
+            let position = anchor(of: label)
             let dx = CGFloat(position.x - focusPoint.x), dz = CGFloat(position.z - focusPoint.z)
             let x = (dx - dz) / sqrt(2.0)
             let y = (dx + dz - 2 * CGFloat(position.y)) / sqrt(6.0)
