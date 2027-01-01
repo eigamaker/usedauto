@@ -498,7 +498,7 @@ extension GameEngine {
                 icon = "chart.line.uptrend.xyaxis"
                 context = "株価と中古車の売れ行きは同じ動きとは限りません。今週の来店数と需要も確認しましょう。"
             }
-            let changeText = fact.direction.replacingOccurrences(of: "前週 ", with: "前週比")
+            let changeText = fact.direction.replacingOccurrences(of: "前週 ", with: "前週比").replacingOccurrences(of: "-", with: "−")
             let marketLine = latest.value == previous.value ? "\(fact.label)は前週と同じ\(fact.value)です。" : "\(fact.label)は前週から\(movement)し、\(fact.value)となりました。"
             let article = NewspaperArticle(
                 section: "景気・燃料", headline: "\(fact.label)は\(fact.value)、\(changeText)",

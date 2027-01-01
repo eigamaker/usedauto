@@ -25,7 +25,7 @@ extension GameEngine {
     func presentLatestWeeklyReport() {
         guard lastReport != nil else { return }
         weeklyPresentationQueue = []
-        weeklyPresentationStage = .weeklyReport
+        weeklyPresentationStage = .companyDesk
     }
 
     func advanceWeeklyPresentationSequence() {
@@ -34,24 +34,10 @@ extension GameEngine {
             : weeklyPresentationQueue.removeFirst()
     }
 
-    func beginWeeklyPresentationSequence(
-        includesWeeklyReport: Bool,
-        includesMonthlyPL: Bool,
-        isOpeningDay: Bool = false
-    ) {
-        // 開店した週は、準備中の週報の代わりに開店の画面を出す。
-        var stages: [WeeklyPresentationStage] = isOpeningDay ? [.opening] : []
-        if newspaperIssues.first?.isBreaking == true {
-            stages.append(.newspaper)
-        }
-        if includesWeeklyReport, !isOpeningDay { stages.append(.weeklyReport) }
-        if includesMonthlyPL { stages.append(.monthlyPL) }
-        // 新しい週の市況は、自動週次レポート設定に関係なく必ず知らせる。
-        if newspaperIssues.first?.isBreaking != true {
-            stages.append(.newspaper)
-        }
-        weeklyPresentationStage = stages.first
-        weeklyPresentationQueue = Array(stages.dropFirst())
+    /// 週の結果は新聞にまとめてある。週を進めた後に出すのは新聞だけで、開店した週はその前に開店の画面を出す。
+    func beginWeeklyPresentationSequence(isOpeningDay: Bool = false) {
+        weeklyPresentationStage = isOpeningDay ? .opening : .newspaper
+        weeklyPresentationQueue = isOpeningDay ? [.newspaper] : []
     }
 
     func advanceWeek() {
@@ -358,15 +344,7 @@ extension GameEngine {
             lastMonthlyReport = completedMonth
         }
         if isFirstTutorialMonth { tutorialStep = .completed }
-        let automaticallyShowReport = persistenceEnabled
-            ? UserDefaults.standard.object(forKey: "settings.autoShowWeeklyReport") as? Bool ?? true
-            : false
-        beginWeeklyPresentationSequence(
-            includesWeeklyReport: automaticallyShowReport,
-            // 開店前の月は利息しか動かないので、月の損益は出さない。
-            includesMonthlyPL: automaticallyShowReport && reportWeek == 4 && !wasPreparingToOpen,
-            isOpeningDay: didOpen
-        )
+        beginWeeklyPresentationSequence(isOpeningDay: didOpen)
         if financialDistressWeeks >= 2 { gameOver = true }
         if turn >= maxTurns { gameOver = true }
         recalculateAssets()

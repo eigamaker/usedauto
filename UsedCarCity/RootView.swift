@@ -49,14 +49,8 @@ struct RootView: View {
                     switch stage {
                     case .opening:
                         OpeningDayView()
-                    case .weeklyReport:
-                        if let report = game.lastReport {
-                            MonthlyReportView(report: report)
-                        }
-                    case .monthlyPL:
-                        if let report = game.lastMonthlyReport {
-                            MonthlyPLDashboardView(report: report)
-                        }
+                    case .companyDesk:
+                        MarketNewspaperView(desk: MarketNewspaperView.companyDesk)
                     case .newspaper:
                         MarketNewspaperView(arrives: true)
                     }
@@ -258,7 +252,6 @@ private struct GameSettingsView: View {
     @EnvironmentObject private var game: GameEngine
     @Environment(\.dismiss) private var dismiss
     @AppStorage("settings.confirmWeeklyAdvance") private var confirmWeeklyAdvance = true
-    @AppStorage("settings.autoShowWeeklyReport") private var autoShowWeeklyReport = true
     @State private var confirmRestart = false
     @State private var confirmDelete = false
 
@@ -267,7 +260,6 @@ private struct GameSettingsView: View {
             Form {
                 Section("ゲーム進行") {
                     Toggle("週を進める前に確認", isOn: $confirmWeeklyAdvance)
-                    Toggle("週間レポートを自動表示", isOn: $autoShowWeeklyReport)
                 }
 
                 GuideSettingsSection()

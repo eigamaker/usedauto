@@ -21,7 +21,7 @@ struct GoalsView: View {
         NavigationStack {
             GoalsPage()
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) }
                 }
         }
     }
@@ -388,9 +388,9 @@ struct RecentReportsCard: View {
     @State private var selectedReport: MonthlyReport?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "週間レポート", subtitle: "週を選んで、お店の様子を振り返る")
+            SectionTitle(title: "週ごとの成績", subtitle: "週を選んで、会社の結果を振り返る")
             if game.reports.isEmpty {
-                Text("1週間進めるとレポートが記録されます").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 20)
+                Text("1週間進めると記録されます").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 20)
             } else {
                 ForEach(game.reports.prefix(6)) { report in
                     Button {

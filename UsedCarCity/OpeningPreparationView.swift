@@ -57,7 +57,7 @@ struct MarketSurveyView: View {
                 }
             }
             .navigationTitle("周りの調査")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
         }
         .onDisappear { game.recordGuide(.research) }
     }

@@ -75,7 +75,7 @@ struct GuideFloatingPanel: View {
     @State private var dragOffset = CGSize.zero
 
     private var cardWidth: CGFloat {
-// 右端に並ぶズーム等のボタン列を覆わない幅にします。
+// 右上の「地図の見方」ボタンを覆わない幅にします。
         min(GuideDisplayDefaults.cardWidth, max(220, bounds.width - 74))
     }
 
@@ -482,7 +482,7 @@ struct GuideIntroView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("「はじめまして。社長の秘書になりました、浜岡です。」")
                             .font(.callout.weight(.medium))
-                        Text("「開店までの8週間は、周りの調査とオークションの仕入れに同行します。開店したら、販売、整備、週報を一緒に練習しましょう。人を雇う話や店を広げる話は、その時が来たらお伝えします。」")
+                        Text("「開店までの8週間は、周りの調査とオークションの仕入れに同行します。開店したら、販売、整備、数字の読み方を一緒に練習しましょう。人を雇う話や店を広げる話は、その時が来たらお伝えします。」")
                             .font(.callout.weight(.medium))
                     }
                     .foregroundStyle(GameTheme.ink)
@@ -723,7 +723,7 @@ struct GuideProfitLossLessonView: View {
             .navigationTitle("月の損益")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) }
             }
         }
         .onDisappear { game.recordGuide(.monthlyProfit) }

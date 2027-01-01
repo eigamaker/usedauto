@@ -496,23 +496,18 @@ final class GameEngineTests: XCTestCase {
         XCTAssertEqual(game.weeklyPresentationStage, .newspaper)
     }
 
-    func testWeeklyPresentationRunsReportThenMonthlyPLThenNewspaper() {
+    func testWeeklyPresentationShowsOnlyNewspaper() {
         let game = GameEngine(persistenceEnabled: false)
 
-        game.beginWeeklyPresentationSequence(
-            includesWeeklyReport: true,
-            includesMonthlyPL: true
-        )
-        XCTAssertEqual(game.weeklyPresentationStage, .weeklyReport)
-
-        game.advanceWeeklyPresentationSequence()
-        XCTAssertEqual(game.weeklyPresentationStage, .monthlyPL)
-
-        game.advanceWeeklyPresentationSequence()
+        game.beginWeeklyPresentationSequence()
         XCTAssertEqual(game.weeklyPresentationStage, .newspaper)
-
         game.advanceWeeklyPresentationSequence()
         XCTAssertNil(game.weeklyPresentationStage)
+
+        game.beginWeeklyPresentationSequence(isOpeningDay: true)
+        XCTAssertEqual(game.weeklyPresentationStage, .opening)
+        game.advanceWeeklyPresentationSequence()
+        XCTAssertEqual(game.weeklyPresentationStage, .newspaper)
     }
 
     func testFourthWeekCreatesMonthlyPLFromFourWeeklyReports() throws {

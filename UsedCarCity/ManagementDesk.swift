@@ -44,14 +44,14 @@ struct ManagementDesk: View {
         let active = selection ?? .numbers
         VStack(spacing: 15) {
             CompanyCover()
-            NavigationLink { GoalsPage() } label: {
-                DeskLink(art: "MonthCelebrate", title: "目標", subtitle: goalSummary)
-            }.buttonStyle(.gamePress)
             if !game.proposals.isEmpty || game.stores.contains(where: { $0.staff > 0 }) {
                 NavigationLink { ProposalsPage() } label: {
                     DeskLink(art: "WeekHandover", title: "社員からの提案", subtitle: proposalSummary)
                 }.buttonStyle(.gamePress)
             }
+            NavigationLink { GoalsPage() } label: {
+                DeskLink(art: "MonthCelebrate", title: "目標", subtitle: goalSummary)
+            }.buttonStyle(.gamePress)
             HStack(spacing: 5) {
                 ForEach(DeskPage.allCases) { page in
                     let selected = active == page
@@ -553,12 +553,12 @@ private struct StockAging: View {
                     if selection != nil { Button("全期間") { selection = nil }.font(.caption.bold()) }
                 }
                 if visible.isEmpty { Text("該当する車両はありません").font(.caption) }
-                ForEach(visible.prefix(3)) { holding in row(holding) }
+                ForEach(visible.prefix(3)) { holding in row(holding, in: visible) }
                 if visible.count > 3 {
                     NavigationLink("対象の車両をすべて見る（\(visible.count)件）") {
                         ScrollView {
                             LazyVStack(spacing: 13) {
-                                ForEach(visible) { holding in row(holding).gameCard(padding: 10) }
+                                ForEach(visible) { holding in row(holding, in: visible).gameCard(padding: 10) }
                             }.padding(14)
                         }.background(GameTheme.cream).navigationTitle("在庫一覧")
                     }.font(.subheadline.bold())
@@ -569,9 +569,10 @@ private struct StockAging: View {
 
     private func format(_ value: Int) -> String { byCost ? value.currency : "\(value)台" }
 
-    private func row(_ item: Holding) -> some View {
+    /// `cars` は、車両詳細で横に送る順番。
+    private func row(_ item: Holding, in cars: [Holding]) -> some View {
         NavigationLink {
-            StockDetail(storeID: item.storeID, inventoryID: item.batch.id)
+            StockPager(cars: cars.map { StockReference(storeID: $0.storeID, id: $0.batch.id) }, opening: item.batch.id)
         } label: {
             HStack(spacing: 10) {
                 CarIllustration(modelID: item.batch.modelID, category: item.batch.category,

@@ -45,7 +45,7 @@ struct FinanceView: View {
             }
             .background(GameTheme.cream)
             .navigationTitle("財務")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
             .navigationBarTitleDisplayMode(.inline)
         }
     }

@@ -46,7 +46,7 @@ struct CompanyDashboardView: View {
             ReportPaper { ManagementDesk() }
                 .navigationTitle("経営分析")
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+                    ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) }
                 }
         }
     }

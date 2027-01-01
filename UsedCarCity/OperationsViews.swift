@@ -58,7 +58,7 @@ struct InventoryCustomizationSheet: View {
     }
 
     private var closeButton: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() } }
+        ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) }
     }
 
     private func choose(_ kind: WorkshopProjectKind) {

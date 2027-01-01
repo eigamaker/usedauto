@@ -50,7 +50,7 @@ enum GuideMode: String, Codable, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .full: "初めての方向け。開店前の調査と仕入れから、開店後1か月の販売、整備、週報までを一緒に練習します。"
+        case .full: "初めての方向け。開店前の調査と仕入れから、開店後1か月の販売、整備、新聞の読み方までを一緒に練習します。"
         case .essentials: "開店の準備と月の損益、その後の経営判断だけを案内します。入札や商談の練習は省きます。"
         case .off: "ガイドは表示しません。設定からいつでも呼び出せます。"
         }
@@ -157,7 +157,7 @@ enum GuideAction: Equatable {
         case .openStore(panel: .inventory): "店舗の「在庫・整備」を開く"
         case .openStore(panel: .team): "店舗の「店員」を開く"
         case .openStore(panel: .finance): "店舗の「経営」を開く"
-        case .openWeeklyReport: "週間レポートを開く"
+        case .openWeeklyReport: "新聞の「自社」を開く"
         case .openProfitLossLesson: "月の損益を開く"
         case .openGrowthStrategy: "成長戦略を開く"
         }
@@ -170,7 +170,7 @@ enum GuideAction: Equatable {
         case .openMarketSurvey: "map.fill"
         case .advanceToOpening: "forward.end.fill"
         case .openStore: "storefront.fill"
-        case .openWeeklyReport: "doc.text.fill"
+        case .openWeeklyReport: "newspaper.fill"
         case .openProfitLossLesson: "yensign.circle.fill"
         case .openGrowthStrategy: "chart.line.uptrend.xyaxis"
         }
@@ -286,7 +286,7 @@ enum GuideCurriculum {
                 "週を進めると、街の新聞「翠浜カー通信」も届きます。景気や流行の記事が載っているので、次に仕入れる車を考える材料になります。"
             ],
             objective: "地図の右下にある「1週間進める」で、1週間だけ進めてください。",
-            tip: "結果は、週間レポートと「仕入れ」の画面で確かめられます。",
+            tip: "結果は、新聞の「自社」と「仕入れ」の画面で確かめられます。",
             expression: .neutral,
             goal: .bidResolved,
             action: .openStore(panel: .auction),
@@ -340,14 +340,14 @@ enum GuideCurriculum {
         GuideLesson(
             id: .weeklyReport,
             chapter: .weekly,
-            title: "1週間進めて週報を読む",
+            title: "1週間進めて新聞を読む",
             speech: [
-                "地図の右下にある「1週間進める」を押すと、その週の結果が週間レポートで届きます。",
+                "地図の右下にある「1週間進める」を押すと、その週の結果をのせた新聞が届きます。会社の数字は「自社」の面にまとまっています。",
                 "最初に見るのは、売れた台数と営業利益です。次に「お金の動き」で、現金が増えた理由と減った理由を確かめます。",
                 "車を仕入れた週は、黒字でも現金が減ります。車が売れると戻ってきます。"
             ],
-            objective: "1週間進めて、届いた週間レポートを読んでください。",
-            tip: "読み終えてレポートを閉じると、次へ進みます。",
+            objective: "1週間進めて、届いた新聞の「自社」の面を読んでください。",
+            tip: "読み終えて新聞を閉じると、次へ進みます。",
             expression: .think,
             action: .openWeeklyReport,
             isEssential: false
@@ -387,7 +387,7 @@ enum GuideCurriculum {
             chapter: .weekly,
             title: "1か月の損益を読む",
             speech: [
-                "ここからは、仕入れ、整備、販売、週報のくり返しです。4週目が終わると、1か月の損益が出ます。",
+                "ここからは、仕入れ、整備、販売、結果の確認のくり返しです。4週目が終わると、1か月の損益が出ます。",
                 "売れなくても、賃料や設備の費用は毎月出ていきます。この費用を、何台分の粗利で払えるかが、店の損益の分かれ目です。"
             ],
             objective: "4週目まで進めて、「月の損益」を読んでください。",
@@ -418,7 +418,7 @@ enum GuideCurriculum {
                 "全員と商談しても余るなら、来店が足りません。広告費を増やすとお客様が増えます。ただし、売れなくても費用は毎月かかります。"
             ],
             objective: "店舗の「経営」で、広告予算を1回変えてください。",
-            tip: "増やした広告費が、増えた粗利より小さければ成功です。数週間続けて週報で見比べます。",
+            tip: "増やした広告費が、増えた粗利より小さければ成功です。数週間続けて、新聞の「自社」で見比べます。",
             expression: .point,
             action: .openStore(panel: .finance),
             trigger: .idleOwner
@@ -450,7 +450,7 @@ enum GuideCurriculum {
                 "どれも先にお金が出ていきます。試算で、何か月で元が取れるかを見比べましょう。"
             ],
             objective: "「成長戦略」を開いて、試算を見比べてください。",
-            tip: "この後は、店舗の画面で「次にすること」を1つずつお勧めします。",
+            tip: "この後は案内なしで、地図の札と新聞、「経営」の数字を見ながら進めます。",
             expression: .cheer,
             action: .openGrowthStrategy,
             trigger: .steadyProfit
