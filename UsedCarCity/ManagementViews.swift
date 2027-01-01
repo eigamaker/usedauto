@@ -116,6 +116,19 @@ struct CompetitorsCard: View {
     @State private var selectedOffer: CompetitorAcquisitionOffer?
     @State private var resultMessage: String?
 
+    /// 同じ車種と種類の在庫は、1行に合計する。
+    private func stockRows(_ stock: [(category: String, kind: String, count: Int)]) -> [[String]] {
+        var totals: [(category: String, kind: String, count: Int)] = []
+        for item in stock where item.count > 0 {
+            if let index = totals.firstIndex(where: { $0.category == item.category && $0.kind == item.kind }) {
+                totals[index].count += item.count
+            } else {
+                totals.append(item)
+            }
+        }
+        return totals.map { [$0.category, $0.kind, "\($0.count)台"] }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "競合企業", subtitle: "実在庫・価格・広告・設備・資金と、利益市場への追随状況")
@@ -148,9 +161,7 @@ struct CompetitorsCard: View {
                     ])
                     ForEach(competitor.branches) { branch in
                         let district = game.plot(id: branch.plotID)?.district ?? .suburb
-                        let stock = branch.inventory.filter { $0.count > 0 }.map {
-                            [$0.category.name, $0.marketProductKind.name, "\($0.count)台"]
-                        }
+                        let stock = stockRows(branch.inventory.map { ($0.category.name, $0.marketProductKind.name, $0.count) })
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(district.shortName)店").font(.caption.bold()).foregroundStyle(GameTheme.ink)
                             SpecGrid([

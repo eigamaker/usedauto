@@ -398,7 +398,7 @@ struct SpecCell: View {
                 .font(.caption.weight(.heavy).monospacedDigit())
                 .foregroundStyle(tint)
                 // 短い値は途中で折らずに縮める。幅のある値（〜でつなぐ範囲など）だけ2行にする。
-                .lineLimit(value.count > 11 ? 2 : 1)
+                .lineLimit(value.count > 11 || value.contains("〜") ? 2 : 1)
                 .minimumScaleFactor(0.6)
         }
         .multilineTextAlignment(.leading)
