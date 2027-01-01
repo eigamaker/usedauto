@@ -298,7 +298,7 @@ Codex の作業フォルダ（`6cf6`）にも未コミットの変更はなく�
 
 ### 守る打ち手と外部環境（2026-12-31、v67）
 
-経営アクションの整理の2つ目。計算は `GameEngine+Measures.swift`、画面は経営の「打ち手」（`MeasuresView.swift`）、数値は `GameTuning` の `Land`、`Measures`、`Economy`。テストは動かしていない。毎週の記録（`WeeklyRecordTests`）の期待値は、景気と固定資産税が変わったので合わなくなる見込み。
+経営アクションの整理の2つ目。計算は `GameEngine+Measures.swift`、画面は経営の「打ち手」（`MeasuresView.swift`）、数値は `GameTuning` の `Land`、`Measures`、`Economy`。テストは 2027-01-01 に1回動かした（1章）。毎週の記録（`WeeklyRecordTests`）の期待値は、景気と固定資産税が変わったので、このとき作り直した。
 
 - 画面は事実と、使う前と後の数字だけを出す。勧めや正解の印は付けない。
 - 土地は区画ごとに、持ち物か借地かを決める（賃料の契約があれば借地）。`Store.acquisition` は、区画を増やすときの買い方だけに使う。取得価格は `landCosts`。
