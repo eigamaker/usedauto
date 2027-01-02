@@ -1,0 +1,2 @@
+const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();const n=process.argv[2],dsf=+process.argv[3]||1;const p=await b.newPage({viewport:{width:1260,height:844},deviceScaleFactor:dsf});await p.goto('file:///tmp/mock/'+n+'.html');await p.evaluate(()=>document.fonts.ready);await p.waitForTimeout(300);
+if(process.argv[4]){for(const i of [1,2,3])await p.locator('#s'+i).screenshot({path:`out/${n}${i}.png`})}else await p.screenshot({path:n+'.png'});await b.close()})()
