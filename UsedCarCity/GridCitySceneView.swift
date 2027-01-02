@@ -19,7 +19,7 @@ struct MapJob: Hashable {
     fileprivate var text: String {
         switch kind {
         case .proposals: "提案 \(count)件"
-        case .idleStaff: "手待ちの店員 \(count)人"
+        case .idleStaff: "担当なし \(count)人"
         case .visitors: "来店 \(count)組"
         case .sellers: "買取 \(count)件"
         case .orders: "持ち込み \(count)件"
@@ -53,7 +53,7 @@ extension GameEngine {
             }
             add(.proposals, openProposals.filter { $0.storeID == store.id }.count)
             if store.isOperational {
-                add(.idleStaff, idleSalesStaff(at: store).count)
+                add(.idleStaff, idleStaff(at: store).count)
                 if store.salesControlMode == .owner, canSellManually(storeID: store.id) {
                     add(.visitors, buyerLeads(for: store.id).count)
                 }

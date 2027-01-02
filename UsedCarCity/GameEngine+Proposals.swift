@@ -661,7 +661,6 @@ extension GameEngine {
         case .hire:
             guard let person = recruit(for: .sales, storeID: store.id), hireEmployee(person.id, for: store.id),
                   assignEmployee(person.id, at: store.id, to: .sales) else { return false }
-            setDelegated(true, .sales, at: store.id)
         case .signboard(let board):
             changeSignboard(of: store.id, to: board, customer: board.customers[0])
         case .clearStock(let ids):

@@ -496,6 +496,8 @@ final class GameEngine: ObservableObject {
         guard let saved = pendingSave else { return }
         apply(saved)
         hasStarted = true
+        // 担当と「任せる」が別だったころの保存でも、担当のいる仕事は始まるようにする。仕入れを止めた店はそのままにする。
+        for store in stores { updateDuties(for: [.sales, .service], at: store.id) }
         if tutorialStep == .reviewFirstResult { completeTutorial() }
     }
 

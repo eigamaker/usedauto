@@ -49,9 +49,7 @@ struct DelegationPanel: View {
     // MARK: 販売
 
     private var salesCard: some View {
-        let people = game.salesHandlers(of: store)
-        return DutyCard(store: store, role: .sales, title: "販売", mode: store.salesControlMode, people: store.employees.filter { [.sales, .manager].contains($0.assignment) }) {
-            if people.isEmpty { warning("販売の担当も店長もいないので、任せてもお客様と話す人がいません") }
+        DutyCard(store: store, role: .sales, title: "販売", mode: store.salesControlMode, people: store.employees.filter { [.sales, .manager].contains($0.assignment) }) {
             Text("社員にまかせる値引き").font(.subheadline.bold())
             Picker("社員にまかせる値引き", selection: binding(\.staffDiscountLimit)) {
                 Text("しない").tag(SaleNegotiationStrategy.holdPrice)
@@ -68,7 +66,6 @@ struct DelegationPanel: View {
         let policy = store.storePurchasePolicy
         let orders = game.procurementInstructions(for: store.id).filter { $0.status == .active }
         return DutyCard(store: store, role: .procurement, title: "仕入れ", mode: store.procurementControlMode, people: assigned(.procurement)) {
-            if assigned(.procurement).isEmpty { warning("仕入の担当がいないので、任せても車は増えません") }
             fact("店頭の買取", "週\(policy.weeklyBudget.currency)まで、1台の粗利\(policy.minimumGrossProfit.currency)から")
             fact("会場の仕入れ", orders.isEmpty ? "指示がありません"
                 : "週\(orders.reduce(0) { $0 + $1.totalBudget }.currency)まで、1台の粗利\((orders.map(\.minimumGrossProfit).min() ?? 0).currency)から")
@@ -82,7 +79,7 @@ struct DelegationPanel: View {
 
     private var serviceCard: some View {
         let skipped = store.inventory.filter(\.automaticServiceSkipped).reduce(0) { $0 + $1.count }
-        return DutyCard(store: store, role: .service, title: "整備", mode: store.serviceControlMode, people: assigned(.service)) {
+        return DutyCard(store: store, role: .service, title: "整備", mode: store.serviceControlMode, people: store.employees.filter { [.service, .manager].contains($0.assignment) }) {
             if assigned(.service).isEmpty { note("整備の担当がいないので、直す車はすべて外注に出します。") }
             Stepper(value: binding(\.automaticServiceTargetQuality), in: 70...95, step: 5) {
                 SpecCell("直す目標の品質", "\(store.automaticServiceTargetQuality)")
@@ -132,11 +129,6 @@ struct DelegationPanel: View {
     private func note(_ text: String) -> some View {
         Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
-
-    private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill").font(.caption.bold()).foregroundStyle(GameTheme.danger)
-            .fixedSize(horizontal: false, vertical: true)
-    }
 }
 
 /// 社長の1週間の仕事と、残りの来客への対応に要る量。
@@ -164,7 +156,7 @@ private struct WorkloadCard: View {
     }
 }
 
-/// 1つの仕事を、自分でするか社員に任せるか。任せたときだけ、範囲の設定を出す。
+/// 1つの仕事を、今だれがしているか。だれがするかは担当で決まり、ここでは社員に任せる範囲だけを決める。
 private struct DutyCard<Limits: View>: View {
     @EnvironmentObject private var game: GameEngine
     let store: Store
@@ -177,11 +169,6 @@ private struct DutyCard<Limits: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             Label(title, systemImage: role.icon).font(.headline.weight(.heavy))
-            Picker(title, selection: Binding(
-                get: { mode }, set: { game.setDelegated($0 == .employee, role, at: store.id) }
-            )) {
-                ForEach(OperationControlMode.allCases) { Text($0.name).tag($0) }
-            }.pickerStyle(.segmented)
             ForEach(people) { person in
                 HStack(alignment: .top) {
                     Text(person.name).font(.subheadline.bold())
@@ -193,8 +180,16 @@ private struct DutyCard<Limits: View>: View {
             if mode == .employee {
                 Divider()
                 limits()
-            } else if !people.isEmpty {
-                Text("担当がいますが、今はあなたの仕事です。").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(people.isEmpty
+                     ? "担当がいないので、あなたの仕事です。「店員」で担当を決めると、その人が始めます。"
+                     : "あなたが止めています。")
+                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if role == .procurement, !people.isEmpty {
+                Toggle("社員の仕入れを止める", isOn: Binding(
+                    get: { mode == .owner }, set: { game.setDelegated(!$0, .procurement, at: store.id) }
+                )).font(.subheadline.bold()).tint(GameTheme.orange)
             }
         }.frame(maxWidth: .infinity, alignment: .leading).gameCard()
     }

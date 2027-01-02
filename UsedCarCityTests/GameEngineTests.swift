@@ -6347,7 +6347,11 @@ final class GameEngineTests: XCTestCase {
         XCTAssertTrue(game.hireAndPutToWork(candidate.id, at: storeID))
         XCTAssertEqual(game.stores[0].employees.last?.assignment, .sales)
         XCTAssertEqual(game.stores[0].salesControlMode, .employee)
-        XCTAssertTrue(game.idleSalesStaff(at: game.stores[0]).isEmpty)
+        XCTAssertTrue(game.idleStaff(at: game.stores[0]).isEmpty)
+        // 担当を外すと、社長の仕事に戻る。
+        XCTAssertTrue(game.assignEmployee(candidate.id, at: storeID, to: .unassigned))
+        XCTAssertEqual(game.stores[0].salesControlMode, .owner)
+        XCTAssertEqual(game.idleStaff(at: game.stores[0]).count, 1)
     }
 
     /// 画面で説明する広告の効果は、実際の集客に掛ける倍率から出す。

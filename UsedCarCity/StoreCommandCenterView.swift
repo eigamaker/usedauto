@@ -1504,7 +1504,7 @@ private struct ReviewMetric: View {
 private struct StoreTeamPanel: View {
     private enum Section: String, CaseIterable {
         case roster = "担当・育成"
-        case delegation = "任せる"
+        case delegation = "任せる範囲"
         case hiring = "採用"
     }
     @State private var section: Section = .roster
@@ -1550,7 +1550,7 @@ private struct StoreTeamPanel: View {
                 MetricView(title: "オーナー残り", value: "\(game.ownerRemainingWorkEffort)工数")
                 MetricView(title: "社員総工数", value: "\(employeeSalesCapacity + employeeProcurementCapacity + employeeServiceCapacity)")
             }
-            Text("担当は、店員の名前の下で選びます。販売の担当に就くと、次に週を進めた時から自分で商談します。どこまで任せるかは「任せる」で決めます。")
+            Text("担当は、店員の名前の下で選びます。担当を決めれば、次に週を進めた時からその人が仕事をします。担当を外すと、あなたの仕事に戻ります。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -1601,12 +1601,12 @@ private struct StoreTeamPanel: View {
                         SpecGrid(payCells(employee))
                         Picker("担当", selection: Binding(
                             get: { employee.assignment },
-                            set: { _ = game.putToWork(employee.id, at: store.id, as: $0) }
+                            set: { _ = game.assignEmployee(employee.id, at: store.id, to: $0) }
                         )) {
                             ForEach(EmployeeAssignment.allCases) { Label($0.name, systemImage: $0.icon).tag($0) }
                         }
                         .pickerStyle(.menu)
-                        if game.isWaitingForWork(employee, at: store) { waitingNote(employee) }
+                        if employee.assignment == .unassigned || (employee.assignment == .procurement && game.isBuyingPaused(at: store)) { waitingNote(employee) }
                         SpecGrid([
                             SpecCell("週の工数", "\(employee.weeklyWorkCapacity)"),
                             SpecCell("使った工数", "\(employee.currentWeekPerformance.workEffortUsed)"),
@@ -1639,26 +1639,18 @@ private struct StoreTeamPanel: View {
 
     /// 給料を払っているのに、仕事が始まっていない人。理由と、その場で直すボタンを出す。
     private func waitingNote(_ employee: StoreEmployee) -> some View {
-        let text = switch employee.assignment {
-        case .sales: "商談は今、あなたの仕事になっています。この人は接客していません。"
-        case .procurement: "仕入れは今、あなたの仕事になっています。任せると、会社の現金で車を買います。"
-        case .service: "整備は今、あなたが決めています。任せると、会社の現金で車を直します。"
-        default: "担当が決まっていないので、仕事をしていません。"
-        }
-        let action = switch employee.assignment {
-        case .sales: "商談を任せる"
-        case .procurement, .service: "「任せる」を開く"
-        default: "「\(employee.specialty.name)」の担当にする"
-        }
+        let paused = employee.assignment == .procurement
+        let text = paused ? "あなたが仕入れを止めています。" : "担当が決まっていないので、仕事をしていません。"
+        let action = paused ? "仕入れを再開する" : "「\(employee.specialty.name)」の担当にする"
         return VStack(alignment: .leading, spacing: 8) {
             Label(text, systemImage: "exclamationmark.circle.fill")
                 .font(.caption.bold()).foregroundStyle(GameTheme.danger)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
-                switch employee.assignment {
-                case .sales: game.setDelegated(true, .sales, at: store.id)
-                case .procurement, .service: section = .delegation
-                default: _ = game.putToWork(employee.id, at: store.id, as: employee.specialty)
+                if paused {
+                    game.setDelegated(true, .procurement, at: store.id)
+                } else {
+                    _ = game.assignEmployee(employee.id, at: store.id, to: employee.specialty)
                 }
             } label: {
                 Text(action).font(.caption.bold()).frame(maxWidth: .infinity, minHeight: 30)
@@ -1743,7 +1735,7 @@ private struct StoreTeamPanel: View {
         case .service:
             return "週\(employee.weeklyWorkCapacity)工数・固定客の車検と点検・機関判定・修理原価を最大\(game.employeeServiceCostDiscount(for: store.id))%削減"
         case .manager:
-            return "週\(employee.weeklyWorkCapacity)工数・「任せる」で任せる仕事を選べます"
+            return "週\(employee.weeklyWorkCapacity)工数・「任せる範囲」で店長の仕事を選べます"
         case .unassigned:
             return "担当を設定してください"
         }
@@ -1898,7 +1890,7 @@ private struct ProcurementInstructionPanel: View {
             }
 
             if store.procurementControlMode != .owner && instructions.filter({ $0.status == .active }).isEmpty {
-                Label("社員に任せていますが、有効なAA仕入れ指示がありません", systemImage: "exclamationmark.triangle.fill")
+                Label("仕入の担当がいますが、有効なAA仕入れ指示がありません", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(GameTheme.orange)
             }
@@ -2879,7 +2871,7 @@ private struct StoreFinancePanel: View {
     private var managerNote: String {
         guard store.manager != nil else { return "社員も、この値段で商談します" }
         let left = [store.managerMandate.setsPrices ? "値段" : nil, store.managerMandate.setsAdvertising ? "広告" : nil].compactMap { $0 }
-        return left.isEmpty ? "社員も、この値段で商談します" : "\(left.joined(separator: "と"))は店長に任せています。範囲は「任せる」で変えられます"
+        return left.isEmpty ? "社員も、この値段で商談します" : "\(left.joined(separator: "と"))は店長に任せています。範囲は「任せる範囲」で変えられます"
     }
 
     private func priceInstructionText(_ price: Double) -> String {

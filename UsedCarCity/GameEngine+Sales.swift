@@ -1211,9 +1211,9 @@ extension GameEngine {
             if missedBuyers > 0 || missedSellers > 0 {
                 notes.append("\(store.name)：未対応・不一致で販売客\(missedBuyers)人、買取客\(missedSellers)人を見送り")
             }
-            let idle = idleSalesStaff(at: store)
-            if missedBuyers > 0, !idle.isEmpty {
-                notes.append("\(store.name)：\(idle.map(\.name).joined(separator: "、"))は販売を任されていないので、商談していません。「店員」で任せられます")
+            let idle = idleStaff(at: store)
+            if !idle.isEmpty {
+                notes.append("\(store.name)：\(idle.map(\.name).joined(separator: "、"))は担当が決まっていないので、仕事をしていません。「店員」で決められます")
             }
         }
         buyerLeads.removeAll()

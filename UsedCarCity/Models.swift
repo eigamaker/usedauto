@@ -4882,7 +4882,10 @@ struct ManagementScenario: Hashable {
     func applied(to store: Store) -> Store {
         var changed = store
         if let amount = advertising[store.id] { changed.advertising = amount }
+        let hadSeller = changed.manager != nil || changed.headcount(.sales) > 0
         changed.employees.removeAll { dismissedEmployees.contains($0.id) }
+        // 売る人がいなくなれば、商談は社長の仕事に戻る。
+        if hadSeller, changed.manager == nil, changed.headcount(.sales) == 0 { changed.salesControlMode = .owner }
         if let percent = prices[store.id] { changed.priceIndex = Double(percent) / 100 }
         if let person = hires[store.id] {
             changed.employees.append(person)
