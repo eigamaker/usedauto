@@ -86,6 +86,7 @@ struct GridCityMapSurface: View {
     let openSearch: () -> Void
 
     @State private var zoomStep = GridCameraZoom.demoInitialStep()
+    @State private var zoomBeforeStudy: Int?
     @State private var cameraCommand = GridCameraCommand.none
     @State private var showsGrid = CommandLine.arguments.contains("-debug-grid")
 
@@ -139,7 +140,13 @@ struct GridCityMapSurface: View {
         .clipped()
         // 範囲や地区の違いは、引いて見ないと分からない。
         .onChange(of: studyFocus) { old, new in
-            if old == nil, new != nil { zoomStep = MapStudyFocus.zoomStep }
+            if old == nil, new != nil {
+                zoomBeforeStudy = zoomStep
+                zoomStep = MapStudyFocus.zoomStep
+            } else if new == nil, let zoomBeforeStudy {
+                zoomStep = zoomBeforeStudy
+                self.zoomBeforeStudy = nil
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("斜め上から見下ろす翠浜市の2.5Dシティマップ")

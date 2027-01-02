@@ -548,8 +548,10 @@ private struct AdvertisingRangePanel: View {
                 }
                 HeatLegend(low: "弱く届く", high: "強く届く")
                 if store.isOperational {
-                    let now = game.visitSources(for: store)
-                    let planned = game.visitSources(for: store, advertising: preview.amount)
+                    // 社員の提案と同じ前提にそろえ、数字を見比べられるようにする。
+                    let ready = ManagementScenario(finishesWorkshop: true).applied(to: store)
+                    let now = game.visitSources(for: ready)
+                    let planned = game.visitSources(for: ready, advertising: preview.amount)
                     SpecTable(headers: ["週の来店の見込み", "今", "月\(preview.amount.currency)"], rows: [
                         ["店のある地区", people(now.local), people(planned.local)],
                         ["他地区、広告で", people(now.advertising), people(planned.advertising)],
@@ -560,6 +562,9 @@ private struct AdvertisingRangePanel: View {
                     if preview.amount != store.advertising {
                         Text("費用は月\(reportChange(preview.amount - store.advertising))、来店は週\(String(format: "%+.1f", planned.total - now.total))人の見込みです。")
                             .font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if store.inventory.contains(where: \.isInWorkshop) {
+                        Text("整備中の車も、店頭に並んだとした見込みです。").font(.caption2).foregroundStyle(.secondary)
                     }
                 } else {
                     Text("来店の見込みは、店が開くと出ます。").font(.caption).foregroundStyle(.secondary)
