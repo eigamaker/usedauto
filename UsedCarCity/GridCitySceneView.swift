@@ -557,6 +557,7 @@ private final class GridCitySceneController {
     private var revealedPlotID: Int?
     private var focusBeforeReveal: SCNVector3?
     private var studyFocus: MapStudyFocus?
+    private var zoomBeforeStudy: (step: Int, factor: CGFloat)?
     private static let selectionMask = 1 << 5
     private var visibleLabels: [SCNNode] = []
     private var isSuspended = false
@@ -676,14 +677,24 @@ private final class GridCitySceneController {
         studyFocus = target
         if target != nil {
             if focusBeforeReveal == nil { focusBeforeReveal = focusPoint }
+            if zoomBeforeStudy == nil { zoomBeforeStudy = (currentZoomStep, currentZoomFactor) }
             currentZoomStep = MapStudyFocus.zoomStep
             currentZoomFactor = GridCameraZoom.scaleFactors[MapStudyFocus.zoomStep]
             updateAssetLODVisibility()
             applyCamera(animated: false)
             frameStudyFocus()
-        } else if revealedPlotID == nil, let focus = focusBeforeReveal {
-            focusBeforeReveal = nil
-            focusPoint = focus
+        } else {
+            // 引いたまま場所を戻すと、街の端に近い店が中央へ寄せられる。先に拡大を戻す。
+            if let zoom = zoomBeforeStudy {
+                zoomBeforeStudy = nil
+                currentZoomStep = zoom.step
+                currentZoomFactor = zoom.factor
+                updateAssetLODVisibility()
+            }
+            if revealedPlotID == nil, let focus = focusBeforeReveal {
+                focusBeforeReveal = nil
+                focusPoint = focus
+            }
         }
         applyCamera(animated: true)
     }
