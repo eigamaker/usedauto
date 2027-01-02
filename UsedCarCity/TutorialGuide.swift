@@ -101,6 +101,7 @@ enum GuideLessonID: String, Codable, CaseIterable, Identifiable {
     case agedStock
     case advertising
     case staffing
+    case staffWork
     case growth
 
     var id: String { rawValue }
@@ -130,6 +131,8 @@ enum GuideTrigger {
     case idleOwner
     /// 社長の工数が足りない週が続いた、または2店目を持った。
     case busyOwner
+    /// 開いている店に店員がいる。案内の前に自分で雇った時も出す。
+    case hiredStaff
     /// 最初の目標を達成し、黒字の月が続いた。
     case steadyProfit
 }
@@ -458,6 +461,22 @@ enum GuideCurriculum {
             action: .openStore(panel: .team),
             trigger: .busyOwner,
             skipTitle: "見送る"
+        ),
+        GuideLesson(
+            id: .staffWork,
+            chapter: .growth,
+            title: "店員に働いてもらう",
+            speech: [
+                "店員は、担当を決めると働きます。次に週を進めた時から、販売は商談を、仕入は車の買い付けを、整備は傷んだ車の手入れを自分で進めます。",
+                "能力は、その担当の数字を見ます。販売90の人も、仕入の担当にすると仕入の数字で働きます。担当を外すと、あなたの仕事に戻ります。",
+                "仕入と整備は、会社の現金を使います。いくらまで、どこまで任せるかは「任せる範囲」で決めます。",
+                "売れても売れなくても、給料は毎月かかります。働きぶりは、店員の画面の「前週」の件数で確かめましょう。売れないのは人だけでなく、お客様の数や在庫が足りないせいかもしれません。"
+            ],
+            objective: "「店員」で担当を確かめてから、「任せる範囲」を開いてください。",
+            tip: "担当のない店員がいると、地図に「担当なし」の札が出ます。",
+            expression: .point,
+            action: .openStore(panel: .team),
+            trigger: .hiredStaff
         ),
         GuideLesson(
             id: .growth,

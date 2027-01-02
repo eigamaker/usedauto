@@ -65,7 +65,7 @@ struct StoreCommandCenterView: View {
            let plot = game.plot(id: store.plotID) {
             VStack(spacing: 14) {
                 StoreSceneHeader(store: store) { panel = .details }
-                GuideInlineCard(showing: [.research, .firstBid, .bidResult, .stockUp, .openStore, .negotiate, .buying, .service, .agedStock, .advertising, .staffing], perform: guideShortcut)
+                GuideInlineCard(showing: [.research, .firstBid, .bidResult, .stockUp, .openStore, .negotiate, .buying, .service, .agedStock, .advertising, .staffing, .staffWork], perform: guideShortcut)
                 if store.isOperational {
                     operations(store)
                 } else if game.isPreparingToOpen {
@@ -240,7 +240,7 @@ struct StoreWorkspace: View {
                                 GuideInlineCard(showing: [.firstBid, .bidResult, .stockUp, .buying])
                                 AuctionContent(storeID: storeID)
                             case .team:
-                                GuideInlineCard(showing: [.staffing])
+                                GuideInlineCard(showing: [.staffing, .staffWork])
                                 StoreTeamPanel(store: store, update: game.updateStore)
                             case .market:
                                 MarketPanel(store: store, plot: plot)
@@ -1538,6 +1538,9 @@ private struct StoreTeamPanel: View {
             case .delegation: DelegationPanel(store: store)
             case .hiring: hiring
             }
+        }
+        .onChange(of: section) { _, new in
+            if new == .delegation { game.recordGuide(.staffWork) }
         }
     }
 

@@ -825,6 +825,8 @@ final class GameEngine: ObservableObject {
             return guide.idleWeeks >= GameTuning.Guide.ownerWeeksInARow && totalInventory > 0
         case .busyOwner:
             return guide.busyWeeks >= GameTuning.Guide.ownerWeeksInARow || stores.filter(\.isOperational).count > 1
+        case .hiredStaff:
+            return stores.contains { $0.isOperational && !$0.employees.isEmpty }
         case .steadyProfit:
             let months = monthlyReports.prefix(GameTuning.Guide.profitableMonths)
             return careerStatistics.completedMilestones.contains(.salesFoundation)
