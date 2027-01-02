@@ -6306,13 +6306,52 @@ final class GameEngineTests: XCTestCase {
         XCTAssertNil(game.stores[0].inventorySaleCampaign)
         XCTAssertEqual(game.stores[0].inventorySaleCooldownWeeks, 12)
         XCTAssertFalse(game.canStartInventorySaleCampaign(storeID: game.stores[0].id, tier: .ten))
-        XCTAssertEqual(game.advertisingAttractionFactor(0), 1.00, accuracy: 0.001)
-        // 広告単価が上がった週は、同じ500万円でも届く量が減る。
-        let advertisingCost = game.economicCostMultipliers.advertising
-        XCTAssertEqual(game.advertisingAttractionFactor(500), 1.00 + 0.80 * min(1, 1 / advertisingCost), accuracy: 0.001)
-        let fullBudget = Int((500 * advertisingCost).rounded(.up))
-        XCTAssertEqual(game.advertisingAttractionFactor(fullBudget), 1.80, accuracy: 0.001)
-        XCTAssertEqual(game.advertisingAttractionFactor(fullBudget * 2), 1.80, accuracy: 0.001)
+    }
+
+    /// 広告費を増やすほど範囲が広がり、店のない地区からも来る。視認性は広告なしでも効く。
+    func testAdvertisingRangeAndVisibilityBringVisitorsFromOtherDistricts() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game)
+        let store = game.stores[0]
+        let plot = try XCTUnwrap(game.plot(id: store.plotID))
+        XCTAssertEqual(game.advertisingRange(0), 0, accuracy: 0.001)
+        XCTAssertLessThan(game.advertisingRange(20), game.advertisingRange(120))
+        let fullBudget = Int((500 * game.economicCostMultipliers.advertising).rounded(.up))
+        XCTAssertEqual(game.advertisingRange(fullBudget), 70, accuracy: 0.001)
+        XCTAssertEqual(game.advertisingRange(fullBudget * 2), 70, accuracy: 0.001)
+        XCTAssertEqual(game.advertisingIntensity(at: plot.id, from: plot.id, advertising: 120), 1, accuracy: 0.001)
+
+        let small = game.visitSources(for: store, advertising: 20)
+        let large = game.visitSources(for: store, advertising: 300)
+        XCTAssertGreaterThan(large.local, small.local)
+        XCTAssertGreaterThan(large.advertising, small.advertising)
+        XCTAssertGreaterThan(large.total, small.total)
+        let whole = game.expectedWeeklyBuyerArrivals(to: store.id)
+        XCTAssertEqual(game.visitSources(for: store).total, whole.ordinary + whole.specialty, accuracy: 0.001)
+
+        let index = try XCTUnwrap(game.plots.firstIndex(where: { $0.id == plot.id }))
+        game.plots[index].visibility = 0.78
+        XCTAssertEqual(game.visitSources(for: store, advertising: 0).visibility, 0, accuracy: 0.001)
+        game.plots[index].visibility = 1.12
+        XCTAssertGreaterThan(game.visitSources(for: store, advertising: 0).visibility, 0)
+    }
+
+    /// 画面から採用した販売員は、そのまま商談を任される。
+    func testHiringFromTheScreenPutsSalespeopleToWork() throws {
+        let game = GameEngine()
+        game.resetGame()
+        startPlayableGame(game)
+        let storeID = game.stores[0].id
+        let candidate = try XCTUnwrap(game.employeeCandidates(for: storeID).first { $0.specialty == .sales })
+        XCTAssertTrue(game.hireAndPutToWork(candidate.id, at: storeID))
+        XCTAssertEqual(game.stores[0].employees.last?.assignment, .sales)
+        XCTAssertEqual(game.stores[0].salesControlMode, .employee)
+        XCTAssertTrue(game.idleStaff(at: game.stores[0]).isEmpty)
+        // 担当を外すと、社長の仕事に戻る。
+        XCTAssertTrue(game.assignEmployee(candidate.id, at: storeID, to: .unassigned))
+        XCTAssertEqual(game.stores[0].salesControlMode, .owner)
+        XCTAssertEqual(game.idleStaff(at: game.stores[0]).count, 1)
     }
 
     /// 画面で説明する広告の効果は、実際の集客に掛ける倍率から出す。

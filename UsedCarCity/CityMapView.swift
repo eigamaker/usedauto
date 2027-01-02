@@ -19,6 +19,9 @@ struct CityMapView: View {
     @Binding var isExpanded: Bool
     var settingsPresented = false
     @State private var layer: MapLayer = CommandLine.arguments.contains("-demo-competition") ? .competition : (CommandLine.arguments.contains("-demo-vehicle-demand") ? .vehicleDemand : .normal)
+    @State private var advertisingPreview: AdvertisingPreview?
+    /// 創業前の、色分けの案内で見ている順番。
+    @State private var tourStep: Int?
     @State private var demandCategory: VehicleCategory = .kei
     @State private var selectedPlot: LandPlot?
     @State private var showAuction = false
@@ -45,6 +48,15 @@ struct CityMapView: View {
         showGuideProfitLoss || showMarketSurvey || settingsPresented || game.weeklyPresentationStage != nil || game.gameOver
     }
 
+    /// 色分けを調べている間は、下のメニューをしまって地図を広く見せる。
+    private var isStudyingMap: Bool { studyFocus != nil }
+
+    private var studyFocus: MapStudyFocus? {
+        if tourStep != nil { return .city }
+        guard layer == .advertising else { return nil }
+        return game.stores.first { $0.id == advertisingPreview?.storeID }.map { MapStudyFocus.plot($0.plotID) } ?? .city
+    }
+
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
@@ -53,6 +65,8 @@ struct CityMapView: View {
                         suspended: suspendMap,
                         layer: $layer,
                         demandCategory: $demandCategory,
+                        advertisingPreview: advertisingPreview,
+                        studyFocus: studyFocus,
                         selectedPlot: $selectedPlot,
                         showAuction: $showAuction,
                         focusRequest: focusRequest,
@@ -76,21 +90,34 @@ struct CityMapView: View {
                         .reservesMapLabelSpace("status", in: $controlFrames)
                         Spacer()
                         // レイヤーの説明は下端に置き、上部の案内カードに隠れないようにします。
-                        HStack(alignment: .bottom, spacing: 8) {
-                            if layer != .normal {
-                                MapLayerBanner(layer: layer, demandCategory: demandCategory) {
-                                    withAnimation(.easeInOut(duration: 0.25)) { layer = .normal }
+                        if let step = tourStep {
+                            MapTourPanel(step: step, move: showTourStep, finish: finishTour) { endTour() }
+                                .padding(10)
+                                .reservesMapLabelSpace("study", in: $controlFrames)
+                        } else if layer == .advertising, let preview = advertisingPreview {
+                            AdvertisingRangePanel(preview: preview, change: { advertisingPreview = $0 }, backToProposal: {
+                                layer = .normal
+                                showProposals = true
+                            }) { withAnimation(.easeInOut(duration: 0.25)) { layer = .normal } }
+                                .padding(10)
+                                .reservesMapLabelSpace("study", in: $controlFrames)
+                        } else {
+                            HStack(alignment: .bottom, spacing: 8) {
+                                if layer != .normal {
+                                    MapLayerBanner(layer: layer, demandCategory: demandCategory) {
+                                        withAnimation(.easeInOut(duration: 0.25)) { layer = .normal }
+                                    }
+                                    .padding(.bottom, 3)
+                                    .reservesMapLabelSpace("layer", in: $controlFrames)
+                                } else {
+                                    Spacer()
                                 }
-                                .padding(.bottom, 3)
-                                .reservesMapLabelSpace("layer", in: $controlFrames)
-                            } else {
-                                Spacer()
+                                AdvanceWeekButton().reservesMapLabelSpace("advance", in: $controlFrames)
                             }
-                            AdvanceWeekButton().reservesMapLabelSpace("advance", in: $controlFrames)
+                            .padding(.horizontal, 10)
+                            .padding(.bottom, 10)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 10)
-                        if !isExpanded {
+                        if !isExpanded, !isStudyingMap {
                             MapDock(
                                 openStore: { store in
                                     guard let plot = game.plot(id: store.plotID) else { return }
@@ -107,7 +134,7 @@ struct CityMapView: View {
                         }
                     }
                     // 区画・店舗シートには同じ案内がシート内に出るため、重ねて表示しません。
-                    if selectedPlot == nil {
+                    if selectedPlot == nil, !isStudyingMap {
                         GuideFloatingPanel(bounds: proxy.size, perform: handleGuideAction)
                     }
                 }
@@ -195,6 +222,20 @@ struct CityMapView: View {
                 showGrowthStrategy = false
                 showCompanyDashboard = false
             }
+            .onChange(of: layer) { _, new in
+                if new != .advertising {
+                    advertisingPreview = nil
+                } else if advertisingPreview == nil, let store = game.stores.first {
+                    advertisingPreview = AdvertisingPreview(storeID: store.id, amount: store.advertising)
+                }
+                // 案内の途中で別の色分けを選んだら、自分で見たいということなので案内を閉じる。
+                if let tourStep, MapTour.steps[tourStep].layer != new { self.tourStep = nil }
+            }
+            .onChange(of: game.advertisingMapRequest) { _, request in
+                guard let request else { return }
+                game.advertisingMapRequest = nil
+                showAdvertising(request)
+            }
             .onAppear(perform: openDemoAuctionIfNeeded)
         }
     }
@@ -203,6 +244,7 @@ struct CityMapView: View {
     private func openJob(_ job: MapJob) {
         switch job.kind {
         case .proposals: showProposals = true
+        case .idleStaff: openStore(job.plotID, panel: .team)
         case .visitors: openStore(job.plotID, panel: .sales)
         case .sellers: openStore(job.plotID, panel: .purchases)
         case .orders: openStore(job.plotID, panel: .inventory)
@@ -219,11 +261,37 @@ struct CityMapView: View {
         selectedPlot = plot
     }
 
+    private func showAdvertising(_ preview: AdvertisingPreview) {
+        selectedPlot = nil
+        showProposals = false
+        showCompanyDashboard = false
+        advertisingPreview = preview
+        layer = .advertising
+    }
+
+    private func showTourStep(_ step: Int) {
+        guard MapTour.steps.indices.contains(step) else { return }
+        tourStep = step
+        withAnimation(.easeInOut(duration: 0.25)) { layer = MapTour.steps[step].layer }
+    }
+
+    private func endTour() {
+        tourStep = nil
+        withAnimation(.easeInOut(duration: 0.25)) { layer = .normal }
+    }
+
+    private func finishTour() {
+        endTour()
+        game.recordGuide(.readMap)
+    }
+
     /// ガイドカードの誘導ボタンから、該当画面へ移動します。
     private func handleGuideAction(_ action: GuideAction) {
         switch action {
         case .openGoals:
             showGoals = true
+        case .startMapTour:
+            showTourStep(0)
         case .focusRecommendedPlot:
             guard let plot = game.recommendedFoundingPlot else { return }
             focusRequest = MapFocusRequest(plotID: plot.id)
@@ -251,6 +319,12 @@ struct CityMapView: View {
     }
 
     private func openDemoAuctionIfNeeded() {
+#if DEBUG
+        if CommandLine.arguments.contains("-demo-map-tour"), tourStep == nil { showTourStep(0) }
+        if CommandLine.arguments.contains("-demo-advertising-map"), advertisingPreview == nil, let store = game.stores.first {
+            showAdvertising(AdvertisingPreview(storeID: store.id, amount: 120))
+        }
+#endif
         guard !didOpenDemoAuction, CommandLine.arguments.contains("-demo-auction") else { return }
         showAuction = true
         didOpenDemoAuction = true
@@ -290,10 +364,10 @@ private struct MapLayerBanner: View {
 
     private var detail: String {
         switch layer {
-        case .demand: "地区ごとに固定された今週の購入需要です"
-        case .vehicleDemand: "\(demandCategory.name)の需要が強い地域を表示"
-        case .competition: "固定需要を自社と競合の商圏で奪い合います"
-        default: "区画の色で高低を表します"
+        case .vehicleDemand: "\(demandCategory.name)を探す人が多い地区ほど赤くなります"
+        case .growth: "人口が増えている地区ほど赤くなります"
+        case .profit: "標準店を出した時の、売上と費用のつり合いです。赤いほど良い所です"
+        default: MapTour.steps.first { $0.layer == layer }?.text ?? ""
         }
     }
 
@@ -312,21 +386,7 @@ private struct MapLayerBanner: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
                 // 色の意味を示す凡例
-                HStack(spacing: 4) {
-                    Text("低").font(.system(size: 9, weight: .heavy, design: .rounded))
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.25, green: 0.55, blue: 0.72),
-                            Color(red: 0.44, green: 0.70, blue: 0.45),
-                            Color(red: 0.91, green: 0.52, blue: 0.22)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(height: 6)
-                    .clipShape(Capsule())
-                    Text("高").font(.system(size: 9, weight: .heavy, design: .rounded))
-                }
+                HeatLegend()
                 .foregroundStyle(.white)
             }
             Spacer(minLength: 0)
@@ -345,6 +405,192 @@ private struct MapLayerBanner: View {
         .padding(.vertical, 7)
         .gameHUDPlate(cornerRadius: 11)
         .padding(.bottom, 3)
+    }
+}
+
+/// 地図の色と同じ色の凡例。
+private struct HeatLegend: View {
+    var low = "低"
+    var high = "高"
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(low)
+            LinearGradient(colors: MapHeat.legend, startPoint: .leading, endPoint: .trailing)
+                .frame(height: 8)
+                .clipShape(Capsule())
+            Text(high)
+        }
+        .font(.system(size: 9, weight: .heavy, design: .rounded))
+    }
+}
+
+/// 創業前に見てもらう色分けと、その読み方。
+enum MapTour {
+    struct Step {
+        let layer: MapLayer
+        let text: String
+    }
+
+    static let steps = [
+        Step(layer: .population, text: "赤い地区ほど、住んでいる人が多い所です。お客様の元になる数です。"),
+        Step(layer: .demand, text: "人口に人の流れを掛けた、週に車を探す人の数です。赤い地区ほど、来店を見込める人が多くいます。"),
+        Step(layer: .traffic, text: "前の道を通る車の多さです。同じ地区の中でも、区画で違います。赤いほど、店に寄ってもらいやすくなります。"),
+        Step(layer: .visibility, text: "通りからの見えやすさです。赤い区画ほど、広告の届かない地区の人にも見つけてもらえます。"),
+        Step(layer: .competition, text: "車を探す人の数に対して、競合の店が多い地区ほど赤くなります。黒い区画が競合の店です。"),
+        Step(layer: .price, text: "赤いほど、土地の値段と賃料が高い所です。賃料は、売れない月も出ていきます。")
+    ]
+}
+
+/// 調べものの間だけ、地図の下に出す枠。
+private struct MapStudyFrame<Content: View>: View {
+    let icon: String
+    let title: String
+    let close: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundStyle(GameTheme.orange)
+                Text(title).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.caption.weight(.black))
+                        .frame(width: 30, height: 30)
+                        .background(GameTheme.sand, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("通常表示に戻す")
+            }
+            .font(.headline.weight(.heavy))
+            content()
+        }
+        .foregroundStyle(GameTheme.ink)
+        .gameCard(padding: 12)
+    }
+}
+
+/// 創業地を決める前に、色分けを1つずつ見る案内。
+private struct MapTourPanel: View {
+    @EnvironmentObject private var game: GameEngine
+    let step: Int
+    let move: (Int) -> Void
+    let finish: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        let item = MapTour.steps[step]
+        let isLast = step == MapTour.steps.count - 1
+        MapStudyFrame(icon: item.layer.icon, title: "\(item.layer.name)　\(step + 1)/\(MapTour.steps.count)", close: close) {
+            Text(item.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            HeatLegend()
+            if !cells(item.layer).isEmpty { SpecGrid(cells(item.layer)) }
+            if isLast {
+                Text("何を重く見るかは、社長しだいです。右上のボタンで、いつでも見直せます。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
+                Button { move(step - 1) } label: {
+                    Text("前へ").frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .buttonStyle(.gameSecondary).tint(GameTheme.navy).disabled(step == 0)
+                Button { if isLast { finish() } else { move(step + 1) } } label: {
+                    Text(isLast ? "空き地を選ぶ" : "次へ").frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .buttonStyle(.gamePrimary).tint(GameTheme.orange)
+            }
+            .font(.subheadline.bold())
+        }
+    }
+
+    /// 地区で決まる数字は、色だけでなく値も並べる。
+    private func cells(_ layer: MapLayer) -> [SpecCell] {
+        DistrictKind.allCases.compactMap { kind -> SpecCell? in
+            guard let district = game.districts.first(where: { $0.kind == kind }) else { return nil }
+            switch layer {
+            case .population: return SpecCell(kind.shortName, String(format: "%.1f万人", Double(district.population) / 10_000))
+            case .demand: return SpecCell(kind.shortName, "週\(Int(game.typicalWeeklyBuyers(in: kind).rounded()))人")
+            case .competition: return SpecCell(kind.shortName, "\(game.competitorCount(in: kind))店／週\(Int(game.typicalWeeklyBuyers(in: kind).rounded()))人")
+            default: return nil
+            }
+        }
+    }
+}
+
+/// 広告の金額を動かし、範囲と来店の見込みを見比べる。来店の数は、毎週の来客と同じ計算で出す。
+private struct AdvertisingRangePanel: View {
+    @EnvironmentObject private var game: GameEngine
+    let preview: AdvertisingPreview
+    let change: (AdvertisingPreview) -> Void
+    let backToProposal: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        if let store = game.stores.first(where: { $0.id == preview.storeID }) {
+            MapStudyFrame(icon: MapLayer.advertising.icon, title: "広告の範囲", close: close) {
+                if game.stores.count > 1, !preview.fromProposal {
+                    Picker("店", selection: Binding(get: { store.id }, set: { id in
+                        if let other = game.stores.first(where: { $0.id == id }) {
+                            change(AdvertisingPreview(storeID: id, amount: other.advertising))
+                        }
+                    })) {
+                        ForEach(game.stores) { Text($0.name).tag($0.id) }
+                    }
+                }
+                Stepper(value: Binding(get: { preview.amount }, set: {
+                    change(AdvertisingPreview(storeID: preview.storeID, amount: $0, fromProposal: preview.fromProposal))
+                }), in: 0...500, step: 20) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("月\(preview.amount.currency)").font(.title3.weight(.heavy).monospacedDigit())
+                        Text("今は\(store.advertising.currency)").font(.caption.bold()).foregroundStyle(.secondary)
+                    }
+                }
+                HeatLegend(low: "弱く届く", high: "強く届く")
+                if store.isOperational {
+                    // 社員の提案と同じ前提にそろえ、数字を見比べられるようにする。
+                    let ready = ManagementScenario(finishesWorkshop: true).applied(to: store)
+                    let now = game.visitSources(for: ready)
+                    let planned = game.visitSources(for: ready, advertising: preview.amount)
+                    SpecTable(headers: ["週の来店の見込み", "今", "月\(preview.amount.currency)"], rows: [
+                        ["店のある地区", people(now.local), people(planned.local)],
+                        ["他地区、広告で", people(now.advertising), people(planned.advertising)],
+                        ["他地区、視認性で", people(now.visibility), people(planned.visibility)],
+                        ["他地区、在庫の多さで", people(now.stock), people(planned.stock)],
+                        ["合計", people(now.total), people(planned.total)]
+                    ])
+                    if preview.amount != store.advertising {
+                        Text("費用は月\(reportChange(preview.amount - store.advertising))、来店は週\(String(format: "%+.1f", planned.total - now.total))人の見込みです。")
+                            .font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if store.inventory.contains(where: \.isInWorkshop) {
+                        Text("整備中の車も、店頭に並んだとした見込みです。").font(.caption2).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("来店の見込みは、店が開くと出ます。").font(.caption).foregroundStyle(.secondary)
+                }
+                if preview.fromProposal {
+                    Button(action: backToProposal) {
+                        Text("提案に戻る").font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 34)
+                    }
+                    .buttonStyle(.gamePrimary).tint(GameTheme.navy)
+                } else if preview.amount != store.advertising {
+                    Button { apply(to: store.id) } label: {
+                        Text("広告費を月\(preview.amount.currency)にする").font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 34)
+                    }
+                    .buttonStyle(.gamePrimary).tint(GameTheme.orange)
+                }
+            }
+        }
+    }
+
+    private func people(_ value: Double) -> String { String(format: "%.1f人", value) }
+
+    private func apply(to storeID: UUID) {
+        guard var changed = game.stores.first(where: { $0.id == storeID }) else { return }
+        changed.advertising = preview.amount
+        game.updateStore(changed)
+        game.recordGuide(.advertising)
     }
 }
 

@@ -16,7 +16,7 @@ struct MeasuresDesk: View {
         MeasureGroup(title: "在庫を抱えない", art: "DetailCash") {
             MeasureLink("まとめて業者へ売る", "店頭 \(game.totalInventory)台・仕入れ値 \(stores.reduce(0) { $0 + $1.inventory.reduce(0) { $0 + $1.averageCost * $1.count } }.currency)") { BulkSalePage() }
             MeasureLink("注文を受けてから仕入れる", "待ってくれる客 \(game.orderOffers.count)組・納車待ち \(game.measures.orders.count)台") { VehicleOrdersPage() }
-            MeasureLink("仕入れと広告を抑える", "広告費 月\(stores.reduce(0) { $0 + $1.advertising }.currency)・仕入れを社員に任せた店 \(stores.filter { $0.procurementControlMode == .employee }.count)店") { SpendingPage() }
+            MeasureLink("仕入れと広告を抑える", "広告費 月\(stores.reduce(0) { $0 + $1.advertising }.currency)・社員が仕入れている店 \(stores.filter { $0.procurementControlMode == .employee }.count)店") { SpendingPage() }
         }
         MeasureGroup(title: "固定費を抑える", art: "DetailLedger") {
             MeasureLink("給料と人数", "社員 \(staff)人・給料 月\(game.monthlyCommitment.payroll.currency)") { WagesPage() }
@@ -306,9 +306,9 @@ private struct SpendingPage: View {
                        in: 0...500, step: 20)
                     .tint(GameTheme.teal).accessibilityLabel("\(store.name)の月の広告費").accessibilityValue(store.advertising.currency)
                 if store.headcount(.procurement) > 0 {
-                    Toggle("社員に仕入れを任せる", isOn: Binding(
-                        get: { store.procurementControlMode == .employee },
-                        set: { game.setDelegated($0, .procurement, at: store.id) }
+                    Toggle("社員の仕入れを止める", isOn: Binding(
+                        get: { store.procurementControlMode == .owner },
+                        set: { game.setDelegated(!$0, .procurement, at: store.id) }
                     )).font(.subheadline.bold()).tint(GameTheme.teal).padding(.trailing, 4)
                 }
             }.gameCard(padding: 14)

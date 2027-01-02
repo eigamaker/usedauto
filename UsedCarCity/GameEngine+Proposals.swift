@@ -325,7 +325,7 @@ extension GameEngine {
         // 見通しの計算と、店の実績とのずれ。確かな人ほど、実績に合わせて直す。
         var adjustment = 1.0
         if estimate.metric == .visits {
-            let usual = expectedWeeklyBuyerArrivals(to: storeID)
+            let usual = expectedWeeklyBuyerArrivals(to: storeID, changed: current.applied(to: store))
             let arrivals = expectedWeeklyBuyerArrivals(to: storeID, changed: scenario.applied(to: store))
             var dip = 0.0
             if case .signboard = plan {
@@ -661,7 +661,6 @@ extension GameEngine {
         case .hire:
             guard let person = recruit(for: .sales, storeID: store.id), hireEmployee(person.id, for: store.id),
                   assignEmployee(person.id, at: store.id, to: .sales) else { return false }
-            setDelegated(true, .sales, at: store.id)
         case .signboard(let board):
             changeSignboard(of: store.id, to: board, customer: board.customers[0])
         case .clearStock(let ids):

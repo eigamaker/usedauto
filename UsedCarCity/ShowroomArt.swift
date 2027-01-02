@@ -58,6 +58,8 @@ struct ShowroomCard: View {
         VStack(spacing: 0) {
             LotScene(modelID: batch.modelID, category: batch.category, vehicleID: batch.id, finish: VehicleFinish(batch))
                 .frame(height: 114)
+                .clipped()
+                .allowsHitTesting(false)
                 .overlay(alignment: .topLeading) {
                     Text(badge).font(.caption2.weight(.heavy)).foregroundStyle(.white)
                         .padding(.horizontal, 9).padding(.vertical, 4)
@@ -88,6 +90,8 @@ struct ShowroomCard: View {
         .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(GameTheme.navy.opacity(0.22), lineWidth: 1))
         .shadow(color: GameTheme.navy.opacity(0.14), radius: 3, y: 2)
         .padding(.bottom, 3)
+        // 絵は枠より大きいので、押せる範囲を見た目のカードに合わせる。
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

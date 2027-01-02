@@ -97,6 +97,13 @@ private struct ProposalCard: View {
             NavigationLink { ProposalCheckPage(proposal: proposal, plan: plan) } label: {
                 DeskLink(art: "DetailJournal", title: "自分で確かめる", subtitle: "店の実績、景気、競合、採算の計算")
             }.buttonStyle(.gamePress)
+            if case .advertising(let amount, _) = plan, game.weeklyPresentationStage == nil {
+                Button {
+                    game.advertisingMapRequest = AdvertisingPreview(storeID: proposal.storeID, amount: amount, fromProposal: true)
+                } label: {
+                    DeskLink(art: "DetailJournal", title: "地図で範囲を見る", subtitle: "この金額で、どこまで届き、来店がどれだけ増えるか")
+                }.buttonStyle(.gamePress)
+            }
             if let amount = plan.amount {
                 Stepper(value: Binding(get: { amount }, set: { plan = plan.adjusted(to: $0) }),
                         in: plan.amountRange, step: plan.amountStep) {

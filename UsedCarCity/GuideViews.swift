@@ -784,7 +784,7 @@ struct GuideProfitLossLessonView: View {
             GuidePLRow(title: "売上総利益（粗利）", value: grossProfit, note: "粗利率 \(Int((grossMargin * 100).rounded()))%", total: true)
             GuidePLRow(title: "人件費", value: -finance.personnel, note: "店員の給与と販売歩合", negative: true)
             GuidePLRow(title: "賃料・固定資産税", value: -finance.rent, note: "借りた土地の賃料と、持っている土地の税", negative: true)
-            GuidePLRow(title: "広告費", value: -finance.advertising, note: "自店が選ばれる確率を上げる投資", negative: true)
+            GuidePLRow(title: "広告費", value: -finance.advertising, note: "知ってもらう範囲を広げる投資", negative: true)
             GuidePLRow(title: "店舗・設備固定費", value: -finance.fixedCosts, note: "設備の維持費", negative: true)
             GuidePLRow(title: "減価償却", value: -finance.depreciation, note: "建物・設備の価値の目減り", negative: true)
             if finance.customerClaims > 0 {

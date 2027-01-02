@@ -56,15 +56,6 @@ private struct ManagerProfile: View {
     let manager: StoreEmployee
     let replace: () -> Void
 
-    /// 担当者がいるのに、まだ社長が受け持つ業務。
-    private var pending: [String] {
-        [
-            store.salesControlMode == .owner ? "販売" : nil,
-            store.procurementControlMode == .owner && store.headcount(.procurement) > 0 ? "仕入" : nil,
-            store.serviceControlMode == .owner ? "整備" : nil
-        ].compactMap { $0 }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
@@ -88,17 +79,6 @@ private struct ManagerProfile: View {
             }
             Text("統率は店長を続けると伸びます。「担当・育成」の研修でも伸ばせます。")
                 .font(.caption).foregroundStyle(.secondary)
-            if !pending.isEmpty {
-                Divider()
-                Text("\(pending.joined(separator: "・"))は、まだあなたの担当です。").font(.subheadline.bold())
-                Button { game.delegateOperations(at: store.id) } label: {
-                    Label("\(pending.joined(separator: "・"))を店に任せる", systemImage: "person.3.fill").frame(maxWidth: .infinity)
-                }.buttonStyle(.gamePrimary).tint(GameTheme.teal)
-                if pending.contains("仕入"), game.procurementInstructions(for: store.id).isEmpty {
-                    Text("オークションの仕入れ指示がないため、週1,000万円まで・最低粗利30万円・全車種の指示も作ります。後から変えられます。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
         }.gameCard()
     }
 }

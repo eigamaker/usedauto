@@ -86,6 +86,7 @@ enum GuideChapter: String, CaseIterable, Identifiable {
 /// 案内する順に並べます。
 enum GuideLessonID: String, Codable, CaseIterable, Identifiable {
     case goals
+    case readMap
     case foundStore
     case research
     case firstBid
@@ -100,6 +101,7 @@ enum GuideLessonID: String, Codable, CaseIterable, Identifiable {
     case agedStock
     case advertising
     case staffing
+    case staffWork
     case growth
 
     var id: String { rawValue }
@@ -129,6 +131,8 @@ enum GuideTrigger {
     case idleOwner
     /// 社長の工数が足りない週が続いた、または2店目を持った。
     case busyOwner
+    /// 開いている店に店員がいる。案内の前に自分で雇った時も出す。
+    case hiredStaff
     /// 最初の目標を達成し、黒字の月が続いた。
     case steadyProfit
 }
@@ -136,6 +140,7 @@ enum GuideTrigger {
 /// ガイドカードから提供する誘導ボタン。
 enum GuideAction: Equatable {
     case openGoals
+    case startMapTour
     case focusRecommendedPlot
     case openMarketSurvey
     case advanceToOpening
@@ -147,6 +152,7 @@ enum GuideAction: Equatable {
     var title: String {
         switch self {
         case .openGoals: "目標の一覧を開く"
+        case .startMapTour: "地図の色分けを順に見る"
         case .focusRecommendedPlot: "おすすめ候補を見る"
         case .openMarketSurvey: "調査の結果を開く"
         case .advanceToOpening: "開店まで進める"
@@ -166,6 +172,7 @@ enum GuideAction: Equatable {
     var icon: String {
         switch self {
         case .openGoals: "flag.checkered"
+        case .startMapTour: "square.3.layers.3d.top.filled"
         case .focusRecommendedPlot: "scope"
         case .openMarketSurvey: "map.fill"
         case .advanceToOpening: "forward.end.fill"
@@ -232,6 +239,21 @@ enum GuideCurriculum {
             action: .openGoals
         ),
         GuideLesson(
+            id: .readMap,
+            chapter: .opening,
+            title: "地図の色分けを読む",
+            speech: [
+                "店の場所は、後から簡単には変えられません。決める前に、街の様子を地図で確かめましょう。",
+                "右上の重なった紙のボタンを押すと、地図に色が付きます。青いほど低く、赤いほど高い所です。",
+                "人口、客足、交通量、視認性、競合密度、土地価格の6つを、順にご案内します。「創業候補」の札の所が何色になるかを見てください。"
+            ],
+            objective: "地図の色分けを順に見て、空き地の周りの様子をつかんでください。",
+            tip: "色分けは、後からいつでも右上のボタンで見直せます。",
+            expression: .point,
+            goal: .storeContracted,
+            action: .startMapTour
+        ),
+        GuideLesson(
             id: .foundStore,
             chapter: .opening,
             title: "店を建てる空き地を選ぶ",
@@ -241,7 +263,7 @@ enum GuideCurriculum {
                 "契約から開店までは\(GameTuning.Opening.preparationWeeks)週間かかります。その間に、残した現金で売る車を仕入れます。"
             ],
             objective: "空き地を選んで「出店計画」に進み、「借地」と「小型店」で契約してください。",
-            tip: "右上の重なった紙のボタンで、「客足・需要」「競合密度」「土地価格」を見比べられます。",
+            tip: "迷ったら、右上の重なった紙のボタンで、客足、交通量、競合密度、土地価格の色を見直せます。",
             expression: .point,
             goal: .storeContracted,
             action: .focusRecommendedPlot
@@ -430,15 +452,31 @@ enum GuideCurriculum {
             speech: [
                 "商談が続く週や、店が増えた時は、社長1人では手が回りません。販売の担当を1人雇うと、商談を任せられます。",
                 "給料は、売れない週も出ていきます。1人分の給料を払えるだけのお客様と在庫があるかを、先に確かめましょう。",
-                "任せる順番は、販売、仕入と整備、店長です。整備は、担当がいなくても、任せれば外注で直します。店長は2店目からで十分です。"
+                "任せる順番は、販売、仕入と整備、店長です。店長は2店目からで十分です。"
             ],
-            objective: "「店員」の「採用」で1人雇い、担当を「販売」にしてください。見送ってもかまいません。",
-            tip: "採用したら、「店員」の「任せる」で、販売を「社員に任せる」にすると、自動で商談します。",
+            objective: "「店員」の「採用」で、販売が得意な人を1人雇ってください。見送ってもかまいません。",
+            tip: "担当に就いた人は、次に週を進めた時から自分で商談します。値引きの幅などは「任せる範囲」で変えられます。",
             expression: .think,
             goal: .salesStaffHired,
             action: .openStore(panel: .team),
             trigger: .busyOwner,
             skipTitle: "見送る"
+        ),
+        GuideLesson(
+            id: .staffWork,
+            chapter: .growth,
+            title: "店員に働いてもらう",
+            speech: [
+                "店員は、担当を決めると働きます。次に週を進めた時から、販売は商談を、仕入は車の買い付けを、整備は傷んだ車の手入れを自分で進めます。",
+                "能力は、その担当の数字を見ます。販売90の人も、仕入の担当にすると仕入の数字で働きます。担当を外すと、あなたの仕事に戻ります。",
+                "仕入と整備は、会社の現金を使います。いくらまで、どこまで任せるかは「任せる範囲」で決めます。",
+                "売れても売れなくても、給料は毎月かかります。働きぶりは、店員の画面の「前週」の件数で確かめましょう。売れないのは人だけでなく、お客様の数や在庫が足りないせいかもしれません。"
+            ],
+            objective: "「店員」で担当を確かめてから、「任せる範囲」を開いてください。",
+            tip: "担当のない店員がいると、地図に「担当なし」の札が出ます。",
+            expression: .point,
+            action: .openStore(panel: .team),
+            trigger: .hiredStaff
         ),
         GuideLesson(
             id: .growth,

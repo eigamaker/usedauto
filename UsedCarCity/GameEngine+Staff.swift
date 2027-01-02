@@ -370,6 +370,7 @@ extension GameEngine {
               let employeeIndex = stores[index].employees.firstIndex(where: { $0.id == employeeID }) else { return false }
         let employee = stores[index].employees.remove(at: employeeIndex)
         lowerStaffingPlan(for: employee.assignment, storeIndex: index)
+        updateDuties(for: [employee.assignment], at: storeID)
         let severance = severancePay(for: employee)
         if severance > 0 {
             cash -= severance
@@ -401,6 +402,7 @@ extension GameEngine {
         }
         stores[storeIndex].employees[employeeIndex].assignment = assignment
         raiseStaffingPlan(for: assignment, storeIndex: storeIndex)
+        updateDuties(for: [previous, assignment], at: storeID)
         save()
         return true
     }
@@ -435,10 +437,13 @@ extension GameEngine {
               stores[destination].staff < maxEmployeesPerStore,
               let employeeIndex = stores[source].employees.firstIndex(where: { $0.id == employeeID }) else { return false }
         var employee = stores[source].employees.remove(at: employeeIndex)
+        let role = employee.assignment
         lowerStaffingPlan(for: employee.assignment, storeIndex: source)
         if !keepsRole || employee.assignment == .manager { employee.assignment = .unassigned }
         stores[destination].employees.append(employee)
         raiseStaffingPlan(for: employee.assignment, storeIndex: destination)
+        updateDuties(for: [role], at: sourceID)
+        updateDuties(for: [employee.assignment], at: destinationID)
         save()
         return true
     }
@@ -501,6 +506,7 @@ extension GameEngine {
             }
             for employee in departures {
                 stores[storeIndex].employees.removeAll { $0.id == employee.id }
+                updateDuties(for: [employee.assignment], at: stores[storeIndex].id)
                 let detail = measures.weeklyUnrest > 0
                     ? "\(employee.name)が、給料の引き下げの後に退職しました"
                     : employee.assignment == .manager

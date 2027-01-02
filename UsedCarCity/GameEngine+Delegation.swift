@@ -2,7 +2,8 @@ import Foundation
 
 /// 仕事を任せるときの設定と、店長に任せた値付けと広告、社長の仕事の量。
 extension GameEngine {
-    /// 担当ごとに、自分でするか社員に任せるかを決める。会場の仕入れ指示がなければ、標準の指示を出す。
+    /// 社員が仕事をするかどうかを書き込む。ふだんは `updateDuties` が担当から決める。
+    /// 社長が直接動かすのは、担当を置いたまま仕入れだけを止める時（守る打ち手）だけ。
     func setDelegated(_ isDelegated: Bool, _ role: EmployeeAssignment, at storeID: UUID) {
         guard let index = stores.firstIndex(where: { $0.id == storeID }) else { return }
         let mode: OperationControlMode = isDelegated ? .employee : .owner
@@ -20,6 +21,43 @@ extension GameEngine {
         case .manager, .unassigned: return
         }
         save()
+    }
+
+    /// だれが仕事をするかは、担当だけで決まる。担当がいればその人が、いなければ社長がする。
+    /// 販売は店長もでき、整備は店長も外注の手配ができる。
+    func updateDuties(for roles: [EmployeeAssignment], at storeID: UUID) {
+        guard let store = stores.first(where: { $0.id == storeID }) else { return }
+        let hasManager = store.manager != nil
+        func apply(_ role: EmployeeAssignment, _ current: OperationControlMode, _ staffed: Bool) {
+            if (current == .employee) != staffed { setDelegated(staffed, role, at: storeID) }
+        }
+        if roles.contains(.sales) || roles.contains(.manager) {
+            apply(.sales, store.salesControlMode, store.headcount(.sales) > 0 || hasManager)
+        }
+        if roles.contains(.service) || roles.contains(.manager) {
+            apply(.service, store.serviceControlMode, store.headcount(.service) > 0 || hasManager)
+        }
+        if roles.contains(.procurement) {
+            apply(.procurement, store.procurementControlMode, store.headcount(.procurement) > 0)
+        }
+    }
+
+    /// 採用して、得意な仕事の担当に就ける。仕事はそのまま始まる。
+    @discardableResult
+    func hireAndPutToWork(_ employeeID: UUID, at storeID: UUID) -> Bool {
+        guard hireEmployee(employeeID, for: storeID),
+              let employee = stores.first(where: { $0.id == storeID })?.employees.first(where: { $0.id == employeeID }) else { return false }
+        return assignEmployee(employeeID, at: storeID, to: employee.specialty)
+    }
+
+    /// 担当がいるのに、社長が仕入れを止めている。
+    func isBuyingPaused(at store: Store) -> Bool {
+        store.headcount(.procurement) > 0 && store.procurementControlMode == .owner
+    }
+
+    /// 担当が決まっていない店員。給料だけがかかっている。
+    func idleStaff(at store: Store) -> [StoreEmployee] {
+        store.employees.filter { $0.assignment == .unassigned }
     }
 
     /// 担当者のいる業務をまとめて社員に任せる。整備は、担当がいなくても社員が外注の手配をする。

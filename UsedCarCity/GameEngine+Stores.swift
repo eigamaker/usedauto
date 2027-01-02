@@ -408,16 +408,60 @@ extension GameEngine {
         return weighted / Double(max(1, store.inventoryCount)) * store.reputation
     }
 
-    /// 月額広告0〜500で集客係数1.00〜1.80。広告投資の差が来客へ明確に表れる。
-    func advertisingAttractionFactor(_ advertising: Int) -> Double {
-        let effectiveAdvertising = Double(advertising) / economicCostMultipliers.advertising
-        return GameTuning.Visits.attractionWithoutAdvertising
-            + GameTuning.Visits.advertisingMaximumLift * min(1, max(0, effectiveAdvertising / GameTuning.Visits.monthlyAdvertisingForMaximumLift))
+    // MARK: 広告の範囲と視認性
+
+    /// 広告が届く、店からの距離（マス）。広告の単価が上がった週は、同じ金額でも狭くなる。
+    func advertisingRange(_ advertising: Int) -> Double {
+        let share = Double(advertising) / economicCostMultipliers.advertising / GameTuning.Visits.monthlyAdvertisingForMaximumRange
+        return GameTuning.Visits.advertisingMaximumRange * pow(min(1, max(0, share)), GameTuning.Visits.advertisingRangeExponent)
     }
 
-    /// 広告が、販売客の来店を何倍にするか。実際の集客にも、画面の説明にも使う。
+    /// 区画ごとの広告の届き方。店のそばで1、範囲の端で0。地図の色も、来店の計算も、この値を使う。
+    func advertisingIntensity(at plotID: Int, from origin: Int, advertising: Int) -> Double {
+        guard let target = CityGeography.centers[plotID], let center = CityGeography.centers[origin] else { return 0 }
+        return Self.advertisingIntensity(distance: CityGeography.distance(target, center), range: advertisingRange(advertising))
+    }
+
+    private static func advertisingIntensity(distance: Double, range: Double) -> Double {
+        range > 0 ? max(0, 1 - distance / range) : 0
+    }
+
+    /// 地区の区画をならした、広告と視認性の届き方。
+    func storeReach(from plot: LandPlot, advertising: Int, in kind: DistrictKind) -> StoreReach {
+        let range = advertisingRange(advertising)
+        let key = StoreReachKey(plotID: plot.id, visibility: plot.visibility, range: range, district: kind)
+        if let known = storeReachCache[key] { return known }
+        guard let center = CityGeography.centers[plot.id], let targets = CityGeography.centersByDistrict[kind], !targets.isEmpty else {
+            return StoreReach()
+        }
+        let bounds = GameTuning.Visits.visibilityRange
+        let sight = GameTuning.Visits.visibilityOutsideReach
+            * min(1, max(0, (plot.visibility - bounds.lowerBound) / (bounds.upperBound - bounds.lowerBound)))
+        var reach = StoreReach()
+        for target in targets {
+            let intensity = Self.advertisingIntensity(distance: CityGeography.distance(target, center), range: range)
+            let ad = intensity * GameTuning.Visits.advertisingOutsideReach
+            reach.coverage += intensity
+            reach.advertising += ad
+            // 広告の届かない人には、店の見えやすさだけが効く。
+            reach.visibility += max(0, sight - ad)
+        }
+        let count = Double(targets.count)
+        reach = StoreReach(coverage: reach.coverage / count, advertising: reach.advertising / count, visibility: reach.visibility / count)
+        if storeReachCache.count > 2_000 { storeReachCache.removeAll() }
+        storeReachCache[key] = reach
+        return reach
+    }
+
+    /// 広告で、地区の人から何倍選ばれやすくなるか。
+    func advertisingLift(from plot: LandPlot, advertising: Int, in kind: DistrictKind) -> Double {
+        1 + GameTuning.Visits.advertisingMaximumLift * storeReach(from: plot, advertising: advertising, in: kind).coverage
+    }
+
+    /// 広告が、店のある地区の来店を何倍にするか。実際の集客にも、画面の説明にも使う。
     func advertisingEffect(for store: Store) -> Double {
-        advertisingAttractionFactor(store.advertising)
+        guard let plot = plot(id: store.plotID) else { return 1 }
+        return advertisingLift(from: plot, advertising: store.advertising, in: plot.district)
     }
 
     func facilityMarketFactor(_ store: Store) -> Double {
@@ -597,5 +641,40 @@ extension GameEngine {
                 dispositionPlan: dispositionPlan
             ))
         }
+    }
+}
+
+/// 1つの地区への、店の知られ方。
+struct StoreReach {
+    /// 広告の濃さの平均（0〜1）。
+    var coverage = 0.0
+    /// 店のない地区で、広告を見て候補に入れる人の割合。
+    var advertising = 0.0
+    /// 広告は届かないが、通りがかりに店を見つける人の割合。
+    var visibility = 0.0
+}
+
+struct StoreReachKey: Hashable {
+    let plotID: Int
+    let visibility: Double
+    let range: Double
+    let district: DistrictKind
+}
+
+/// 距離を測るための区画の位置（マス）。
+enum CityGeography {
+    static let centers: [Int: SIMD2<Double>] = Dictionary(uniqueKeysWithValues: CityMapDefinition.suihama.parcels.compactMap { parcel in
+        parcel.legacyPlotID.map { ($0, center(of: parcel.rect)) }
+    })
+    static let centersByDistrict: [DistrictKind: [SIMD2<Double>]] = Dictionary(grouping: CityMapDefinition.suihama.parcels, by: \.district)
+        .mapValues { $0.map { center(of: $0.rect) } }
+
+    static func distance(_ lhs: SIMD2<Double>, _ rhs: SIMD2<Double>) -> Double {
+        let gap = lhs - rhs
+        return (gap.x * gap.x + gap.y * gap.y).squareRoot()
+    }
+
+    private static func center(of rect: GridRect) -> SIMD2<Double> {
+        SIMD2(Double(rect.minColumn) + Double(rect.size.width) / 2, Double(rect.minRow) + Double(rect.size.depth) / 2)
     }
 }
