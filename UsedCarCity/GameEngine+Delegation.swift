@@ -22,6 +22,40 @@ extension GameEngine {
         save()
     }
 
+    /// 社長が画面で担当を決める時に使う。販売の担当に就けたら、その場で商談も任せる。
+    /// 仕入れは現金を使い、整備は費用がかかるので、任せるかどうかは社長が別に決める。
+    @discardableResult
+    func putToWork(_ employeeID: UUID, at storeID: UUID, as role: EmployeeAssignment) -> Bool {
+        guard assignEmployee(employeeID, at: storeID, to: role) else { return false }
+        if role == .sales { setDelegated(true, .sales, at: storeID) }
+        return true
+    }
+
+    /// 採用して、得意な仕事の担当に就ける。
+    @discardableResult
+    func hireAndPutToWork(_ employeeID: UUID, at storeID: UUID) -> Bool {
+        guard hireEmployee(employeeID, for: storeID),
+              let employee = stores.first(where: { $0.id == storeID })?.employees.first(where: { $0.id == employeeID }) else { return false }
+        return putToWork(employeeID, at: storeID, as: employee.specialty)
+    }
+
+    /// 担当に就いているのに、その仕事を任されていない社員の役割。
+    func isWaitingForWork(_ employee: StoreEmployee, at store: Store) -> Bool {
+        switch employee.assignment {
+        case .sales: store.salesControlMode == .owner
+        case .procurement: store.procurementControlMode == .owner
+        case .service: store.serviceControlMode == .owner
+        case .unassigned: true
+        case .manager: false
+        }
+    }
+
+    /// 商談をしていない販売の担当。未配置の人のうち、販売が得意な人も数える。
+    func idleSalesStaff(at store: Store) -> [StoreEmployee] {
+        guard store.salesControlMode == .owner || store.headcount(.sales) == 0 else { return [] }
+        return store.employees.filter { $0.assignment == .sales || ($0.assignment == .unassigned && $0.specialty == .sales) }
+    }
+
     /// 担当者のいる業務をまとめて社員に任せる。整備は、担当がいなくても社員が外注の手配をする。
     func delegateOperations(at storeID: UUID) {
         guard let store = stores.first(where: { $0.id == storeID }) else { return }

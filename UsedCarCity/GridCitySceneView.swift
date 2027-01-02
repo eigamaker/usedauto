@@ -5,7 +5,7 @@ import UIKit
 /// 地図の上に札で出す、今週できる仕事。片づくと札も消える。
 struct MapJob: Hashable {
     enum Kind: Int {
-        case proposals, visitors, sellers, orders
+        case proposals, idleStaff, visitors, sellers, orders
         /// 何店もある会社で引いて見た時に、店ごとに1つへまとめた札。
         case combined
     }
@@ -19,6 +19,7 @@ struct MapJob: Hashable {
     fileprivate var text: String {
         switch kind {
         case .proposals: "提案 \(count)件"
+        case .idleStaff: "手待ちの店員 \(count)人"
         case .visitors: "来店 \(count)組"
         case .sellers: "買取 \(count)件"
         case .orders: "持ち込み \(count)件"
@@ -28,6 +29,7 @@ struct MapJob: Hashable {
     fileprivate var icon: String {
         switch kind {
         case .proposals: "lightbulb.fill"
+        case .idleStaff: "person.fill.questionmark"
         case .visitors: "person.2.fill"
         case .sellers: "car.fill"
         case .orders: "wrench.fill"
@@ -51,6 +53,7 @@ extension GameEngine {
             }
             add(.proposals, openProposals.filter { $0.storeID == store.id }.count)
             if store.isOperational {
+                add(.idleStaff, idleSalesStaff(at: store).count)
                 if store.salesControlMode == .owner, canSellManually(storeID: store.id) {
                     add(.visitors, buyerLeads(for: store.id).count)
                 }
@@ -69,6 +72,8 @@ struct GridCityMapSurface: View {
     let suspended: Bool
     @Binding var layer: MapLayer
     @Binding var demandCategory: VehicleCategory
+    /// 「広告の範囲」で見ている店と金額。
+    let advertisingPreview: AdvertisingPreview?
     @Binding var selectedPlot: LandPlot?
     @Binding var showAuction: Bool
     let focusRequest: MapFocusRequest?
@@ -92,6 +97,7 @@ struct GridCityMapSurface: View {
                 suspended: suspended,
                 layer: layer,
                 demandCategory: demandCategory,
+                advertisingPreview: advertisingPreview,
                 selectedPlotID: selectedPlot?.id,
                 focusPlotID: effectiveFocusPlotID,
                 focusRequestID: effectiveFocusRequestID,
@@ -128,6 +134,10 @@ struct GridCityMapSurface: View {
             .padding(.horizontal, 10)
         }
         .clipped()
+        // 範囲や地区の違いは、引いて見ないと分からない。
+        .onChange(of: layer) { old, new in
+            if new == .advertising || (old == .normal && new == .population) { zoomStep = min(zoomStep, 1) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("斜め上から見下ろす翠浜市の2.5Dシティマップ")
     }
@@ -136,7 +146,7 @@ struct GridCityMapSurface: View {
     private var mapMenu: some View {
         Menu {
             Section("色分け") {
-                ForEach(MapLayer.allCases) { item in
+                ForEach(MapLayer.allCases.filter { $0 != .advertising || !game.stores.isEmpty }) { item in
                     if item == .vehicleDemand {
                         Menu {
                             ForEach(VehicleCategory.allCases) { category in
@@ -277,6 +287,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
     let suspended: Bool
     let layer: MapLayer
     let demandCategory: VehicleCategory
+    let advertisingPreview: AdvertisingPreview?
     let selectedPlotID: Int?
     let focusPlotID: Int?
     let focusRequestID: UUID?
@@ -308,6 +319,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
             game: game,
             layer: layer,
             demandCategory: demandCategory,
+            advertisingPreview: advertisingPreview,
             selectedPlotID: selectedPlotID,
             controlFrames: controlFrames
         )
@@ -338,6 +350,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
             game: game,
             layer: layer,
             demandCategory: demandCategory,
+            advertisingPreview: advertisingPreview,
             selectedPlotID: selectedPlotID,
             controlFrames: controlFrames
         )
@@ -749,6 +762,7 @@ private final class GridCitySceneController {
         game: GameEngine,
         layer: MapLayer,
         demandCategory: VehicleCategory,
+        advertisingPreview: AdvertisingPreview?,
         selectedPlotID: Int?,
         controlFrames: [CGRect]
     ) {
@@ -757,17 +771,15 @@ private final class GridCitySceneController {
         // city again while colouring each individual parcel.
         updateFoundingMarkers(game: game)
         let plotByID = Dictionary(uniqueKeysWithValues: game.plots.map { ($0.id, $0) })
-        let maximumPrice = layer == .price ? max(1, game.plots.map(\.price).max() ?? 1) : 1
+        let heat = heatValues(game: game, layer: layer, demandCategory: demandCategory, advertising: advertisingPreview)
         for parcel in map.parcels {
             guard let node = parcelNodes[parcel.id] else { continue }
             let plot = parcel.legacyPlotID.flatMap { plotByID[$0] }
             let color = parcelColor(
                 parcel: parcel,
                 plot: plot,
-                game: game,
                 layer: layer,
-                demandCategory: demandCategory,
-                maximumPrice: maximumPrice,
+                heat: plot.flatMap { heat[$0.id] },
                 isSelected: parcel.legacyPlotID == selectedPlotID
             )
             let emission = emissionColor(plot: plot, isSelected: parcel.legacyPlotID == selectedPlotID)
@@ -1865,7 +1877,7 @@ private final class GridCitySceneController {
 
         setInteractionMetadata(on: node, parcel: parcel)
         vacantMarkerNodes[parcel.id] = node
-        node.opacity = isAnalysisModeApplied ? 0.2 : 1
+        node.opacity = isAnalysisModeApplied ? 0 : 1
         node.isHidden = true
         scene.rootNode.addChildNode(node)
     }
@@ -2252,8 +2264,9 @@ private final class GridCitySceneController {
 
     /// Buildings turn to ghosts while a heat-map layer is shown, so the
     /// coloured parcels underneath carry the picture.
+    /// 色分けの間は建物を消し、色の範囲がそのまま見えるようにする。描く物が減るので、透かすより軽い。
     private func applyAnalysisMode(_ isOn: Bool) {
-        let opacity: CGFloat = isOn ? 0.20 : 1
+        let opacity: CGFloat = isOn ? 0 : 1
         if isOn != isAnalysisModeApplied {
             isAnalysisModeApplied = isOn
             SCNTransaction.begin()
@@ -2749,10 +2762,8 @@ private final class GridCitySceneController {
     private func parcelColor(
         parcel: GridParcel,
         plot: LandPlot?,
-        game: GameEngine,
         layer: MapLayer,
-        demandCategory: VehicleCategory,
-        maximumPrice: Int,
+        heat: Double?,
         isSelected: Bool
     ) -> UIColor {
         if isSelected { return Self.selectedColor }
@@ -2760,33 +2771,48 @@ private final class GridCitySceneController {
             switch plot.occupant {
             case .player:
                 return UIColor(red: 0.15, green: 0.76, blue: 0.70, alpha: 1)
-            case .competitor:
-                return UIColor(red: 0.91, green: 0.46, blue: 0.22, alpha: 1)
-            case .available, .unavailable:
+            case .competitor where layer == .normal || layer == .competition:
+                return layer == .normal ? UIColor(red: 0.91, green: 0.46, blue: 0.22, alpha: 1) : UIColor(red: 0.16, green: 0.10, blue: 0.20, alpha: 1)
+            case .competitor, .available, .unavailable:
                 break
             }
         }
-        guard let plot, layer != .normal else { return baseDistrictColor(parcel.district) }
-        let value: Double
-        switch layer {
-        case .normal:
-            value = 0.5
-        case .demand:
-            value = game.demandScore(for: plot) / 1.5
-        case .vehicleDemand:
-            value = game.vehicleDemand(demandCategory, in: plot.district) / 1.6
-        case .price:
-            value = Double(plot.price) / Double(maximumPrice)
-        case .traffic:
-            value = plot.traffic / 1.25
-        case .competition:
-            value = game.district(for: plot).competition / 1.5
-        case .growth:
-            value = (game.district(for: plot).growthRate - 0.96) / 0.12
-        case .profit:
-            value = game.profitabilityScore(for: plot)
+        guard plot != nil, layer != .normal else { return baseDistrictColor(parcel.district) }
+        // 広告の届かない所は、範囲の端がはっきり見えるように色を抜く。
+        guard let heat else { return UIColor(red: 0.66, green: 0.68, blue: 0.70, alpha: 1) }
+        return MapHeat.color(heat)
+    }
+
+    /// 色分けの値。街の中でいちばん低い所を0、高い所を1にそろえて、違いがはっきり出るようにする。
+    private func heatValues(
+        game: GameEngine, layer: MapLayer, demandCategory: VehicleCategory, advertising: AdvertisingPreview?
+    ) -> [Int: Double] {
+        if layer == .normal { return [:] }
+        if layer == .advertising {
+            guard let advertising, let store = game.stores.first(where: { $0.id == advertising.storeID }) else { return [:] }
+            return Dictionary(uniqueKeysWithValues: game.plots.compactMap { plot -> (Int, Double)? in
+                let value = game.advertisingIntensity(at: plot.id, from: store.plotID, advertising: advertising.amount)
+                return value > 0 ? (plot.id, value) : nil
+            })
         }
-        return UIColor.heatMap(min(1, max(0, value)))
+        let values = game.plots.map { plot -> (Int, Double) in
+            let value: Double = switch layer {
+            case .normal, .advertising: 0
+            case .population: Double(game.district(for: plot).population)
+            case .demand: game.typicalWeeklyBuyers(in: plot.district)
+            case .vehicleDemand: game.vehicleDemand(demandCategory, in: plot.district)
+            case .price: Double(plot.price) / Double(max(1, plot.area))
+            case .traffic: game.district(for: plot).trafficIndex * plot.traffic
+            case .visibility: plot.visibility
+            case .competition: game.district(for: plot).competition
+            case .growth: game.district(for: plot).growthRate
+            case .profit: game.profitabilityScore(for: plot)
+            }
+            return (plot.id, value)
+        }
+        let numbers = values.map { $0.1 }
+        guard let low = numbers.min(), let high = numbers.max() else { return [:] }
+        return Dictionary(uniqueKeysWithValues: values.map { ($0.0, high > low ? ($0.1 - low) / (high - low) : 0.5) })
     }
 
     private func emissionColor(plot: LandPlot?, isSelected: Bool) -> UIColor {
@@ -2797,15 +2823,24 @@ private final class GridCitySceneController {
     }
 }
 
-private extension UIColor {
-    static func heatMap(_ value: Double) -> UIColor {
-        let low = UIColor(red: 0.25, green: 0.55, blue: 0.72, alpha: 1)
-        let middle = UIColor(red: 0.44, green: 0.70, blue: 0.45, alpha: 1)
-        let high = UIColor(red: 0.91, green: 0.52, blue: 0.22, alpha: 1)
-        if value < 0.5 { return interpolate(from: low, to: middle, amount: value * 2) }
-        return interpolate(from: middle, to: high, amount: (value - 0.5) * 2)
-    }
+/// 色分けの色。地図と凡例で同じものを使う。青が低く、赤が高い。
+enum MapHeat {
+    private static let stops: [(red: Double, green: Double, blue: Double)] = [
+        (0.05, 0.20, 0.86), (0.00, 0.62, 0.86), (0.98, 0.86, 0.08), (0.99, 0.46, 0.02), (0.86, 0.02, 0.06)
+    ]
+    static let legend = stops.map { Color(red: $0.red, green: $0.green, blue: $0.blue) }
 
+    static func color(_ value: Double) -> UIColor {
+        let position = min(1, max(0, value)) * Double(stops.count - 1)
+        let index = min(stops.count - 2, Int(position))
+        func uiColor(_ stop: (red: Double, green: Double, blue: Double)) -> UIColor {
+            UIColor(red: stop.red, green: stop.green, blue: stop.blue, alpha: 1)
+        }
+        return .interpolate(from: uiColor(stops[index]), to: uiColor(stops[index + 1]), amount: position - Double(index))
+    }
+}
+
+private extension UIColor {
     static func interpolate(from: UIColor, to: UIColor, amount: Double) -> UIColor {
         var fromRed: CGFloat = 0
         var fromGreen: CGFloat = 0

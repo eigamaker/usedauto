@@ -86,6 +86,11 @@ struct PlotHero: View {
                 AttributeBar(title: "出入り", value: plot.access)
                 AttributeBar(title: "交通量", value: plot.traffic)
             }
+            SpecGrid([
+                SpecCell("地区の人口", String(format: "%.1f万人", Double(game.district(for: plot).population) / 10_000)),
+                SpecCell("車を探す人", "週\(Int(game.typicalWeeklyBuyers(in: plot.district).rounded()))人"),
+                SpecCell("地区の競合", "\(game.competitorCount(in: plot.district))店")
+            ])
         }
         .gameCard()
     }
@@ -171,24 +176,12 @@ private struct LandOpportunityCard: View {
                 MetricView(title: plot.currentUse.isVacant ? "土地の価格" : "土地・建物価格", value: plot.price.currency)
                 MetricView(title: "月額賃料", value: plot.monthlyRent.currency, detail: "地価前週比 \(String(format: "%+.1f", plot.lastPriceChange * 100))%")
             }
-            Divider()
-            HStack {
-                MetricView(title: "近隣の競合", value: hasNearbyCompetitor ? "あり" : "なし")
-            }
         }
         .gameCard()
     }
 
     private var structureText: String {
         plot.structure == .vacant ? "なし" : plot.structure.name
-    }
-
-    private var hasNearbyCompetitor: Bool {
-        game.plots.contains { candidate in
-            guard candidate.district == plot.district else { return false }
-            if case .competitor = candidate.occupant { return true }
-            return false
-        }
     }
 }
 

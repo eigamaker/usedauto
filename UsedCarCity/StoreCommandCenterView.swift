@@ -649,8 +649,8 @@ private struct ManualSalesPanel: View {
         }
 
         .sheet(item: $selectedLead) { lead in
-            VehicleProposalSheet(storeID: store.id, lead: lead) { inventoryID, strategy, acceptTradeIn in
-                negotiate(leadID: lead.id, inventoryID: inventoryID, strategy: strategy, acceptTradeIn: acceptTradeIn)
+            CustomerPager(storeID: store.id, leads: leads, opening: lead.id) { leadID, inventoryID, strategy, acceptTradeIn in
+                negotiate(leadID: leadID, inventoryID: inventoryID, strategy: strategy, acceptTradeIn: acceptTradeIn)
             }
         }
         .onAppear {
@@ -723,14 +723,101 @@ private struct ManualSalesPanel: View {
     }
 }
 
-private struct VehicleProposalSheet: View {
-    @EnvironmentObject private var game: GameEngine
+/// 来ているお客様を、横スワイプか上の矢印で行き来する。車を選んだ後の価格の画面では、お客様は替わらない。
+private struct CustomerPager: View {
     @Environment(\.dismiss) private var dismiss
     let storeID: UUID
+    let negotiate: (UUID, UUID, SaleNegotiationStrategy, Bool) -> Void
+    /// 開いた時の並び。見ている間に順番が変わらないようにする。
+    @State private var leads: [BuyerLead]
+    @State private var current: UUID
+    @State private var offer: Offer?
+
+    fileprivate struct Offer: Hashable {
+        let leadID: UUID
+        let inventoryID: UUID
+    }
+
+    init(storeID: UUID, leads: [BuyerLead], opening: UUID, negotiate: @escaping (UUID, UUID, SaleNegotiationStrategy, Bool) -> Void) {
+        self.storeID = storeID
+        self.negotiate = negotiate
+        _leads = State(initialValue: leads)
+        _current = State(initialValue: opening)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if leads.count > 1 {
+                    PagerHeader(noun: "お客様", ids: leads.map(\.id), current: $current)
+                }
+                TabView(selection: $current) {
+                    ForEach(leads) { lead in
+                        CustomerRequestPage(storeID: storeID, lead: lead) { offer = Offer(leadID: lead.id, inventoryID: $0) }
+                            .tag(lead.id)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+            }
+            .background(GameTheme.cream)
+            .navigationTitle("車両提案")
+            .storeNavigationBar()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
+            .navigationDestination(item: $offer) { offer in
+                if let lead = leads.first(where: { $0.id == offer.leadID }) {
+                    SalePricingPage(storeID: storeID, lead: lead, inventoryID: offer.inventoryID) { strategy, acceptTradeIn in
+                        negotiate(lead.id, offer.inventoryID, strategy, acceptTradeIn)
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 「2 / 8」と、前後の矢印。横スワイプで送る画面の上に置く。
+private struct PagerHeader: View {
+    let noun: String
+    let ids: [UUID]
+    @Binding var current: UUID
+
+    private var index: Int { ids.firstIndex(of: current) ?? 0 }
+
+    var body: some View {
+        HStack {
+            step("前の\(noun)", "chevron.left", by: -1)
+            Spacer(minLength: 0)
+            Text("\(index + 1) / \(ids.count)").font(.subheadline.bold().monospacedDigit())
+                .accessibilityLabel("\(ids.count)件のうち\(index + 1)件目")
+            Spacer(minLength: 0)
+            step("次の\(noun)", "chevron.right", by: 1)
+        }
+        .foregroundStyle(GameTheme.hudTop)
+        .padding(.horizontal, 8)
+        .background(GameTheme.panel)
+    }
+
+    private func step(_ title: String, _ icon: String, by offset: Int) -> some View {
+        let target = index + offset
+        return Button {
+            if ids.indices.contains(target) { withAnimation { current = ids[target] } }
+        } label: {
+            Image(systemName: icon).font(.headline).frame(width: 52, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!ids.indices.contains(target))
+        .opacity(ids.indices.contains(target) ? 1 : 0.25)
+        .accessibilityLabel(title)
+    }
+}
+
+/// 1人のお客様の希望と、提案できる車。
+private struct CustomerRequestPage: View {
+    @EnvironmentObject private var game: GameEngine
+    let storeID: UUID
     let lead: BuyerLead
-    let negotiate: (UUID, SaleNegotiationStrategy, Bool) -> Void
-    @State private var selectedInventoryID: UUID?
-    @State private var acceptTradeIn = false
+    let choose: (UUID) -> Void
 
     private var store: Store? { game.stores.first(where: { $0.id == storeID }) }
     private struct Proposal: Identifiable {
@@ -752,64 +839,68 @@ private struct VehicleProposalSheet: View {
         }
     }
 
-    @State private var strategy: SaleNegotiationStrategy = .holdPrice
-
     var body: some View {
         let inventory = proposals()
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 13) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        CustomerConversation(lead: lead)
-                        VStack(alignment: .leading, spacing: 8) {
-                            SpecGrid(requirementCells(lead), columns: 2)
-                            if let tradeIn = lead.tradeInVehicle {
-                                SpecGrid([SpecCell("下取りしたい車", tradeIn.vehicleName),
-                                          SpecCell("査定額", tradeIn.appraisedValue.currency, tint: GameTheme.teal)], columns: 2)
-                            }
-                            if let rival = lead.competitorOffer {
-                                SpecGrid([SpecCell("比べている店", game.competitorName(for: rival.competitorID)),
-                                          SpecCell("その店の価格", rival.price.currency),
-                                          SpecCell("車の状態", "\(Int(rival.quality * 100))")])
-                            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 13) {
+                VStack(alignment: .leading, spacing: 0) {
+                    CustomerConversation(lead: lead)
+                    VStack(alignment: .leading, spacing: 8) {
+                        SpecGrid(requirementCells(lead), columns: 2)
+                        if let tradeIn = lead.tradeInVehicle {
+                            SpecGrid([SpecCell("下取りしたい車", tradeIn.vehicleName),
+                                      SpecCell("査定額", tradeIn.appraisedValue.currency, tint: GameTheme.teal)], columns: 2)
                         }
-                        .padding(11)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .background(GamePanelBackground())
-                    SectionTitle(title: "提案する一台を選ぶ")
-                    if inventory.isEmpty {
-                        Text("提案できる在庫がありません。整備中・予約中の車は対象外です。").gameCard()
-                    }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 10)], spacing: 12) {
-                        ForEach(inventory) { proposal in
-                            let batch = proposal.vehicle.batch
-                            Button {
-                                strategy = .holdPrice
-                                selectedInventoryID = batch.id
-                            } label: {
-                                ShowroomCard(batch: batch, price: proposal.vehicle.price,
-                                             badge: proposal.matches ? "条件ぴったり" : "代わりの" + batch.category.name,
-                                             tint: proposal.matches ? GameTheme.teal : GameTheme.navy)
-                            }
-                            .buttonStyle(.gamePress)
+                        if let rival = lead.competitorOffer {
+                            SpecGrid([SpecCell("比べている店", game.competitorName(for: rival.competitorID)),
+                                      SpecCell("その店の価格", rival.price.currency),
+                                      SpecCell("車の状態", "\(Int(rival.quality * 100))")])
                         }
                     }
+                    .padding(11)
                 }
-                .padding(14)
-            }
-            .background(GameTheme.cream)
-            .navigationTitle("車両提案")
-            .storeNavigationBar()
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { dismiss() }.foregroundStyle(.white) } }
-            .navigationDestination(item: $selectedInventoryID) { id in
-                if let proposal = inventory.first(where: { $0.id == id }) {
-                    pricing(proposal.vehicle)
-                } else {
-                    ContentUnavailableView("この車は提案できません", systemImage: "car")
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .background(GamePanelBackground())
+                SectionTitle(title: "提案する一台を選ぶ")
+                if inventory.isEmpty {
+                    Text("提案できる在庫がありません。整備中・予約中の車は対象外です。").gameCard()
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 10)], spacing: 12) {
+                    ForEach(inventory) { proposal in
+                        let batch = proposal.vehicle.batch
+                        Button {
+                            choose(batch.id)
+                        } label: {
+                            ShowroomCard(batch: batch, price: proposal.vehicle.price,
+                                         badge: proposal.matches ? "条件ぴったり" : "代わりの" + batch.category.name,
+                                         tint: proposal.matches ? GameTheme.teal : GameTheme.navy)
+                        }
+                        .buttonStyle(.gamePress)
+                    }
                 }
             }
+            .padding(14)
+        }
+        .background(GameTheme.cream)
+    }
+}
+
+/// 選んだ車の価格を決めて、商談する。
+private struct SalePricingPage: View {
+    @EnvironmentObject private var game: GameEngine
+    let storeID: UUID
+    let lead: BuyerLead
+    let inventoryID: UUID
+    let negotiate: (SaleNegotiationStrategy, Bool) -> Void
+    @State private var strategy: SaleNegotiationStrategy = .holdPrice
+    @State private var acceptTradeIn = false
+
+    var body: some View {
+        if let store = game.stores.first(where: { $0.id == storeID }),
+           let vehicle = game.pricedInventory(for: store).first(where: { $0.batch.id == inventoryID }) {
+            pricing(vehicle)
+        } else {
+            ContentUnavailableView("この車は提案できません", systemImage: "car")
         }
     }
 
@@ -950,8 +1041,7 @@ private struct VehicleProposalSheet: View {
                         Text("残り工数 \(game.ownerRemainingWorkEffort) → \(game.ownerRemainingWorkEffort - effort)")
                     }
                     Button {
-                        negotiate(batch.id, strategy, acceptTradeIn)
-                        dismiss()
+                        negotiate(strategy, acceptTradeIn)
                     } label: {
                         Text("\(quote.price.currency)で商談する").font(.headline).frame(maxWidth: .infinity)
                     }
@@ -1075,22 +1165,10 @@ struct StockPager: View {
         _current = State(initialValue: opening)
     }
 
-    private var index: Int { cars.firstIndex { $0.id == current } ?? 0 }
-
     var body: some View {
         VStack(spacing: 0) {
             if cars.count > 1 {
-                HStack {
-                    step("前の車", "chevron.left", by: -1)
-                    Spacer(minLength: 0)
-                    Text("\(index + 1) / \(cars.count)").font(.subheadline.bold().monospacedDigit())
-                        .accessibilityLabel("\(cars.count)件のうち\(index + 1)件目")
-                    Spacer(minLength: 0)
-                    step("次の車", "chevron.right", by: 1)
-                }
-                .foregroundStyle(GameTheme.hudTop)
-                .padding(.horizontal, 8)
-                .background(GameTheme.panel)
+                PagerHeader(noun: "車", ids: cars.map(\.id), current: $current)
             }
             TabView(selection: $current) {
                 ForEach(cars) { car in
@@ -1105,19 +1183,6 @@ struct StockPager: View {
         .storeNavigationBar()
         .onChange(of: current) { seen, _ in recordAgedStock(seen) }
         .onDisappear { recordAgedStock(current) }
-    }
-
-    private func step(_ title: String, _ icon: String, by offset: Int) -> some View {
-        let target = index + offset
-        return Button {
-            if cars.indices.contains(target) { withAnimation { current = cars[target].id } }
-        } label: {
-            Image(systemName: icon).font(.headline).frame(width: 52, height: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!cars.indices.contains(target))
-        .opacity(cars.indices.contains(target) ? 1 : 0.25)
-        .accessibilityLabel(title)
     }
 
     /// 長く残っている車を見終えたら、売れ残りの案内を終える。
@@ -1485,7 +1550,7 @@ private struct StoreTeamPanel: View {
                 MetricView(title: "オーナー残り", value: "\(game.ownerRemainingWorkEffort)工数")
                 MetricView(title: "社員総工数", value: "\(employeeSalesCapacity + employeeProcurementCapacity + employeeServiceCapacity)")
             }
-            Text("担当は、店員の名前の下で選びます。どこまで任せるかは「任せる」で決めます。")
+            Text("担当は、店員の名前の下で選びます。販売の担当に就くと、次に週を進めた時から自分で商談します。どこまで任せるかは「任せる」で決めます。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -1536,11 +1601,12 @@ private struct StoreTeamPanel: View {
                         SpecGrid(payCells(employee))
                         Picker("担当", selection: Binding(
                             get: { employee.assignment },
-                            set: { _ = game.assignEmployee(employee.id, at: store.id, to: $0) }
+                            set: { _ = game.putToWork(employee.id, at: store.id, as: $0) }
                         )) {
                             ForEach(EmployeeAssignment.allCases) { Label($0.name, systemImage: $0.icon).tag($0) }
                         }
                         .pickerStyle(.menu)
+                        if game.isWaitingForWork(employee, at: store) { waitingNote(employee) }
                         SpecGrid([
                             SpecCell("週の工数", "\(employee.weeklyWorkCapacity)"),
                             SpecCell("使った工数", "\(employee.currentWeekPerformance.workEffortUsed)"),
@@ -1571,6 +1637,36 @@ private struct StoreTeamPanel: View {
 
     }
 
+    /// 給料を払っているのに、仕事が始まっていない人。理由と、その場で直すボタンを出す。
+    private func waitingNote(_ employee: StoreEmployee) -> some View {
+        let text = switch employee.assignment {
+        case .sales: "商談は今、あなたの仕事になっています。この人は接客していません。"
+        case .procurement: "仕入れは今、あなたの仕事になっています。任せると、会社の現金で車を買います。"
+        case .service: "整備は今、あなたが決めています。任せると、会社の現金で車を直します。"
+        default: "担当が決まっていないので、仕事をしていません。"
+        }
+        let action = switch employee.assignment {
+        case .sales: "商談を任せる"
+        case .procurement, .service: "「任せる」を開く"
+        default: "「\(employee.specialty.name)」の担当にする"
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(text, systemImage: "exclamationmark.circle.fill")
+                .font(.caption.bold()).foregroundStyle(GameTheme.danger)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                switch employee.assignment {
+                case .sales: game.setDelegated(true, .sales, at: store.id)
+                case .procurement, .service: section = .delegation
+                default: _ = game.putToWork(employee.id, at: store.id, as: employee.specialty)
+                }
+            } label: {
+                Text(action).font(.caption.bold()).frame(maxWidth: .infinity, minHeight: 30)
+            }
+            .buttonStyle(.gamePrimary).tint(GameTheme.orange)
+        }
+    }
+
     private var hiring: some View {
         VStack(alignment: .leading, spacing: 11) {
             SectionTitle(title: "今週の店員候補", subtitle: "販売・仕入・整備の専門家を毎週各1人以上紹介")
@@ -1595,7 +1691,7 @@ private struct StoreTeamPanel: View {
                             }
                             Spacer()
                             Button("採用") {
-                                if game.hireEmployee(employee.id, for: store.id) { section = .roster }
+                                if game.hireAndPutToWork(employee.id, at: store.id) { section = .roster }
                             }
                                 .buttonStyle(.gamePrimary).tint(.purple)
                                 .disabled(store.staff >= game.maxEmployeesPerStore)
@@ -2271,14 +2367,20 @@ private struct DistrictMarketSharePanel: View {
                 }
             }
             if let draw = game.assortmentDraw(for: store) {
+                let sources = game.visitSources(for: store)
                 Divider()
                 HStack(alignment: .top) {
                     MetricView(title: "展示中の在庫", value: "\(draw.displayedStock)台")
                     MetricView(title: "品ぞろえの集客", value: "+\(Int((draw.localLift * 100).rounded()))%")
-                    MetricView(title: "他地区から", value: String(format: "週%.1f人", draw.wideAreaVisitors))
                 }
+                SpecGrid([
+                    SpecCell("店のある地区から", String(format: "週%.1f人", sources.local)),
+                    SpecCell("他地区、広告で", String(format: "週%.1f人", sources.advertising)),
+                    SpecCell("他地区、視認性で", String(format: "週%.1f人", sources.visibility)),
+                    SpecCell("他地区、在庫の多さで", String(format: "週%.1f人", sources.stock))
+                ], columns: 2)
                 Text(draw.displayedStock <= GameTuning.Visits.wideAreaStartStock
-                     ? "展示が10台を超えると地区内の集客が伸び、\(GameTuning.Visits.wideAreaStartStock)台を超えると他地区からも来店します。"
+                     ? "展示が10台を超えると地区内の集客が伸び、\(GameTuning.Visits.wideAreaStartStock)台を超えると、在庫の多さで他地区からも来店します。"
                      : "展示台数を増やすほど集客は伸びますが、伸び方はだんだん小さくなります。")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -2699,7 +2801,14 @@ private struct StoreFinancePanel: View {
                     Text("広告予算  \(Int(budget).currency)/月").font(.subheadline.bold())
                 }
                 .id("budget-\(store.id)")
-                Text("広告で販売客と買取客を呼び込みます。看板を絞った店の広告は、看板の車を探す客に強く、ほかの客に弱く効きます。")
+                Button {
+                    game.advertisingMapRequest = AdvertisingPreview(storeID: store.id, amount: store.advertising)
+                } label: {
+                    Label("地図で範囲と来店の見込みを見る", systemImage: "map.fill")
+                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .buttonStyle(.gameSecondary).tint(GameTheme.navy)
+                Text("増やすほど広告の範囲が広がり、ほかの地区からもお客様が来ます。看板を絞った店の広告は、看板の車を探す客に強く、ほかの客に弱く効きます。")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

@@ -127,7 +127,7 @@ extension GameEngine {
         guard let category, !categories.isEmpty else { return 1 }
         let matches = categories.contains(category)
         // 広告の効き目は、店の来店の計算ですでに全員に掛かっているので、看板の客とそのほかの客に配り直す。
-        let advertising = advertisingAttractionFactor(store.advertising)
+        let advertising = advertisingEffect(for: store)
         let effect = GameTuning.Visits.signboardAdvertisingEffect
         let targeting = (1 + (advertising - 1) * (matches ? effect.matching : effect.other)) / advertising
         guard matches else { return GameTuning.Visits.signboardOtherMultiplier * targeting }

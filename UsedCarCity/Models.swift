@@ -964,12 +964,15 @@ enum StoreTrafficLevel: Int, CaseIterable, Equatable {
 }
 
 enum MapLayer: String, CaseIterable, Identifiable {
-    case normal, demand, vehicleDemand, price, traffic, competition, growth, profit
+    case normal, population, demand, traffic, visibility, competition, price, vehicleDemand, growth, profit, advertising
     var id: String { rawValue }
     var name: String {
         switch self {
         case .normal: "通常"
-        case .demand: "客足・需要"
+        case .population: "人口"
+        case .demand: "客足"
+        case .visibility: "視認性"
+        case .advertising: "広告の範囲"
         case .vehicleDemand: "車種別需要"
         case .price: "土地価格"
         case .traffic: "交通量"
@@ -981,7 +984,10 @@ enum MapLayer: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .normal: "map.fill"
+        case .population: "house.fill"
         case .demand: "person.3.fill"
+        case .visibility: "eye.fill"
+        case .advertising: "megaphone.fill"
         case .vehicleDemand: "car.side.fill"
         case .price: "yensign.circle.fill"
         case .traffic: "car.2.fill"
@@ -990,6 +996,14 @@ enum MapLayer: String, CaseIterable, Identifiable {
         case .profit: "chart.bar.fill"
         }
     }
+}
+
+/// 「広告の範囲」で見ている店と金額。まだ決めていない金額も試せる。
+struct AdvertisingPreview: Equatable {
+    var storeID: UUID
+    var amount: Int
+    /// 社員の提案から開いた時は、見終わったら提案に戻す。
+    var fromProposal = false
 }
 
 struct DevelopmentProject: Codable, Hashable {
@@ -3472,9 +3486,16 @@ struct StoreEmployee: Identifiable, Codable, Hashable {
         if overallSkill >= 66 { return "中堅" }
         return "新人"
     }
+    var specialty: EmployeeAssignment {
+        if serviceSkill > max(salesSkill, procurementSkill) { return .service }
+        return procurementSkill > salesSkill ? .procurement : .sales
+    }
     var specialtyName: String {
-        if serviceSkill > max(salesSkill, procurementSkill) { return "整備技術者" }
-        return procurementSkill > salesSkill ? "仕入専門" : "販売専門"
+        switch specialty {
+        case .service: "整備技術者"
+        case .procurement: "仕入専門"
+        default: "販売専門"
+        }
     }
 
     private static func marketSalary(

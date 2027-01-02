@@ -379,10 +379,46 @@ extension GameEngine {
             * min(1, Double(max(0, count - GameTuning.Visits.wideAreaStartStock)) / GameTuning.Visits.wideAreaStockSpan)
     }
 
+    /// 店のない地区から来てもらえる度合いを、理由ごとに分けたもの。
+    private func outsideReach(of entrant: MarketEntrant, in kind: DistrictKind) -> (stock: Double, advertising: Double, visibility: Double, total: Double) {
+        let stock = wideAreaReach(displayedStock: entrant.displayedStock)
+        let reach = storeReach(from: entrant.plot, advertising: entrant.store.advertising, in: kind)
+        let total = min(GameTuning.Visits.maximumOutsideReach, stock + reach.advertising + reach.visibility)
+        return (stock, reach.advertising, reach.visibility, total)
+    }
+
     func visitWeight(of entrant: MarketEntrant, in kind: DistrictKind) -> Double {
-        let reach = entrant.plot.district == kind ? 1 : wideAreaReach(displayedStock: entrant.displayedStock)
+        let reach = entrant.plot.district == kind ? 1 : outsideReach(of: entrant, in: kind).total
         guard reach > 0 else { return 0 }
         return storeMarketWeight(entrant, for: kind) * reach
+    }
+
+    /// 週の来店の見込みを、来てくれる理由で分けたもの。
+    struct VisitSources {
+        var local = 0.0
+        var advertising = 0.0
+        var visibility = 0.0
+        var stock = 0.0
+        var outside: Double { advertising + visibility + stock }
+        var total: Double { local + outside }
+    }
+
+    /// 広告費を `advertising` にした時の週の来店の見込み。毎週の来客と同じ計算で出す。
+    func visitSources(for store: Store, advertising: Int? = nil) -> VisitSources {
+        var changed = store
+        changed.advertising = advertising ?? store.advertising
+        guard let entrant = marketEntrant(changed) else { return VisitSources() }
+        return DistrictKind.allCases.reduce(into: VisitSources()) { result, kind in
+            let visits = expectedWeeklyBuyerArrivals(to: store.id, changed: changed, in: [kind])
+            let arrivals = visits.ordinary + visits.specialty
+            guard entrant.plot.district != kind else { result.local += arrivals; return }
+            let reach = outsideReach(of: entrant, in: kind)
+            let sum = reach.stock + reach.advertising + reach.visibility
+            guard sum > 0 else { return }
+            result.advertising += arrivals * reach.advertising / sum
+            result.visibility += arrivals * reach.visibility / sum
+            result.stock += arrivals * reach.stock / sum
+        }
     }
 
     private func expectedWeeklyVisits(
@@ -438,7 +474,7 @@ extension GameEngine {
             * assortmentAttraction(displayedStock: entrant.displayedStock)
         let location = plot.visibility * plot.access * plot.traffic
         let campaign = store.inventorySaleCampaign?.tier.trafficMultiplier ?? 1
-        let marketing = advertisingEffect(for: store)
+        let marketing = advertisingLift(from: plot, advertising: store.advertising, in: kind)
         let priceAppeal = 1 - (store.priceIndex - 1) * GameTuning.Visits.priceSensitivity
         let reviews = store.customerReviewAttraction(for: .buyer)
         return max(0.08, inventoryFit * facilityMarketFactor(store) * location * marketing * campaign * priceAppeal * reviews * competitiveStoreMarketFactor(in: plot.district))

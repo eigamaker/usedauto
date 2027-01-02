@@ -1211,6 +1211,10 @@ extension GameEngine {
             if missedBuyers > 0 || missedSellers > 0 {
                 notes.append("\(store.name)：未対応・不一致で販売客\(missedBuyers)人、買取客\(missedSellers)人を見送り")
             }
+            let idle = idleSalesStaff(at: store)
+            if missedBuyers > 0, !idle.isEmpty {
+                notes.append("\(store.name)：\(idle.map(\.name).joined(separator: "、"))は販売を任されていないので、商談していません。「店員」で任せられます")
+            }
         }
         buyerLeads.removeAll()
         purchaseCases.removeAll()
@@ -1839,10 +1843,10 @@ extension GameEngine {
     /// 客の希望の割合と店の選ばれ方は、毎週の `generateWeeklyCustomerLeads` と同じ計算を使う。
     /// 車検を機に買い替える固定客は、時期が決まっているので `expectedReplacementVisits` で別に数える。
     /// 方針を変えたときの姿を見積もるなら、変えた後の店を `changed` に渡す。
-    func expectedWeeklyBuyerArrivals(to storeID: UUID, changed: Store? = nil) -> (ordinary: Double, specialty: Double) {
+    func expectedWeeklyBuyerArrivals(to storeID: UUID, changed: Store? = nil, in kinds: [DistrictKind]? = nil) -> (ordinary: Double, specialty: Double) {
         guard let store = changed ?? stores.first(where: { $0.id == storeID }), store.isOperational else { return (0, 0) }
         let entrants = stores.compactMap { $0.isOperational ? marketEntrant($0.id == storeID ? store : $0) : nil }
-        let local = DistrictKind.allCases.reduce(into: (ordinary: 0.0, specialty: 0.0)) { result, kind in
+        let local = (kinds ?? DistrictKind.allCases).reduce(into: (ordinary: 0.0, specialty: 0.0)) { result, kind in
             let visits = entrants.map { ($0.store, visitWeight(of: $0, in: kind)) }.filter { $0.1 > 0 }
             guard visits.contains(where: { $0.0.id == storeID }) else { return }
             let others = competitorBuyerWeights(in: kind).reduce(GameTuning.Visits.deferredVisitWeight, +)
@@ -1881,7 +1885,8 @@ extension GameEngine {
             result.ordinary += typicalWeeklyBuyers(in: kind) * standard
             result.specialty += typicalWeeklyBuyers(in: kind) * niche
         }
-        // 認定を受けた専門店には、その車を指名する客が決まった数だけ来る。
+        // 認定を受けた専門店には、その車を指名する客が決まった数だけ来る。地区ごとに聞かれた時は、店のある地区に数える。
+        if let kinds, !kinds.contains(where: { $0 == plot(id: store.plotID)?.district }) { return local }
         let destination = SpecialtyShop.allCases.reduce(0) { total, shop in
             guard !store.certifiedSpecialties.isDisjoint(with: shop.productKinds),
                   !referralModelPool(for: specialtyProduct(of: shop, at: store), store: store).isEmpty else { return total }
@@ -1926,7 +1931,7 @@ extension GameEngine {
                 guard freeCapacity > 0 else { continue }
                 guard store.marketPolicy.acceptedConditions.contains(sellerConditionBand(seed: seed)) else { continue }
                 let location = storePlot.visibility * storePlot.access * storePlot.traffic
-                let marketing = advertisingAttractionFactor(store.advertising)
+                let marketing = advertisingEffect(for: store)
                 weight = max(
                     0.05,
                     store.reputation * location * marketing * (0.8 + store.serviceAllocation * 0.4)

@@ -24,10 +24,20 @@ enum GameTuning {
         /// 店の価格水準が1上がったときに、選ばれる度合いが下がる幅。
         static let priceSensitivity = 1.35
 
-        /// 広告なしの集客係数と、広告で増える上限。月にこの金額（万円）で上限に届く。
-        static let attractionWithoutAdvertising = 1.00
+        /// 広告の範囲。店からの距離は地図のマス（街は100×100マス、1区画は4マス）で数える。
+        /// 月にこの金額（万円）で範囲がいちばん広くなる。金額を増やすほど、範囲の伸びは小さくなる。
+        static let advertisingMaximumRange: Double = 70
+        static let monthlyAdvertisingForMaximumRange: Double = 500
+        static let advertisingRangeExponent = 0.7
+        /// 広告が地区の全員にいちばん濃く届いた時に、店が選ばれやすくなる上乗せ。
         static let advertisingMaximumLift = 0.80
-        static let monthlyAdvertisingForMaximumLift: Double = 500
+        /// 店のない地区で、広告がいちばん濃く届いた人に候補として見てもらえる度合い。
+        static let advertisingOutsideReach = 0.25
+        /// 広告の届かない人が、通りがかりに店を見つける度合い。視認性が街でいちばん高い区画の値。
+        static let visibilityOutsideReach = 0.04
+        static let visibilityRange = 0.78...1.12
+        /// 在庫、広告、視認性を合わせた、店のない地区への届き方の上限。
+        static let maximumOutsideReach = 0.45
         static let liftPerFacility = 0.06
         static let facilityMaximumLift = 0.24
         /// 固定客1組の紹介で増える分。

@@ -86,6 +86,7 @@ enum GuideChapter: String, CaseIterable, Identifiable {
 /// 案内する順に並べます。
 enum GuideLessonID: String, Codable, CaseIterable, Identifiable {
     case goals
+    case readMap
     case foundStore
     case research
     case firstBid
@@ -136,6 +137,7 @@ enum GuideTrigger {
 /// ガイドカードから提供する誘導ボタン。
 enum GuideAction: Equatable {
     case openGoals
+    case startMapTour
     case focusRecommendedPlot
     case openMarketSurvey
     case advanceToOpening
@@ -147,6 +149,7 @@ enum GuideAction: Equatable {
     var title: String {
         switch self {
         case .openGoals: "目標の一覧を開く"
+        case .startMapTour: "地図の色分けを順に見る"
         case .focusRecommendedPlot: "おすすめ候補を見る"
         case .openMarketSurvey: "調査の結果を開く"
         case .advanceToOpening: "開店まで進める"
@@ -166,6 +169,7 @@ enum GuideAction: Equatable {
     var icon: String {
         switch self {
         case .openGoals: "flag.checkered"
+        case .startMapTour: "square.3.layers.3d.top.filled"
         case .focusRecommendedPlot: "scope"
         case .openMarketSurvey: "map.fill"
         case .advanceToOpening: "forward.end.fill"
@@ -232,6 +236,21 @@ enum GuideCurriculum {
             action: .openGoals
         ),
         GuideLesson(
+            id: .readMap,
+            chapter: .opening,
+            title: "地図の色分けを読む",
+            speech: [
+                "店の場所は、後から簡単には変えられません。決める前に、街の様子を地図で確かめましょう。",
+                "右上の重なった紙のボタンを押すと、地図に色が付きます。青いほど低く、赤いほど高い所です。",
+                "人口、客足、交通量、視認性、競合密度、土地価格の6つを、順にご案内します。「創業候補」の札の所が何色になるかを見てください。"
+            ],
+            objective: "地図の色分けを順に見て、空き地の周りの様子をつかんでください。",
+            tip: "色分けは、後からいつでも右上のボタンで見直せます。",
+            expression: .point,
+            goal: .storeContracted,
+            action: .startMapTour
+        ),
+        GuideLesson(
             id: .foundStore,
             chapter: .opening,
             title: "店を建てる空き地を選ぶ",
@@ -241,7 +260,7 @@ enum GuideCurriculum {
                 "契約から開店までは\(GameTuning.Opening.preparationWeeks)週間かかります。その間に、残した現金で売る車を仕入れます。"
             ],
             objective: "空き地を選んで「出店計画」に進み、「借地」と「小型店」で契約してください。",
-            tip: "右上の重なった紙のボタンで、「客足・需要」「競合密度」「土地価格」を見比べられます。",
+            tip: "迷ったら、右上の重なった紙のボタンで、客足、交通量、競合密度、土地価格の色を見直せます。",
             expression: .point,
             goal: .storeContracted,
             action: .focusRecommendedPlot
@@ -432,8 +451,8 @@ enum GuideCurriculum {
                 "給料は、売れない週も出ていきます。1人分の給料を払えるだけのお客様と在庫があるかを、先に確かめましょう。",
                 "任せる順番は、販売、仕入と整備、店長です。整備は、担当がいなくても、任せれば外注で直します。店長は2店目からで十分です。"
             ],
-            objective: "「店員」の「採用」で1人雇い、担当を「販売」にしてください。見送ってもかまいません。",
-            tip: "採用したら、「店員」の「任せる」で、販売を「社員に任せる」にすると、自動で商談します。",
+            objective: "「店員」の「採用」で、販売が得意な人を1人雇ってください。見送ってもかまいません。",
+            tip: "販売の担当に就くと、次に週を進めた時から自分で商談します。どこまで任せるかは「任せる」で変えられます。",
             expression: .think,
             goal: .salesStaffHired,
             action: .openStore(panel: .team),

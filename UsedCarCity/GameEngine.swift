@@ -64,6 +64,8 @@ final class GameEngine: ObservableObject {
     @Published var hasSaveData = false
     @Published var districts: [District] = []
     @Published var plots: [LandPlot] = []
+    /// 広告と視認性の届き方の控え。地図の形は変わらないので、来客ごとに距離を測り直さない。
+    var storeReachCache: [StoreReachKey: StoreReach] = [:]
     @Published var stores: [Store] = []
     @Published var competitors: [Competitor] = []
     @Published var reports: [MonthlyReport] = []
@@ -98,6 +100,8 @@ final class GameEngine: ObservableObject {
     @Published var guideStorePanelRequest: GuideStorePanel?
     /// 増えるたびに、開いている画面を閉じて地図へ戻る。
     @Published var mapReturnRequest = 0
+    /// 店や提案の画面から、地図で広告の範囲を見たい時に入れる。
+    @Published var advertisingMapRequest: AdvertisingPreview?
     @Published var unlockedFeatures: Set<String> = ["仕入", "価格設定", "出店"]
     @Published var regionalOperations: [RegionalOperation] = []
     @Published var intercityShipments: [IntercityShipment] = []
@@ -766,7 +770,7 @@ final class GameEngine: ObservableObject {
             case .store, .auction, .inventory: !stores.isEmpty
             case .sales, .purchases, .team, .finance: hasOpened
             }
-        case .openGoals, .focusRecommendedPlot, .openGrowthStrategy: true
+        case .openGoals, .startMapTour, .focusRecommendedPlot, .openGrowthStrategy: true
         }
     }
 
