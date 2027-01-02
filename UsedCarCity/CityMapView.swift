@@ -49,7 +49,13 @@ struct CityMapView: View {
     }
 
     /// 色分けを調べている間は、下のメニューをしまって地図を広く見せる。
-    private var isStudyingMap: Bool { tourStep != nil || layer == .advertising }
+    private var isStudyingMap: Bool { studyFocus != nil }
+
+    private var studyFocus: MapStudyFocus? {
+        if tourStep != nil { return .city }
+        guard layer == .advertising else { return nil }
+        return game.stores.first { $0.id == advertisingPreview?.storeID }.map { MapStudyFocus.plot($0.plotID) } ?? .city
+    }
 
     var body: some View {
         NavigationStack {
@@ -60,6 +66,7 @@ struct CityMapView: View {
                         layer: $layer,
                         demandCategory: $demandCategory,
                         advertisingPreview: advertisingPreview,
+                        studyFocus: studyFocus,
                         selectedPlot: $selectedPlot,
                         showAuction: $showAuction,
                         focusRequest: focusRequest,
@@ -260,9 +267,6 @@ struct CityMapView: View {
         showCompanyDashboard = false
         advertisingPreview = preview
         layer = .advertising
-        if let store = game.stores.first(where: { $0.id == preview.storeID }) {
-            focusRequest = MapFocusRequest(plotID: store.plotID)
-        }
     }
 
     private func showTourStep(_ step: Int) {
@@ -433,7 +437,7 @@ enum MapTour {
         Step(layer: .demand, text: "人口に人の流れを掛けた、週に車を探す人の数です。赤い地区ほど、来店を見込める人が多くいます。"),
         Step(layer: .traffic, text: "前の道を通る車の多さです。同じ地区の中でも、区画で違います。赤いほど、店に寄ってもらいやすくなります。"),
         Step(layer: .visibility, text: "通りからの見えやすさです。赤い区画ほど、広告の届かない地区の人にも見つけてもらえます。"),
-        Step(layer: .competition, text: "赤い地区ほど、お客様の取り合いが激しい所です。黒い区画が競合の店です。"),
+        Step(layer: .competition, text: "車を探す人の数に対して、競合の店が多い地区ほど赤くなります。黒い区画が競合の店です。"),
         Step(layer: .price, text: "赤いほど、土地の値段と賃料が高い所です。賃料は、売れない月も出ていきます。")
     ]
 }
@@ -507,7 +511,7 @@ private struct MapTourPanel: View {
             switch layer {
             case .population: return SpecCell(kind.shortName, String(format: "%.1f万人", Double(district.population) / 10_000))
             case .demand: return SpecCell(kind.shortName, "週\(Int(game.typicalWeeklyBuyers(in: kind).rounded()))人")
-            case .competition: return SpecCell(kind.shortName, "競合\(game.competitorCount(in: kind))店")
+            case .competition: return SpecCell(kind.shortName, "\(game.competitorCount(in: kind))店／週\(Int(game.typicalWeeklyBuyers(in: kind).rounded()))人")
             default: return nil
             }
         }

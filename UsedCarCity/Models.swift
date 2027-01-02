@@ -1006,6 +1006,14 @@ struct AdvertisingPreview: Equatable {
     var fromProposal = false
 }
 
+/// 地図の下に枠を出して調べている間、枠の上に映す場所。
+enum MapStudyFocus: Equatable {
+    case city
+    case plot(Int)
+
+    static let zoomStep = 1
+}
+
 struct DevelopmentProject: Codable, Hashable {
     var title: String
     var monthsRemaining: Int

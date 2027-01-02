@@ -1610,6 +1610,7 @@ private struct StoreTeamPanel: View {
                         }
                         .pickerStyle(.menu)
                         if employee.assignment == .unassigned || (employee.assignment == .procurement && game.isBuyingPaused(at: store)) { waitingNote(employee) }
+                        else if employee.assignment == .procurement { buyingNote }
                         SpecGrid([
                             SpecCell("週の工数", "\(employee.weeklyWorkCapacity)"),
                             SpecCell("使った工数", "\(employee.currentWeekPerformance.workEffortUsed)"),
@@ -1638,6 +1639,21 @@ private struct StoreTeamPanel: View {
         }
         .gameCard()
 
+    }
+
+    /// 仕入の担当は会社の現金を使うので、上限をその場で見せる。
+    private var buyingNote: some View {
+        let auction = game.procurementInstructions(for: store.id).filter { $0.status == .active }.reduce(0) { $0 + $1.totalBudget }
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("この人は、会社の現金で車を買います").font(.caption.bold())
+            SpecGrid([
+                SpecCell("店頭の買取", "週\(store.storePurchasePolicy.weeklyBudget.currency)まで"),
+                SpecCell("会場の仕入れ", "週\(auction.currency)まで"),
+                SpecCell("今、使える額", game.automaticProcurementFunds.currency, tint: GameTheme.orange)
+            ])
+            Text("今後\(GameTuning.StaffBuying.operatingReserveWeeks)週の支払い分は残します。上限と条件は「任せる範囲」で変えられます。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// 給料を払っているのに、仕事が始まっていない人。理由と、その場で直すボタンを出す。

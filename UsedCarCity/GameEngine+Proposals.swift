@@ -325,7 +325,7 @@ extension GameEngine {
         // 見通しの計算と、店の実績とのずれ。確かな人ほど、実績に合わせて直す。
         var adjustment = 1.0
         if estimate.metric == .visits {
-            let usual = expectedWeeklyBuyerArrivals(to: storeID)
+            let usual = expectedWeeklyBuyerArrivals(to: storeID, changed: current.applied(to: store))
             let arrivals = expectedWeeklyBuyerArrivals(to: storeID, changed: scenario.applied(to: store))
             var dip = 0.0
             if case .signboard = plan {

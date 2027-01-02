@@ -74,6 +74,8 @@ struct GridCityMapSurface: View {
     @Binding var demandCategory: VehicleCategory
     /// 「広告の範囲」で見ている店と金額。
     let advertisingPreview: AdvertisingPreview?
+    /// 下に調べものの枠を出す間、その上に映しておく場所。
+    let studyFocus: MapStudyFocus?
     @Binding var selectedPlot: LandPlot?
     @Binding var showAuction: Bool
     let focusRequest: MapFocusRequest?
@@ -98,6 +100,7 @@ struct GridCityMapSurface: View {
                 layer: layer,
                 demandCategory: demandCategory,
                 advertisingPreview: advertisingPreview,
+                studyFocus: studyFocus,
                 selectedPlotID: selectedPlot?.id,
                 focusPlotID: effectiveFocusPlotID,
                 focusRequestID: effectiveFocusRequestID,
@@ -135,8 +138,8 @@ struct GridCityMapSurface: View {
         }
         .clipped()
         // 範囲や地区の違いは、引いて見ないと分からない。
-        .onChange(of: layer) { old, new in
-            if new == .advertising || (old == .normal && new == .population) { zoomStep = min(zoomStep, 1) }
+        .onChange(of: studyFocus) { old, new in
+            if old == nil, new != nil { zoomStep = MapStudyFocus.zoomStep }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("斜め上から見下ろす翠浜市の2.5Dシティマップ")
@@ -288,6 +291,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
     let layer: MapLayer
     let demandCategory: VehicleCategory
     let advertisingPreview: AdvertisingPreview?
+    let studyFocus: MapStudyFocus?
     let selectedPlotID: Int?
     let focusPlotID: Int?
     let focusRequestID: UUID?
@@ -373,6 +377,7 @@ private struct GridSceneRepresentable: UIViewRepresentable {
                 }
             }
         }
+        controller.setStudyFocus(studyFocus)
         controller.revealAboveSheet(plotID: selectedPlotID)
     }
 
@@ -544,6 +549,7 @@ private final class GridCitySceneController {
     private var firstStorePlotID: Int?
     private var revealedPlotID: Int?
     private var focusBeforeReveal: SCNVector3?
+    private var studyFocus: MapStudyFocus?
     private static let selectionMask = 1 << 5
     private var visibleLabels: [SCNNode] = []
     private var isSuspended = false
@@ -647,11 +653,41 @@ private final class GridCitySceneController {
             // layoutMapLabels の投影の逆算。画面の上へ、半分の高さの0.55だけ動かす。
             let shift = Float(0.55 * cameraScale * sqrt(6.0) / 2)
             focusPoint = SCNVector3(center.x + shift, 0, center.z + shift)
+        } else if studyFocus != nil {
+            // 調べものの途中で区画を閉じた時は、元の見え方に戻す。
+            frameStudyFocus()
         } else if let focus = focusBeforeReveal {
             focusBeforeReveal = nil
             focusPoint = focus
         } else { return }
         applyCamera(animated: true)
+    }
+
+    /// 調べものの枠は画面の下の半分近くを覆う。街を引いて映し、見たい所を枠の上に置く。
+    func setStudyFocus(_ target: MapStudyFocus?) {
+        guard target != studyFocus else { return }
+        studyFocus = target
+        if target != nil {
+            if focusBeforeReveal == nil { focusBeforeReveal = focusPoint }
+            currentZoomStep = MapStudyFocus.zoomStep
+            currentZoomFactor = GridCameraZoom.scaleFactors[MapStudyFocus.zoomStep]
+            updateAssetLODVisibility()
+            applyCamera(animated: false)
+            frameStudyFocus()
+        } else if revealedPlotID == nil, let focus = focusBeforeReveal {
+            focusBeforeReveal = nil
+            focusPoint = focus
+        }
+        applyCamera(animated: true)
+    }
+
+    private func frameStudyFocus() {
+        var center = contentBounds.center
+        if case .plot(let id) = studyFocus, let parcel = map.parcel(legacyPlotID: id) {
+            center = map.metrics.worldBounds(of: parcel.rect, mapSize: map.size).center
+        }
+        let shift = Float(0.42 * cameraScale * sqrt(6.0) / 2)
+        focusPoint = SCNVector3(center.x + shift, 0, center.z + shift)
     }
 
     func beginPan() {
@@ -2804,7 +2840,7 @@ private final class GridCitySceneController {
             case .price: Double(plot.price) / Double(max(1, plot.area))
             case .traffic: game.district(for: plot).trafficIndex * plot.traffic
             case .visibility: plot.visibility
-            case .competition: game.district(for: plot).competition
+            case .competition: Double(game.competitorCount(in: plot.district)) / max(1, game.typicalWeeklyBuyers(in: plot.district))
             case .growth: game.district(for: plot).growthRate
             case .profit: game.profitabilityScore(for: plot)
             }
